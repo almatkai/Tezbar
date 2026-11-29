@@ -1,21 +1,21 @@
 {
-  "version": "0.3.0-beta.18",
+  "version": "0.3.0-beta.19",
   "channel": "beta",
   "appIdentifier": "com.tezbar.app",
-  "notes": "# Tezbar 0.3.0-beta.18\n\nFile search: downloads and documents are found again. Search now covers disk images, installers and archives (.dmg, .pkg, .zip, …), Office and iWork documents, .jpeg and other images, audio and video, not just text, code, PDF, PNG and JPG. Python virtual environments (.venv, venv, site-packages), tool caches and hidden files such as .DS_Store are no longer indexed, so library files stop crowding out your own results, and the index drops the ones it had kept.\n\nColor Wheel: the Hue, Saturation, Brightness and Opacity fields sit beside the wheel, and every colour format is a tile below it at full width. Click a tile to copy the colour in that format.\n\nColor Picker 1.0.2 (offered as an extension update): hold ⌘ (Ctrl on Windows) while clicking in Pick Color to open the colour in the Color Wheel instead of copying it. Pick Color and Color Wheel show a hint about this in the launcher.\n\nExtensions: an extension can open one of its own commands with a starting context, and a command can show its own hint in place of the extension name in the launcher.\n\nThe beta.17 delete confirmation, Markdown tables and extension speed-ups carry forward unchanged.\n",
-  "pub_date": "2026-11-29T11:38:37.502Z",
+  "notes": "# Tezbar 0.3.0-beta.19\n\nApplications: an app you just installed shows up as soon as you open the launcher, in search and in the Applications grid. Before, the app list refreshed only about once a minute, so a new app could return an empty list. Opening the launcher now checks for installed or removed apps and refreshes only when something changed.\n\nExtension updates: when a Tezbar update bundles a newer version of one of Tezbar's own extensions (such as Color Picker 1.0.2), the Store offers it right away with \"Update extension\", instead of after the next 12-hour check or a manual Refresh.\n\nSettings dropdowns: the option list floats above the dialog instead of being covered by the text and buttons below it or cut off, with the current option check-marked. Extension preferences show the option's title (\"HEX - #FF6363\") rather than its stored value (\"hex\"), and checkbox preferences use a real checkbox.\n\nThe beta.18 file search, Color Wheel and Color Picker changes carry forward unchanged.\n",
+  "pub_date": "2026-11-29T12:34:06.462Z",
   "platforms": {
     "darwin-aarch64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.18/Tezbar_0.3.0-beta.18_aarch64.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNE14TXhtaURsY3c4TEo3VC90d25oeUc3dVRBTVdlL3NMSnpUOUpwTFJ5NEF3dnlkejBIblhiNEZBaStjY251Z1BvTTV1SSs4UXJicVBRL0ROeGZrUkFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTUxNjg4CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMThfYWFyY2g2NC5hcHAudGFyLmd6ClBJZ1NDRmJhYWYxQlhnS3AvOFhSbDFCMTlWR1Y4elkwUW1GcUpzVFd5bVpFN0kvSjg0ODhPczlqTWs4dGxSS21GS1k4alhrSkRMejk0eVcrdWgrdkFRPT0K"
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.19/Tezbar_0.3.0-beta.19_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEwrWVMvemZ4c0cvdGFia04xVzlRTnhlWGhna2luVmFmOFY1Vm9Mem55cDVxYWo3QTBqSEpnNGpLSHlIcERNeTQyMGR2MnJtblpITWRhQWFSZVZkN3dZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTU0OTQ1CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMTlfYWFyY2g2NC5hcHAudGFyLmd6CmFLd25wQlZwKzYzMk9LcHlGRDdFTWxuMDlZTTZyek9VNXU4amdoVFdPOUYyWnVxZHR1UGNSQzJlUnNYNkVHQ0M5V1NqMTJvRllpSWhqZGZKeUJPT0NBPT0K"
     },
     "windows-x86_64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.18/Tezbar_0.3.0-beta.18_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEZsZjZLNHdxeXpIT1kxTnRFUUxrNnljZkdMU2dsNDVCenVMbWdJaDhxbFJxZ2RwR3RTUG9wL1FvSUNVenM0dTl1c2NBVDVYbGhMcy84Sjd1YlA3andBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTUyMjQ1CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMThfeDY0LXNldHVwLmV4ZQpORDhvRlRXZkxIcE1ZRTBmNXdnRnMzOHdrWVF6UGZkVkptM3lhVHRBYnpoTkc0LzUvZnJMMkw5OFl0SitsYWF5MDBHZkU3MXd5SC90Zy96WE9XRlBBdz09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.19/Tezbar_0.3.0-beta.19_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNExLM3gwS1RRTnF6dGkvVmVGeWJYNmFiUGsrZm50OUx2cXdVaU5WenFOUU13UGJyNjJGRld6S211T2xnTkVEOVB3Q2lNdkRKdWJvRmZNeXdkZittM3dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTU1NTc3CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMTlfeDY0LXNldHVwLmV4ZQpaYmx0TnRBN3VURkNYaDB6L2NmNEZCcGtIckpodGRXeFFsN0pTSDlPL3p0TUYxODR4bUxFS3M0bFlOUUEwSmJIMXlSZUVOTW5YaVRYYkpYamNyRXlDUT09Cg=="
     },
     "windows-x86_64-nsis": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.18/Tezbar_0.3.0-beta.18_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEZsZjZLNHdxeXpIT1kxTnRFUUxrNnljZkdMU2dsNDVCenVMbWdJaDhxbFJxZ2RwR3RTUG9wL1FvSUNVenM0dTl1c2NBVDVYbGhMcy84Sjd1YlA3andBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTUyMjQ1CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMThfeDY0LXNldHVwLmV4ZQpORDhvRlRXZkxIcE1ZRTBmNXdnRnMzOHdrWVF6UGZkVkptM3lhVHRBYnpoTkc0LzUvZnJMMkw5OFl0SitsYWF5MDBHZkU3MXd5SC90Zy96WE9XRlBBdz09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.19/Tezbar_0.3.0-beta.19_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNExLM3gwS1RRTnF6dGkvVmVGeWJYNmFiUGsrZm50OUx2cXdVaU5WenFOUU13UGJyNjJGRld6S211T2xnTkVEOVB3Q2lNdkRKdWJvRmZNeXdkZittM3dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTU1NTc3CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMTlfeDY0LXNldHVwLmV4ZQpaYmx0TnRBN3VURkNYaDB6L2NmNEZCcGtIckpodGRXeFFsN0pTSDlPL3p0TUYxODR4bUxFS3M0bFlOUUEwSmJIMXlSZUVOTW5YaVRYYkpYamNyRXlDUT09Cg=="
     }
   }
 }
