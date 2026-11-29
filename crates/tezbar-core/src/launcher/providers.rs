@@ -58,6 +58,19 @@ pub async fn bundle_id(path: &str) -> Value {
     }
 }
 pub async fn applications(ctx: &CoreContext) -> CoreResult {
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut apps = application_entries(ctx).await?;
+    #[cfg(target_os = "macos")]
+    for app in &mut apps {
+        let id = bundle_id(app["path"].as_str().unwrap_or("")).await;
+        if !id.is_null() {
+            app["bundleId"] = id;
+        }
+    }
+    Ok(json!(apps))
+}
+/// Current names and paths for completion, without reading every bundle's metadata.
+pub(super) async fn application_entries(ctx: &CoreContext) -> Result<Vec<Value>, String> {
     let home = ctx.paths.home_dir.clone();
     let mut apps = tokio::task::spawn_blocking(move || {
         let mut out = vec![];
@@ -125,15 +138,8 @@ pub async fn applications(ctx: &CoreContext) -> CoreResult {
     if let Ok(Ok(s)) = tokio::task::spawn_blocking(crate::windows_shell::start_apps_json).await {
         let _ = merge_windows_start_apps(&mut apps, &s);
     }
-    #[cfg(target_os = "macos")]
-    for app in &mut apps {
-        let id = bundle_id(app["path"].as_str().unwrap_or("")).await;
-        if !id.is_null() {
-            app["bundleId"] = id;
-        }
-    }
     apps.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
-    Ok(json!(apps))
+    Ok(apps)
 }
 pub fn app_documents(apps: &[Value]) -> Vec<Value> {
     app_documents_at(apps, now_ms())

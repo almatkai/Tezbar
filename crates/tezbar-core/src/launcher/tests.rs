@@ -11,6 +11,96 @@ fn profile(root: &std::path::Path) -> CoreContext {
         home_dir: root.join("home"),
     })
 }
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn opening_launcher_refreshes_installed_applications_before_search() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = CoreContext::new(
+        profile(dir.path()).paths,
+        Some(Arc::new(crate::host::TestHost {
+            desktop: true,
+            ..Default::default()
+        })),
+    );
+    let applications = ctx.paths.home_dir.join("Applications");
+    std::fs::create_dir_all(&applications).unwrap();
+    let core = LauncherCore::new(ctx);
+    core.search("").await.unwrap();
+
+    let name = format!(
+        "Tezbar Reopened Search {}",
+        dir.path().file_name().unwrap().to_string_lossy()
+    );
+    let app = applications.join(format!("{name}.app"));
+    std::fs::create_dir(&app).unwrap();
+    // Every launcher show requests the home query, before any subsequent typing.
+    core.search("").await.unwrap();
+    let rows = core.search(&name).await.unwrap();
+    assert!(
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["action"]["appPath"] == app.to_string_lossy().as_ref()),
+        "new app is missing after reopening: {rows}"
+    );
+
+    std::fs::remove_dir(&app).unwrap();
+    core.search("").await.unwrap();
+    let rows = core.search(&name).await.unwrap();
+    assert!(
+        !rows.as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["action"]["appPath"] == app.to_string_lossy().as_ref()),
+        "removed app remains after reopening: {rows}"
+    );
+    core.shutdown().await.unwrap();
+}
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn launchpad_updates_after_application_installation_and_removal() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = profile(dir.path());
+    let applications = ctx.paths.home_dir.join("Applications");
+    std::fs::create_dir_all(&applications).unwrap();
+    std::fs::create_dir(applications.join("Tezbar Existing Test.app")).unwrap();
+    let core = LauncherCore::new(ctx);
+    let initial = core
+        .handle("path:complete", &[json!("`")])
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!initial.as_array().unwrap().is_empty());
+    let name = format!(
+        "Tezbar Newly Installed Search {}",
+        dir.path().file_name().unwrap().to_string_lossy()
+    );
+    let app = applications.join(format!("{name}.app"));
+    std::fs::create_dir(&app).unwrap();
+    let rows = core
+        .handle("path:complete", &[json!(format!("`{name}"))])
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["appPath"] == app.to_string_lossy().as_ref()),
+        "installed app is missing from launchpad: {rows}"
+    );
+    std::fs::remove_dir(&app).unwrap();
+    let rows = core
+        .handle("path:complete", &[json!(format!("`{name}"))])
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        rows.as_array().unwrap().is_empty(),
+        "removed app remains in launchpad: {rows}"
+    );
+    core.shutdown().await.unwrap();
+}
 #[tokio::test]
 async fn crowded_index_preserves_application_and_keyboard_layout_parity() {
     let dir = tempfile::tempdir().unwrap();
