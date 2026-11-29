@@ -186,6 +186,65 @@ fn all_eight_native_tabs_hydrate_without_writes_and_live_navigation(cx: &mut Tes
     assert_eq!(view.read_with(cx, |v, _| v.tab), Tab::Knowledge);
 }
 #[gpui::test]
+fn preference_dropdown_shows_titles_and_floats_its_options_over_the_dialog(
+    cx: &mut TestAppContext,
+) {
+    let rt = runtime(cx);
+    let f = fixture();
+    f.responses.lock().unwrap().insert(
+        "preferences:setup",
+        json!({"preferences":[{"name":"colorFormat","title":"Color Format","type":"dropdown",
+            "description":"The color format to use when copying/pasting colors",
+            "data":[{"title":"HEX - #FF6363","value":"hex"},
+                    {"title":"HEX Lower Case - #ff6363","value":"hex-lower-case"},
+                    {"title":"HEX No Prefix - FF6363","value":"hex-no-prefix"}]}],
+            "values":{"colorFormat":"hex"}}),
+    );
+    let store = SettingsStore::new(f.clone());
+    let (view, cx) =
+        cx.add_window_view(|w, cx| SettingsContent::new(store, &UiState::default(), w, cx));
+    cx.update(|w, cx| view.update(cx, |v, cx| v.activate(w, cx)));
+    settle(&rt, cx);
+    let id = "com.tezbar.native.color-picker";
+    let key = format!("pref.{id}.$extension.colorFormat");
+    cx.update(|w, cx| {
+        view.update(cx, |v, cx| {
+            v.action(Action::Dialog(Some(SettingsDialog::Preferences(id.into(), None))), w, cx)
+        })
+    });
+    settle(&rt, cx);
+    let select: &'static str = Box::leak(format!("settings-select-{key}").into_boxed_str());
+    let trigger = cx.debug_bounds(select).expect("dropdown drawn");
+    // The field names the chosen option, not its stored value.
+    cx.update(|_, cx| {
+        let v = view.read(cx);
+        assert_eq!(v.value(&key), "hex");
+    });
+    cx.simulate_click(trigger.center(), Modifiers::none());
+    cx.run_until_parked();
+    let menu: &'static str = Box::leak(format!("menu-{key}").into_boxed_str());
+    let list = cx.debug_bounds(menu).expect("options open");
+    let save = cx.debug_bounds("settings-Save preferences").expect("save drawn");
+    assert!(list.top() >= trigger.bottom() && list.size.width == trigger.size.width);
+    assert!(list.bottom() > save.top(), "the list overlaps the Save button below it");
+    // A click where the third option covers the Save button picks the option.
+    let third: &'static str = Box::leak(format!("select-{key}-2").into_boxed_str());
+    let option = cx.debug_bounds(third).expect("third option");
+    cx.simulate_click(option.center(), Modifiers::none());
+    settle(&rt, cx);
+    cx.update(|_, cx| {
+        let v = view.read(cx);
+        assert_eq!(v.value(&key), "hex-no-prefix");
+        assert!(v.menu.is_none());
+    });
+    assert!(
+        !f.calls.lock().unwrap().iter().any(|(c, _)| c.contains("save")
+            || c.contains("set-preferences")),
+        "picking an option must not save: {:?}",
+        f.calls.lock().unwrap()
+    );
+}
+#[gpui::test]
 fn permissions_tab_shows_controls_directly_and_refreshes_without_requesting_access(
     cx: &mut TestAppContext,
 ) {

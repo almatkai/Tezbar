@@ -138,53 +138,92 @@ impl SettingsContent {
         t: Tokens,
         cx: &mut Context<Self>,
     ) -> Div {
+        const CHEVRON: &[u8] = b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"black\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m6 9 6 6 6-6\"/></svg>";
+        const CHECK: &[u8] = b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"black\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 6 9 17l-5-5\"/></svg>";
         let open = self.menu.as_deref() == Some(id);
+        // A native-looking select: the chosen title on the left, a chevron on the right.
         let mut d = stack().relative().gap(px(2.)).child(
             self.button(
                 format!("settings-select-{id}"),
-                format!("{label}  ⌄"),
+                label.to_owned(),
                 Action::Menu(id.into()),
                 t,
                 cx,
             )
-                .role(Role::ComboBox)
-                .aria_label(id.to_owned())
-                .aria_expanded(open)
-                .debug_selector({
-                    let id = id.to_owned();
-                    move || format!("settings-select-{id}")
-                })
-                .min_h(px(32.))
-                .w_full()
-                .border_1()
-                .border_color(t.hairline)
-                .bg(t.field),
+            .role(Role::ComboBox)
+            .aria_label(id.to_owned())
+            .aria_expanded(open)
+            .debug_selector({
+                let id = id.to_owned();
+                move || format!("settings-select-{id}")
+            })
+            .min_h(px(32.))
+            .w_full()
+            .justify_between()
+            .gap(px(8.))
+            .px(px(12.))
+            .font_weight(FontWeight::NORMAL)
+            .border_1()
+            .border_color(if open { t.accent_strong } else { t.hairline })
+            .bg(t.field)
+            .child(
+                svg()
+                    .data(CHEVRON)
+                    .flex_shrink_0()
+                    .size(px(14.))
+                    .text_color(t.text3),
+            ),
         );
         if open {
             let mut menu = stack()
                 .id(format!("menu-{id}"))
+                .debug_selector({
+                    let id = id.to_owned();
+                    move || format!("menu-{id}")
+                })
                 .role(Role::ListBox)
                 .absolute()
                 .top_full()
                 .left_0()
                 .w_full()
+                .mt(px(4.))
                 .max_h(px(240.))
                 .overflow_y_scroll()
                 .occlude()
-                .gap(px(2.))
+                .gap(px(1.))
                 .p(px(4.))
                 .border_1()
                 .border_color(t.rim)
-                .rounded(px(7.))
-                .bg(t.popover_solid);
-            for (i, (label, action)) in options.into_iter().enumerate() {
+                .rounded(px(8.))
+                .bg(t.popover_solid)
+                .shadow_lg();
+            for (i, (option, action)) in options.into_iter().enumerate() {
+                let selected = option == label;
                 menu = menu.child(
-                    self.button(format!("select-{id}-{i}"), label, action, t, cx)
+                    self.button(format!("select-{id}-{i}"), option, action, t, cx)
                         .role(Role::ListBoxOption)
-                        .w_full(),
+                        .aria_selected(selected)
+                        .w_full()
+                        .justify_between()
+                        .px(px(10.))
+                        .py(px(7.))
+                        .font_weight(FontWeight::NORMAL)
+                        .bg(if selected { t.pill } else { transparent_black() })
+                        .hover(move |d| d.bg(t.pill_strong))
+                        .when(selected, |d| {
+                            d.child(
+                                svg()
+                                    .data(CHECK)
+                                    .flex_shrink_0()
+                                    .size(px(13.))
+                                    .text_color(t.accent_strong),
+                            )
+                        }),
                 );
             }
-            d = d.child(menu);
+            // Painted after the rest of the dialog and unclipped by its scroll area:
+            // the list floats over the description and Save button below the field.
+            d = d.child(deferred(menu).with_priority(1));
         }
         d
     }
