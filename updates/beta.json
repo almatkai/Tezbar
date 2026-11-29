@@ -1,21 +1,21 @@
 {
-  "version": "0.3.0-beta.16",
+  "version": "0.3.0-beta.17",
   "channel": "beta",
   "appIdentifier": "com.tezbar.app",
-  "notes": "# Tezbar 0.3.0-beta.16\n\nColor Picker: dragging on the Color Wheel is smooth again. Every drag step reaches the extension, the marker follows the pointer, and the \"Colour action is unavailable\" banner no longer flashes and shifts the page.\n\nWindow: the launcher window can be resized from extension pages, the Store, Terminal and AI Chat, the same as from the launcher.\n\nThe beta.15 Color Picker 1.0.1 update, extension Back fallback and Notes changes carry forward unchanged.\n",
-  "pub_date": "2026-11-27T06:33:29.602Z",
+  "notes": "# Tezbar 0.3.0-beta.17\n\nDelete confirmation: deleting in Clipboard, Snippets, Notes or Vault now asks in the footer bar (\"Delete this note? This can't be undone.\") with Cancel (esc) and Delete (↵) on the right, instead of an unstyled popover. While it is open, Enter deletes and Esc cancels; neither key reaches the list behind it.\n\nMarkdown tables: tables in Notes, AI Chat and release notes render as an aligned grid with a shaded header row, instead of tab-separated text with the header run into the first row.\n\nExtensions: large extension lists and grids respond faster. Moving the selection no longer rebuilds the whole list, and extension replies are parsed without extra copies.\n\nThe beta.16 Color Wheel and window-resize fixes carry forward unchanged.\n",
+  "pub_date": "2026-11-29T09:56:04.068Z",
   "platforms": {
     "darwin-aarch64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.16/Tezbar_0.3.0-beta.16_aarch64.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEhQTDM3c1gvN2lMV3JHRGlFUk9VMXdsN3lwQjVmWDhJNTl1bDVlZTRVMGtUUHdsdG5DZVMwU1BWd3lWT1VYZnRveS9FQi9EbFdnZTVkOEx3dCtrMFE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1NzYwNjY4CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMTZfYWFyY2g2NC5hcHAudGFyLmd6CmtvZjR5a1NTbXZzb1FCS05Wdy9ucTBJMDhHeTVXZHlNeVlWUlQ0MXZaZG5nZkxMWTVWT2Q5R20yUCtZYitQQ0h0bC9mZW5EcThKTUVTWVdGeEh0M0NnPT0K"
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.17/Tezbar_0.3.0-beta.17_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEVveTJ0L0hJVy9OeGoyd2VqWlBhUk8xRmIwNk1mNTdWbndSRTh4Tmh0ajg3djBhcG9zRlovait5L1BjeWpvcytUWlA5NzB1eTRzdFF5d3RJMXEvRHdZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTQ1MzIwCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMTdfYWFyY2g2NC5hcHAudGFyLmd6CkUrRDhiRzlEcitVU25XWVVBRzNSMkxPV2Q4TDE3S1NxeE1FQ1lHL1A2Ny81aUFPcVZqZkQ0V1FNNUhaL0R5aGNTRVlMREVYTjN2MGxTNEVIQ3BHa0NRPT0K"
     },
     "windows-x86_64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.16/Tezbar_0.3.0-beta.16_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNENUdUp6cW1IR0U1emkzOFpMSWI0eThrU1E2MU5GL2pmSkVTMGRSeDVUYUs0RDZyQWRWMkhINVBleVQ0RW9weE5SM1NrSWZZZ25hSk9OTm1ySkpwZlFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1NzYxMTM3CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMTZfeDY0LXNldHVwLmV4ZQpzd3VwZHhNRG0waWdxOVNaU1BUUGo3ai9vWmtQZnlvTGJHbm1nVlVSRi9QbGhLYVBQR1Nqakh1dVE2bjlQN1lGOWdqbFo1NzRkRTJOSmxmNlBVSmZEdz09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.17/Tezbar_0.3.0-beta.17_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNERwWTdOeUJjUFNrMjJTLzFkRS9Md0UyWHdoYzRWc0F0czVFaU9KVE9WUkc3b3BJKzZVazlxMUJ0emhLM3FsS3VjK0xEUHJ2eXc2Wjg3WWNOU0NURlF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTQ2MDcwCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMTdfeDY0LXNldHVwLmV4ZQpXclVwRGZNQzAvOHhjL0NxZWx1VmlpUnpJWDh2S0k4emJQK1dqN0RSME12L3laNHF6NGVyNWdpd1dmajlQelp4ejdGZFJrYUI1Q2xvcE5lazZ4K2dCdz09Cg=="
     },
     "windows-x86_64-nsis": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.16/Tezbar_0.3.0-beta.16_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNENUdUp6cW1IR0U1emkzOFpMSWI0eThrU1E2MU5GL2pmSkVTMGRSeDVUYUs0RDZyQWRWMkhINVBleVQ0RW9weE5SM1NrSWZZZ25hSk9OTm1ySkpwZlFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1NzYxMTM3CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMTZfeDY0LXNldHVwLmV4ZQpzd3VwZHhNRG0waWdxOVNaU1BUUGo3ai9vWmtQZnlvTGJHbm1nVlVSRi9QbGhLYVBQR1Nqakh1dVE2bjlQN1lGOWdqbFo1NzRkRTJOSmxmNlBVSmZEdz09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.17/Tezbar_0.3.0-beta.17_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNERwWTdOeUJjUFNrMjJTLzFkRS9Md0UyWHdoYzRWc0F0czVFaU9KVE9WUkc3b3BJKzZVazlxMUJ0emhLM3FsS3VjK0xEUHJ2eXc2Wjg3WWNOU0NURlF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTQ2MDcwCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMTdfeDY0LXNldHVwLmV4ZQpXclVwRGZNQzAvOHhjL0NxZWx1VmlpUnpJWDh2S0k4emJQK1dqN0RSME12L3laNHF6NGVyNWdpd1dmajlQelp4ejdGZFJrYUI1Q2xvcE5lazZ4K2dCdz09Cg=="
     }
   }
 }
