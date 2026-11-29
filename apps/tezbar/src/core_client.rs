@@ -216,6 +216,10 @@ impl RequestAdapter for CoreClient {
                             .unwrap_or_else(|| json!({})),
                     )
                     .map_err(|_| "Invalid command arguments")?,
+                    launch_context: value
+                        .get("launchContext")
+                        .filter(|context| context.is_object())
+                        .cloned(),
                 })
             })();
             return match parsed {

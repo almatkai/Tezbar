@@ -309,6 +309,14 @@ fn extension_descriptor_contract_and_surface_catalog() {
         "query"
     );
     assert_eq!(docs[0]["subtitle"], "Sample Extension");
+    // A command's own manifest subtitle (a usage hint) replaces the package name.
+    let docs = providers::extension_documents(
+        &[
+            json!({"extName":"sample","cmdName":"main","title":"Launch Sample","extensionTitle":"Sample Extension","commandSubtitle":"⌘-click opens it in the wheel"}),
+        ],
+        &json!({}),
+    );
+    assert_eq!(docs[0]["subtitle"], "⌘-click opens it in the wheel");
     let docs = providers::extension_documents(
         &[json!({"extName":"sample","cmdName":"main","title":"Launch Sample"})],
         &json!({"disabledCommands":{"extcmd:raycast.sample:main":true}}),

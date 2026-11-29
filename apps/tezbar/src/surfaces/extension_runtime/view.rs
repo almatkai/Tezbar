@@ -643,7 +643,16 @@ impl RuntimeView {
         }
         d.into_any_element()
     }
-    fn field(&self, n: &Node, id: String, t: Tokens, cx: &mut Context<Self>) -> AnyElement {
+    /// `compact`: a narrower label column and tighter rows, for the card beside the
+    /// colour wheel.
+    fn field(
+        &self,
+        n: &Node,
+        id: String,
+        compact: bool,
+        t: Tokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         if n.kind == NodeKind::FormSeparator {
             return div().w_full().my(px(8. * t.zoom)).h(px(1.)).bg(t.hairline).into_any_element();
         }
@@ -834,11 +843,11 @@ impl RuntimeView {
         div()
             .flex()
             .items_start()
-            .gap(px(20. * t.zoom))
-            .py(px(8. * t.zoom))
+            .gap(px(if compact { 12. } else { 20. } * t.zoom))
+            .py(px(if compact { 3. } else { 8. } * t.zoom))
             .child(
                 div()
-                    .w(px(132. * t.zoom))
+                    .w(px(if compact { 104. } else { 132. } * t.zoom))
                     .flex_shrink_0()
                     .py(px(8.))
                     .text_size(px(12.))
@@ -920,9 +929,7 @@ impl RuntimeView {
             .flex()
             .flex_col();
         let wheel = n.props.get("nativeColorWheel");
-        if let Some(wheel) = wheel {
-            d = d.child(self.wheel_panel(wheel, t, cx));
-        }
+        let mut fields = vec![];
         let mut field_index = 0;
         for n in nodes {
             let id = field_id(n, field_index);
@@ -930,9 +937,15 @@ impl RuntimeView {
                 field_index += 1;
             }
             if n.kind.field() || matches!(n.kind, NodeKind::Description | NodeKind::FormSeparator) {
-                d = d.child(self.field(n, id, t, cx));
+                fields.push(self.field(n, id, wheel.is_some(), t, cx));
             }
         }
+        // With a colour wheel the fields sit in the card beside it and the (long)
+        // format list gets the full width below.
+        d = match wheel {
+            Some(wheel) => d.child(self.wheel_panel(wheel, fields, t, cx)),
+            None => d.children(fields),
+        };
         // The wheel's save callback is the footer's primary action ("Use Color"); a
         // second copy in the body only pushes the form further down.
         if wheel.is_some_and(|w| w["saveActionId"].is_string()) {
@@ -952,9 +965,16 @@ impl RuntimeView {
         )
         .into_any_element()
     }
-    /// Form `nativeColorWheel`: the wheel on the left, a live swatch and copyable formats on
-    /// the right. Compact enough to sit above the numeric fields at launcher heights.
-    fn wheel_panel(&self, wheel: &Value, t: Tokens, cx: &mut Context<Self>) -> AnyElement {
+    /// Form `nativeColorWheel`: the wheel on the left and, beside it, a live swatch over
+    /// the numeric fields. Every colour format follows below at full width as a grid of
+    /// tiles; clicking a tile copies the colour in that format.
+    fn wheel_panel(
+        &self,
+        wheel: &Value,
+        fields: Vec<AnyElement>,
+        t: Tokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let values = self.wheel_values();
         // Local rows follow the pointer at once; the worker's rows supply titles and callbacks.
         let local = self.color_formats();
@@ -963,14 +983,15 @@ impl RuntimeView {
             .find(|r| r.key == "hex")
             .map(|r| r.value.clone())
             .unwrap_or_default();
-        let mut list = div()
-            .id("wheel-formats")
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .p(px(4. * t.zoom));
+        let panel = || {
+            div()
+                .min_w_0()
+                .rounded(px(tokens::ROW_RADIUS))
+                .border_1()
+                .border_color(t.hairline)
+                .bg(t.bar)
+        };
+        let mut tiles = vec![];
         let rows = wheel["formats"].as_array().into_iter().flatten().take(16);
         for (i, row) in rows.enumerate() {
             let (Some(title), Some(action)) = (row["title"].as_str(), row["actionId"].as_str())
@@ -985,7 +1006,7 @@ impl RuntimeView {
                 .unwrap_or_default();
             let owner = cx.entity().downgrade();
             let action = action.to_owned();
-            list = list.child(
+            tiles.push(
                 controls::action_button(
                     format!("wheel-format-{i}"),
                     "",
@@ -997,107 +1018,155 @@ impl RuntimeView {
                             .update(cx, |v, cx| v.event(UiEvent::Action(action.clone()), w, cx));
                     },
                 )
-                .aria_label(format!("Copy {title}"))
-                .w_full()
-                .px(px(10. * t.zoom))
-                .py(px(6. * t.zoom))
+                .debug_selector(move || format!("wheel-format-{i}"))
+                .aria_label(format!("Copy as {title}"))
+                .flex_1()
+                .min_w_0()
+                .justify_start()
+                .items_start()
+                .px(px(12. * t.zoom))
+                .py(px(9. * t.zoom))
+                .rounded(px(tokens::ROW_RADIUS))
+                .border_1()
+                .border_color(t.hairline)
+                .bg(t.bar)
+                .hover(move |d| d.bg(t.hover))
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .items_start()
+                        .w_full()
                         .min_w_0()
-                        .gap(px(2. * t.zoom))
+                        .gap(px(3. * t.zoom))
                         .child(
                             div()
                                 .text_size(px(10.5 * t.zoom))
+                                .line_height(px(13. * t.zoom))
                                 .text_color(t.text4)
                                 .child(title.to_owned()),
                         )
                         .child(
                             div()
+                                .w_full()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
                                 .text_size(px(12. * t.zoom))
+                                .line_height(px(16. * t.zoom))
                                 .text_color(t.text1)
                                 .font_family(tezbar_ui::tokens::mono_family())
-                                .text_ellipsis()
                                 .child(value),
                         ),
-                ),
+                )
+                .into_any_element(),
             );
         }
-        let size = 168. * t.zoom;
-        let panel = || {
-            div()
-                .min_w_0()
-                .rounded(px(tokens::ROW_RADIUS))
-                .border_1()
-                .border_color(t.hairline)
-                .bg(t.bar)
-        };
-        div()
-            .debug_selector(|| "extension-wheel-panel".into())
+        // Three equal columns; the last row keeps that width with empty cells.
+        const COLUMNS: usize = 3;
+        let mut grid = div()
+            .id("wheel-formats")
+            .debug_selector(|| "extension-wheel-formats".into())
             .flex()
+            .flex_col()
+            .gap(px(8. * t.zoom));
+        let mut tiles = tiles.into_iter().peekable();
+        while tiles.peek().is_some() {
+            let mut row = div().flex().gap(px(8. * t.zoom));
+            for _ in 0..COLUMNS {
+                row = row.child(match tiles.next() {
+                    Some(tile) => tile,
+                    None => div().flex_1().min_w_0().into_any_element(),
+                });
+            }
+            grid = grid.child(row);
+        }
+        let size = 168. * t.zoom;
+        div()
+            .flex()
+            .flex_col()
             .w_full()
-            .gap(px(12. * t.zoom))
-            .h(px(size + 24. * t.zoom))
+            .gap(px(16. * t.zoom))
             .mb(px(16. * t.zoom))
             .child(
-                panel()
-                    .flex_1()
+                div()
+                    .debug_selector(|| "extension-wheel-panel".into())
                     .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(self.wheel(size, cx)),
-            )
-            .child(
-                panel()
-                    .w(relative(0.45))
-                    .max_w(px(280. * t.zoom))
-                    .flex()
-                    .flex_col()
-                    .overflow_hidden()
+                    .w_full()
+                    .gap(px(12. * t.zoom))
                     .child(
-                        div()
+                        panel()
+                            .flex_1()
+                            .min_h(px(size + 24. * t.zoom))
                             .flex()
                             .items_center()
-                            .gap(px(10. * t.zoom))
-                            .px(px(12. * t.zoom))
-                            .py(px(8. * t.zoom))
-                            .border_b_1()
-                            .border_color(t.hairline)
-                            .child(
-                                div()
-                                    .debug_selector(|| "extension-wheel-swatch".into())
-                                    .size(px(28. * t.zoom))
-                                    .flex_shrink_0()
-                                    .rounded(px(6. * t.zoom))
-                                    .border_1()
-                                    .border_color(t.hairline)
-                                    .bg(color_wheel::swatch(values)),
-                            )
+                            .justify_center()
+                            .child(self.wheel(size, cx)),
+                    )
+                    .child(
+                        panel()
+                            .debug_selector(|| "extension-wheel-fields".into())
+                            .w(relative(0.5))
+                            .flex_shrink_0()
+                            .flex()
+                            .flex_col()
+                            .overflow_hidden()
                             .child(
                                 div()
                                     .flex()
-                                    .flex_col()
-                                    .min_w_0()
+                                    .items_center()
+                                    .gap(px(10. * t.zoom))
+                                    .px(px(12. * t.zoom))
+                                    .py(px(8. * t.zoom))
+                                    .border_b_1()
+                                    .border_color(t.hairline)
                                     .child(
                                         div()
-                                            .text_size(px(12.5 * t.zoom))
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(t.text1)
-                                            .child("Color Formats"),
+                                            .debug_selector(|| "extension-wheel-swatch".into())
+                                            .size(px(28. * t.zoom))
+                                            .flex_shrink_0()
+                                            .rounded(px(6. * t.zoom))
+                                            .border_1()
+                                            .border_color(t.hairline)
+                                            .bg(color_wheel::swatch(values)),
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(11. * t.zoom))
+                                            .text_size(px(13. * t.zoom))
+                                            .font_weight(FontWeight::SEMIBOLD)
                                             .font_family(tezbar_ui::tokens::mono_family())
-                                            .text_color(t.text3)
+                                            .text_color(t.text1)
                                             .child(hex),
                                     ),
+                            )
+                            .child(
+                                div()
+                                    .px(px(12. * t.zoom))
+                                    .py(px(4. * t.zoom))
+                                    .children(fields),
                             ),
-                    )
-                    .child(list),
+                    ),
             )
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .gap(px(8. * t.zoom))
+                    .child(
+                        div()
+                            .text_size(px(12.5 * t.zoom))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.text1)
+                            .child("Color Formats"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11. * t.zoom))
+                            .text_color(t.text4)
+                            .child("Click a format to copy it"),
+                    ),
+            )
+            .child(grid)
             .into_any_element()
     }
     fn setup(&self, t: Tokens, cx: &mut Context<Self>) -> AnyElement {

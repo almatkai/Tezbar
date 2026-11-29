@@ -188,6 +188,7 @@ impl RuntimeView {
                     extension: identity.0,
                     command: identity.1,
                     arguments,
+                    launch_context: None,
                 })
                 .await
             })

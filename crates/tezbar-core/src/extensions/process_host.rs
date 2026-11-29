@@ -248,7 +248,9 @@ impl Host {
             | "host.clipboard.pasteText" => "clipboard",
             "host.shell.open" | "host.shell.openWithApp" | "host.shell.reveal" => "shell",
             "host.selection.read" => "selection",
-            "host.window.visibility" | "host.window.suppressBlur" => "window",
+            "host.window.visibility" | "host.window.suppressBlur" | "host.window.launchCommand" => {
+                "window"
+            }
             "host.dialog.confirm" => "dialog",
             "host.screen.capture" => "screen",
             "host.apps.list" => "apps",
@@ -385,6 +387,16 @@ impl Host {
                 } else { selected_files(include_directories,fallback_to_current_directory).await }
             },_=>Err("Unsupported selection kind".into())},
             "host.window.visibility"=>self.ctx.request("core:platform:visibility",vec![json!(params["visible"].as_bool().ok_or("Missing visible boolean")?)]).await,
+            // Opens one of this package's own view commands in the launcher, like a tray
+            // item does, optionally handing it a small launch context (Raycast's
+            // `launchCommand`). Another package's commands are never reachable.
+            "host.window.launchCommand"=>{
+                let command=launch_command(&params,&self.manifest)?;
+                self.ctx.request("core:platform:visibility",vec![json!(true)]).await?;
+                if !p.alive() { return Err("Extension generation is no longer active".into()); }
+                self.ctx.emit("run-extension-command-from-hotkey",json!({"extensionId":self.id,"commandName":command,"launchContext":params.get("launchContext").cloned().unwrap_or(Value::Null)}));
+                Ok(json!({"status":"accepted"}))
+            },
             "host.dialog.confirm"=>self.ctx.request("core:platform:confirm",vec![params]).await,
             "host.screen.capture"=>{
                 validate_capture_params(&params)?;
@@ -559,6 +571,60 @@ fn tray_children(item: &Value) -> Result<Option<&[Value]>, String> {
     }
 }
 
+fn supported_view(manifest: &Value, command: &str) -> bool {
+    let platform = if cfg!(target_os = "windows") {
+        "Windows"
+    } else if cfg!(target_os = "macos") {
+        "macOS"
+    } else {
+        "Linux"
+    };
+    manifest["commands"].as_array().is_some_and(|commands| {
+        commands.iter().any(|c| {
+            c["name"] == command
+                && c["runtime"] == "rust"
+                && c["mode"] == "view"
+                && c["platforms"]
+                    .as_array()
+                    .is_none_or(|p| p.iter().any(|p| p == platform))
+        })
+    })
+}
+/// `host.window.launchCommand`: a supported view of the calling package, with an
+/// optional JSON-object launch context of at most 16 KiB.
+fn launch_command<'a>(params: &'a Value, manifest: &Value) -> Result<&'a str, String> {
+    let command = string(params, "commandName")?;
+    if !supported_view(manifest, command) {
+        return Err("Launched command must be a supported view in this package".into());
+    }
+    match params.get("launchContext") {
+        None | Some(Value::Null) => {}
+        Some(context @ Value::Object(_)) => {
+            if serde_json::to_vec(context).map_err(|e| e.to_string())?.len() > 16 * 1024 {
+                return Err("Launch context is too large".into());
+            }
+        }
+        Some(_) => return Err("Launch context must be an object".into()),
+    }
+    Ok(command)
+}
+#[cfg(test)]
+#[test]
+fn launch_command_is_scoped_to_own_supported_views() {
+    let m = json!({"commands":[{"name":"wheel","mode":"view","runtime":"rust"},{"name":"pick","mode":"no-view","runtime":"rust"},{"name":"other","mode":"view","runtime":"rust","platforms":["Nowhere"]}]});
+    assert_eq!(launch_command(&json!({"commandName":"wheel","launchContext":{"color":"#3849FF"}}), &m), Ok("wheel"));
+    assert_eq!(launch_command(&json!({"commandName":"wheel"}), &m), Ok("wheel"));
+    for bad in [
+        json!({"commandName":"pick"}),
+        json!({"commandName":"other"}),
+        json!({"commandName":"missing"}),
+        json!({}),
+        json!({"commandName":"wheel","launchContext":"#3849FF"}),
+        json!({"commandName":"wheel","launchContext":{"blob":"x".repeat(17 * 1024)}}),
+    ] {
+        assert!(launch_command(&bad, &m).is_err(), "{bad}");
+    }
+}
 // A tray click may open only a declared view in its owning package.
 fn tray_commands(params: &Value, manifest: &Value) -> Result<HashMap<String,String>,String> {
     fn walk(items: &[Value], manifest: &Value, depth: usize, count: &mut usize, out: &mut HashMap<String,String>) -> Result<(),String> {
@@ -568,8 +634,7 @@ fn tray_commands(params: &Value, manifest: &Value) -> Result<HashMap<String,Stri
             if let Some(value)=item.get("commandName") {
                 if !item["kind"].is_null() { return Err("Command launch requires a leaf tray item".into()); }
                 let command=value.as_str().ok_or("Tray commandName must be text")?;
-                let platform=if cfg!(target_os="windows") {"Windows"} else if cfg!(target_os="macos") {"macOS"} else {"Linux"};
-                if !manifest["commands"].as_array().is_some_and(|commands| commands.iter().any(|c|c["name"]==command && c["runtime"]=="rust" && c["mode"]=="view" && c["platforms"].as_array().is_none_or(|p|p.iter().any(|p|p==platform)))) { return Err("Tray command must be a supported view in this package".into()); }
+                if !supported_view(manifest, command) { return Err("Tray command must be a supported view in this package".into()); }
                 let id=string(item,"id")?; if out.insert(id.to_owned(),command.to_owned()).is_some() { return Err("Duplicate tray command action".into()); }
             }
             if let Some(children)=tray_children(item)? { walk(children,manifest,depth+1,count,out)?; }

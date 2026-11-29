@@ -45,6 +45,7 @@ pub(super) const METHODS: &[&str] = &[
     "host.selection.read",
     "host.window.visibility",
     "host.window.suppressBlur",
+    "host.window.launchCommand",
     "host.dialog.confirm",
     "host.screen.capture",
     "host.apps.list",

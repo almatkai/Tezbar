@@ -616,6 +616,7 @@ fn command_values(extension: &Installed) -> Vec<Value> {
         let icon_val = if !cmd_icon_data.is_null() { cmd_icon_data } else { icon.clone() };
         json!({"id":format!("ext-{}-{name}",extension.slug),"title":title,"extensionTitle":extension_title,
             "extName":extension.slug,"extensionId":extension.id,"cmdName":name,"owner":owner,"description":description,"mode":fallback(cmd,"mode","view"),
+            "commandSubtitle":cmd["subtitle"].as_str().map(str::trim).filter(|s|!s.is_empty()&&s.len()<=160&&!s.chars().any(char::is_control)),
             "launcher":cmd["launcher"],"interval":cmd["interval"],"disabledByDefault":cmd["disabledByDefault"].as_bool().unwrap_or(false),
             "keywords":[extension.slug.to_lowercase(),extension_title.to_lowercase(),name.to_lowercase(),title.to_lowercase(),description.to_lowercase()],
             "iconPath":cmd_icon_path,"iconDataUrl":icon_val,"commandArgumentDefinitions":cmd["arguments"].as_array().cloned().unwrap_or_default()})

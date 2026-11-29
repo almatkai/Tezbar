@@ -47,6 +47,8 @@ pub enum ExtensionRequest {
         extension: String,
         command: String,
         arguments: BTreeMap<String, String>,
+        /// Context from the package that opened this command (`host.window.launchCommand`).
+        launch_context: Option<Value>,
     },
     InvokeOwned {
         session: String,
@@ -111,12 +113,14 @@ impl ExtensionRequest {
                 extension,
                 command,
                 arguments,
-            } => (
-                "extension:run-command",
-                vec![
-                    json!({"extensionId":extension,"commandName":command,"argumentValues":arguments}),
-                ],
-            ),
+                launch_context,
+            } => {
+                let mut run = json!({"extensionId":extension,"commandName":command,"argumentValues":arguments});
+                if let Some(context) = launch_context {
+                    run["launchContext"] = context.clone();
+                }
+                ("extension:run-command", vec![run])
+            }
             Self::InvokeOwned {
                 session,
                 action,

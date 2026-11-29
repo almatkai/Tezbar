@@ -564,6 +564,71 @@ fn native_wheel_callbacks_from_root_props_are_admitted_and_render_compactly(
     assert!(cx.debug_bounds("extension-wheel-panel").is_some());
     assert!(cx.debug_bounds("extension-wheel-swatch").is_some());
 }
+#[test]
+fn run_requests_carry_a_launch_context_only_when_given() {
+    let run = |launch_context| ExtensionRequest::Run {
+        extension: "com.tezbar.native.color-picker".into(),
+        command: "color-wheel".into(),
+        arguments: Default::default(),
+        launch_context,
+    };
+    let (channel, args) = run(Some(json!({"color":"#3849FF"}))).wire();
+    assert_eq!(channel, "extension:run-command");
+    assert_eq!(args[0]["launchContext"]["color"], "#3849FF");
+    let (_, args) = run(None).wire();
+    assert!(args[0].get("launchContext").is_none());
+}
+#[gpui::test]
+fn wheel_fields_sit_beside_the_wheel_and_formats_are_copy_tiles_below(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let fake = Arc::new(Fake::default());
+    let (view, cx) =
+        cx.add_window_view(|w, cx| RuntimeView::new(fake.clone(), Arc::new(NoAssets), w, cx));
+    let formats: Vec<Value> = ["hex", "hex-lower-case", "hex-no-prefix", "rgb", "rgba"]
+        .iter()
+        .map(|k| json!({"key":k,"title":k.to_uppercase(),"value":"x","actionId":format!("color-picker:wheel-copy:{k}")}))
+        .collect();
+    let fields: Vec<Value> = ["hue", "saturation", "value", "alpha"]
+        .iter()
+        .map(|k| json!({"type":"Form.TextField","props":{"id":k,"title":k,"value":"1"}}))
+        .collect();
+    cx.update(|w, cx| {
+        view.update(cx, |v, cx| {
+            let mut wire = reply(json!({"type":"Form","props":{"nativeColorWheel":{
+                "hue":235,"saturation":78,"value":100,"alpha":100,"preview":"#3849FF",
+                "changeActionId":"color-picker:wheel-change","saveActionId":"color-picker:wheel-submit",
+                "formats":formats}},"children":fields}));
+            wire["actions"] = json!([{"id":"color-picker:wheel-submit","title":"Use Color"}]);
+            v.activate(wire, 1, w, cx).unwrap();
+        })
+    });
+    settle(&rt, cx);
+    let bounds = |cx: &mut VisualTestContext, s: &'static str| cx.debug_bounds(s).expect(s);
+    let wheel = bounds(cx, "extension-wheel-panel");
+    let card = bounds(cx, "extension-wheel-fields");
+    let grid = bounds(cx, "extension-wheel-formats");
+    // The four fields fill the card beside the wheel (it grows to hold them), and
+    // nothing but the format grid follows the wheel row.
+    assert!(card.left() > wheel.left() && card.bottom() <= wheel.bottom());
+    assert!(f32::from(card.size.height) > 4. * 36., "fields live in the side card: {card:?}");
+    assert!(grid.top() >= wheel.bottom(), "formats come after the wheel row");
+    assert!(f32::from(grid.top() - wheel.bottom()) < 60., "no fields between wheel and formats");
+    // Three tiles per row, equal widths; the fifth starts a second row.
+    let tile = |cx: &mut VisualTestContext, i: usize| {
+        cx.debug_bounds(Box::leak(format!("wheel-format-{i}").into_boxed_str()))
+            .unwrap()
+    };
+    let (a, b, c, d) = (tile(cx, 0), tile(cx, 1), tile(cx, 2), tile(cx, 3));
+    assert_eq!(a.top(), c.top());
+    assert!(a.right() < b.left() && b.right() < c.left());
+    assert!((f32::from(a.size.width) - f32::from(c.size.width)).abs() < 1.);
+    assert!(d.top() > a.bottom() && (f32::from(d.left()) - f32::from(a.left())).abs() < 1.);
+    // Clicking a tile copies in that format.
+    cx.simulate_click(d.center(), Modifiers::none());
+    settle(&rt, cx);
+    assert!(fake.calls.lock().unwrap().iter().any(|(c, a)| *c == "extension:invoke-action"
+        && a[0]["actionId"] == "color-picker:wheel-copy:rgb"));
+}
 #[gpui::test]
 fn dragging_the_wheel_sends_every_step_without_an_unavailable_banner(cx: &mut TestAppContext) {
     let rt = runtime(cx);
