@@ -1,21 +1,21 @@
 {
-  "version": "0.3.0-beta.17",
+  "version": "0.3.0-beta.18",
   "channel": "beta",
   "appIdentifier": "com.tezbar.app",
-  "notes": "# Tezbar 0.3.0-beta.17\n\nDelete confirmation: deleting in Clipboard, Snippets, Notes or Vault now asks in the footer bar (\"Delete this note? This can't be undone.\") with Cancel (esc) and Delete (↵) on the right, instead of an unstyled popover. While it is open, Enter deletes and Esc cancels; neither key reaches the list behind it.\n\nMarkdown tables: tables in Notes, AI Chat and release notes render as an aligned grid with a shaded header row, instead of tab-separated text with the header run into the first row.\n\nExtensions: large extension lists and grids respond faster. Moving the selection no longer rebuilds the whole list, and extension replies are parsed without extra copies.\n\nThe beta.16 Color Wheel and window-resize fixes carry forward unchanged.\n",
-  "pub_date": "2026-11-29T09:56:04.068Z",
+  "notes": "# Tezbar 0.3.0-beta.18\n\nFile search: downloads and documents are found again. Search now covers disk images, installers and archives (.dmg, .pkg, .zip, …), Office and iWork documents, .jpeg and other images, audio and video, not just text, code, PDF, PNG and JPG. Python virtual environments (.venv, venv, site-packages), tool caches and hidden files such as .DS_Store are no longer indexed, so library files stop crowding out your own results, and the index drops the ones it had kept.\n\nColor Wheel: the Hue, Saturation, Brightness and Opacity fields sit beside the wheel, and every colour format is a tile below it at full width. Click a tile to copy the colour in that format.\n\nColor Picker 1.0.2 (offered as an extension update): hold ⌘ (Ctrl on Windows) while clicking in Pick Color to open the colour in the Color Wheel instead of copying it. Pick Color and Color Wheel show a hint about this in the launcher.\n\nExtensions: an extension can open one of its own commands with a starting context, and a command can show its own hint in place of the extension name in the launcher.\n\nThe beta.17 delete confirmation, Markdown tables and extension speed-ups carry forward unchanged.\n",
+  "pub_date": "2026-11-29T11:38:37.502Z",
   "platforms": {
     "darwin-aarch64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.17/Tezbar_0.3.0-beta.17_aarch64.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEVveTJ0L0hJVy9OeGoyd2VqWlBhUk8xRmIwNk1mNTdWbndSRTh4Tmh0ajg3djBhcG9zRlovait5L1BjeWpvcytUWlA5NzB1eTRzdFF5d3RJMXEvRHdZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTQ1MzIwCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMTdfYWFyY2g2NC5hcHAudGFyLmd6CkUrRDhiRzlEcitVU25XWVVBRzNSMkxPV2Q4TDE3S1NxeE1FQ1lHL1A2Ny81aUFPcVZqZkQ0V1FNNUhaL0R5aGNTRVlMREVYTjN2MGxTNEVIQ3BHa0NRPT0K"
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.18/Tezbar_0.3.0-beta.18_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNE14TXhtaURsY3c4TEo3VC90d25oeUc3dVRBTVdlL3NMSnpUOUpwTFJ5NEF3dnlkejBIblhiNEZBaStjY251Z1BvTTV1SSs4UXJicVBRL0ROeGZrUkFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTUxNjg4CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMThfYWFyY2g2NC5hcHAudGFyLmd6ClBJZ1NDRmJhYWYxQlhnS3AvOFhSbDFCMTlWR1Y4elkwUW1GcUpzVFd5bVpFN0kvSjg0ODhPczlqTWs4dGxSS21GS1k4alhrSkRMejk0eVcrdWgrdkFRPT0K"
     },
     "windows-x86_64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.17/Tezbar_0.3.0-beta.17_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNERwWTdOeUJjUFNrMjJTLzFkRS9Md0UyWHdoYzRWc0F0czVFaU9KVE9WUkc3b3BJKzZVazlxMUJ0emhLM3FsS3VjK0xEUHJ2eXc2Wjg3WWNOU0NURlF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTQ2MDcwCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMTdfeDY0LXNldHVwLmV4ZQpXclVwRGZNQzAvOHhjL0NxZWx1VmlpUnpJWDh2S0k4emJQK1dqN0RSME12L3laNHF6NGVyNWdpd1dmajlQelp4ejdGZFJrYUI1Q2xvcE5lazZ4K2dCdz09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.18/Tezbar_0.3.0-beta.18_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEZsZjZLNHdxeXpIT1kxTnRFUUxrNnljZkdMU2dsNDVCenVMbWdJaDhxbFJxZ2RwR3RTUG9wL1FvSUNVenM0dTl1c2NBVDVYbGhMcy84Sjd1YlA3andBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTUyMjQ1CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMThfeDY0LXNldHVwLmV4ZQpORDhvRlRXZkxIcE1ZRTBmNXdnRnMzOHdrWVF6UGZkVkptM3lhVHRBYnpoTkc0LzUvZnJMMkw5OFl0SitsYWF5MDBHZkU3MXd5SC90Zy96WE9XRlBBdz09Cg=="
     },
     "windows-x86_64-nsis": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.17/Tezbar_0.3.0-beta.17_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNERwWTdOeUJjUFNrMjJTLzFkRS9Md0UyWHdoYzRWc0F0czVFaU9KVE9WUkc3b3BJKzZVazlxMUJ0emhLM3FsS3VjK0xEUHJ2eXc2Wjg3WWNOU0NURlF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTQ2MDcwCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMTdfeDY0LXNldHVwLmV4ZQpXclVwRGZNQzAvOHhjL0NxZWx1VmlpUnpJWDh2S0k4emJQK1dqN0RSME12L3laNHF6NGVyNWdpd1dmajlQelp4ejdGZFJrYUI1Q2xvcE5lazZ4K2dCdz09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.18/Tezbar_0.3.0-beta.18_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEZsZjZLNHdxeXpIT1kxTnRFUUxrNnljZkdMU2dsNDVCenVMbWdJaDhxbFJxZ2RwR3RTUG9wL1FvSUNVenM0dTl1c2NBVDVYbGhMcy84Sjd1YlA3andBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTUyMjQ1CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMThfeDY0LXNldHVwLmV4ZQpORDhvRlRXZkxIcE1ZRTBmNXdnRnMzOHdrWVF6UGZkVkptM3lhVHRBYnpoTkc0LzUvZnJMMkw5OFl0SitsYWF5MDBHZkU3MXd5SC90Zy96WE9XRlBBdz09Cg=="
     }
   }
 }
