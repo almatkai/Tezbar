@@ -48,10 +48,24 @@ fn applies(installed: &Value, update: &Value) -> bool {
 }
 
 /// Attach `update` to installed extensions that still have one.
+///
+/// Native packages are pinned in the catalog this app ships with, so their updates are
+/// known without any network check: an app update that bundles a newer package offers it
+/// at once instead of at the next 12-hour check. JavaScript bundle updates still come
+/// from the last persisted check.
 pub(super) fn annotate(ctx: &CoreContext, installed: &mut [Value]) {
+    static NATIVES: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    let natives = detect(
+        installed,
+        &HashMap::new(),
+        NATIVES.get_or_init(v2_catalog::source),
+    );
     let stored = stored(ctx);
     for value in installed {
-        let Some(update) = value["id"].as_str().and_then(|id| stored["updates"].get(id)) else {
+        let Some(id) = value["id"].as_str() else {
+            continue;
+        };
+        let Some(update) = natives.get(id).or_else(|| stored["updates"].get(id)) else {
             continue;
         };
         if applies(value, update) {
@@ -242,5 +256,35 @@ mod tests {
         ];
         annotate(&ctx, &mut reinstalled);
         assert!(reinstalled.iter().all(|v| v.get("update").is_none()));
+    }
+
+    #[test]
+    fn a_newer_bundled_native_package_is_offered_before_any_check_runs() {
+        // Right after an app update: the last check (from the old app) found nothing,
+        // and the next one is up to 12 hours away.
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = CoreContext::headless(crate::common::CorePaths {
+            data_dir: dir.path().into(),
+            config_dir: dir.path().join("config"),
+            resource_dir: dir.path().join("resources"),
+            temp_dir: dir.path().join("tmp"),
+            home_dir: dir.path().into(),
+        });
+        write_json_atomic(&path(&ctx), &json!({"checkedAt":now_ms(),"updates":{}})).unwrap();
+        let pinned = v2_catalog::source()
+            .into_iter()
+            .find(|m| m["slug"] == "color-picker")
+            .unwrap()["version"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let mut values = vec![json!({"id":"com.tezbar.native.color-picker","slug":"color-picker",
+            "version":"1.0.0","installedAt":1})];
+        annotate(&ctx, &mut values);
+        assert_eq!(values[0]["update"], json!({"kind":"version","latestVersion":pinned}));
+        let mut current = vec![json!({"id":"com.tezbar.native.color-picker","slug":"color-picker",
+            "version":pinned,"installedAt":1})];
+        annotate(&ctx, &mut current);
+        assert!(current[0].get("update").is_none());
     }
 }
