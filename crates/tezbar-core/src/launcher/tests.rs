@@ -295,6 +295,66 @@ async fn file_scan_is_bounded_to_profile_roots_and_skip_directories() {
         root.join("")
     );
 }
+#[tokio::test]
+async fn file_scan_finds_downloads_and_drops_python_environments() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = profile(dir.path());
+    let home = &ctx.paths.home_dir;
+    let downloads = home.join("Downloads");
+    let venv = home.join("Desktop/project/.venv/lib/python3.12/site-packages/pygments/styles");
+    std::fs::create_dir_all(&downloads).unwrap();
+    std::fs::create_dir_all(&venv).unwrap();
+    std::fs::create_dir_all(home.join("Desktop/project/venv/lib")).unwrap();
+    for name in ["zen.macos-universal.dmg", "report.xlsx", "photo.jpeg", "demo.mp4", ".DS_Store"] {
+        std::fs::write(downloads.join(name), "x").unwrap();
+    }
+    std::fs::write(venv.join("zenburn.py"), "x").unwrap();
+    std::fs::write(home.join("Desktop/project/venv/lib/zen.py"), "x").unwrap();
+    std::fs::write(home.join("Desktop/project/zen_app.py"), "x").unwrap();
+    let db = db::Database::new(ctx.paths.data_dir.join("search/index.sqlite3"));
+    // An index from an older build still holds a venv file; the rescan drops it.
+    db.upsert(vec![providers::file_document_unchecked(&venv.join("zenburn.py"))], vec![])
+        .await
+        .unwrap();
+    providers::scan(ctx.clone(), db.clone(), Arc::new(AtomicBool::new(false)))
+        .await
+        .unwrap();
+    let paths = db
+        .call(|c| {
+            let mut stmt = c
+                .prepare("SELECT source_path FROM documents WHERE category='files' ORDER BY source_path")
+                .unwrap();
+            let rows: Vec<String> = stmt
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            Ok(json!(rows))
+        })
+        .await
+        .unwrap();
+    let names: Vec<String> = paths
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            std::path::Path::new(p.as_str().unwrap())
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    assert_eq!(
+        names,
+        ["zen_app.py", "demo.mp4", "photo.jpeg", "report.xlsx", "zen.macos-universal.dmg"],
+        "{paths}"
+    );
+    let rows = db.search("zen".into(), false).await.unwrap();
+    let titles: Vec<_> = rows.as_array().unwrap().iter().map(|r| &r["title"]).collect();
+    assert!(titles.iter().any(|t| *t == "zen.macos-universal.dmg"), "{titles:?}");
+    assert!(!titles.iter().any(|t| *t == "zenburn.py"));
+}
 #[test]
 fn extension_descriptor_contract_and_surface_catalog() {
     let docs = providers::extension_documents(
