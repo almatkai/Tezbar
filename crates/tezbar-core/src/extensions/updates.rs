@@ -209,20 +209,20 @@ mod tests {
     }
 
     #[test]
-    fn bundled_catalog_offers_color_picker_1_0_2_to_older_installs() {
+    fn bundled_catalog_offers_color_picker_1_0_3_to_older_installs() {
         // The real pinned release, not a fixture: what the Store offers after an app update.
-        for old in ["1.0.0", "1.0.1"] {
+        for old in ["1.0.0", "1.0.1", "1.0.2"] {
             let installed = vec![json!({"id":"com.tezbar.native.color-picker","slug":"color-picker",
                 "version":old,"installedAt":1})];
             let found = detect(&installed, &HashMap::new(), &v2_catalog::source());
             assert_eq!(
                 found["com.tezbar.native.color-picker"],
-                json!({"kind":"version","latestVersion":"1.0.2"}),
+                json!({"kind":"version","latestVersion":"1.0.3"}),
                 "{old}: {found:?}"
             );
         }
         let current = vec![json!({"id":"com.tezbar.native.color-picker","slug":"color-picker",
-            "version":"1.0.2","installedAt":1})];
+            "version":"1.0.3","installedAt":1})];
         assert!(detect(&current, &HashMap::new(), &v2_catalog::source()).is_empty());
     }
 

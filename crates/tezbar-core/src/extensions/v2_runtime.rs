@@ -88,10 +88,10 @@ mod tests {
         }
         let source = super::super::v2_catalog::source();
         let color = source.iter().find(|m| m["slug"] == "color-picker").unwrap();
-        assert_eq!(color["version"], "1.0.2");
+        assert_eq!(color["version"], "1.0.3");
         assert_eq!(
             color["artifacts"]["x86_64-pc-windows-msvc"]["sha256"],
-            "ce716c8c90b2d521c8d5beeb462ef6eb5c62426395df67638b0e4a9b45effb5e"
+            "988c0298941bd39a89ecb7b3a0e860dda943e5fe3c678f0ebd8b81f4c4e386fd"
         );
         // The launcher hint and the window capability ⌘-click relies on.
         assert!(color["commands"].as_array().unwrap().iter().any(|c| c["name"] == "pick-color"
