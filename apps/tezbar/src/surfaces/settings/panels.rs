@@ -285,19 +285,6 @@ impl SettingsContent {
         );
         d=d.child(setting("Onboarding","For testing: show the onboarding tour on the next app launch. Completing or skipping the tour turns this off again.",onboarding,t))
             .child(setting("Tezbar Hotkey",if self.hotkey_recording{"Press a modifier and another key. Escape cancels; Backspace restores the default."}else{"Global shortcut that opens the focused command palette. Click to change it."},self.b(if self.hotkey_recording{"Press shortcut…"}else{self.config["raymesHotkey"].as_str().unwrap_or("Alt+Space")},Action::RecordHotkey,t,cx).w_full().max_w(px(280.)).min_h(px(36.)).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD),t));
-        d = d.child(setting(
-            "Last Screen",
-            "",
-            line()
-                .child(
-                    div()
-                        .w(px(80.))
-                        .child(self.field_view("uiStateRetentionMs")),
-                )
-                .child(note("seconds", t))
-                .child(self.primary("Save", Action::Save, t, cx)),
-            t,
-        ));
         for (key, label, detail) in [
             (
                 "extensionRuntimeTimeoutMs",
@@ -314,13 +301,19 @@ impl SettingsContent {
                 "Terminal Return",
                 "Return from Terminal mode to the main CommandBar after this much inactivity. This timer is independent from Extension and AI.",
             ),
+            (
+                "uiStateRetentionMs",
+                "Other Screens Return",
+                "Return from Clipboard, Notes, Snippets, Vault, Emoji, Store and other screens to the main CommandBar after this much inactivity.",
+            ),
         ] {
             let current = self.value(key);
-            let label_value = if current == "0" {
-                "Never".into()
-            } else {
-                format!("After {current} minutes")
+            let minutes = |v: &str| match v {
+                "0" => "Never".to_string(),
+                "1" => "After 1 minute".to_string(),
+                v => format!("After {v} minutes"),
             };
+            let label_value = minutes(&current);
             d = d.child(setting(
                 label,
                 detail,
@@ -330,18 +323,9 @@ impl SettingsContent {
                             self.select(
                                 key,
                                 &label_value,
-                                ["5", "10", "30", "0"]
+                                ["1", "2", "3", "5", "10", "30", "0"]
                                     .into_iter()
-                                    .map(|v| {
-                                        (
-                                            if v == "0" {
-                                                "Never".into()
-                                            } else {
-                                                format!("After {v} minutes")
-                                            },
-                                            Action::SetField(key.into(), v.into()),
-                                        )
-                                    })
+                                    .map(|v| (minutes(v), Action::SetField(key.into(), v.into())))
                                     .collect(),
                                 t,
                                 cx,

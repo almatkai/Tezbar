@@ -199,6 +199,11 @@ pub struct Launcher {
     terminal_settings: bool,
     terminal_draft: ui_state::TerminalDefaults,
     model_config: Value,
+    /// When the launcher was last hidden (`now()` ms); drives idle return to the main search.
+    hidden_at: Option<u64>,
+    /// Last fetched config for idle-return timeouts, used until the settings store has one.
+    idle_config: Value,
+    idle_config_task: Option<Task<()>>,
     model_search: Entity<TextInput>,
     model_query: String,
     model_provider: String,
@@ -543,6 +548,9 @@ impl Launcher {
             terminal_settings: false,
             terminal_draft: state.terminal_defaults.clone(),
             model_config: json!({}),
+            hidden_at: None,
+            idle_config: json!({}),
+            idle_config_task: None,
             model_search,
             model_query: String::new(),
             model_provider: "ollama".into(),
@@ -590,6 +598,48 @@ impl Launcher {
                 release,
             ],
         }
+    }
+    /// Reopening after the configured idle time on a surface starts at the main search.
+    fn expire_idle_surface(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(hidden_at) = self.hidden_at.take() else {
+            return;
+        };
+        let Some(surface) = self.navigation.as_ref().map(|n| n.surface.clone()) else {
+            return;
+        };
+        let config = self
+            .settings_store
+            .as_ref()
+            .and_then(|store| store.canonical())
+            .unwrap_or_else(|| self.idle_config.clone());
+        let Some(limit) = navigation::idle_return_ms(&surface, &config) else {
+            return;
+        };
+        if self.now().saturating_sub(hidden_at) < limit {
+            return;
+        }
+        self.acknowledge_navigation(cx);
+        self.hide_chat(cx);
+        self.hide_terminal(w, cx);
+        self.hide_extensions(w, cx);
+        self.hide_utilities(w, cx);
+        self.navigation = None;
+        self.prefix = None;
+        self.history = false;
+        self.model.terminal_mode = false;
+        self.terminal_cwd = None;
+    }
+    fn refresh_idle_config(&mut self, cx: &mut Context<Self>) {
+        let adapter = self.adapter.clone();
+        self.idle_config_task = Some(cx.spawn(async move |this, cx| {
+            let result =
+                gpui_tokio::Tokio::spawn(cx, async move { adapter.send(Request::LlmConfig).await })
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()));
+            if let Ok(config) = result {
+                let _ = this.update(cx, |this, _| this.idle_config = config);
+            }
+        }));
     }
     fn now(&self) -> u64 {
         self.executor.now().duration_since(self.clock).as_millis() as u64
@@ -743,6 +793,7 @@ impl Launcher {
             self.show_onboarding(w, cx);
             return;
         }
+        self.expire_idle_surface(w, cx);
         let was_visible = self.visible;
         self.visible = true;
         let chat_active =
@@ -769,6 +820,12 @@ impl Launcher {
         cx.notify();
     }
     pub fn hide(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.visible {
+            self.hidden_at = Some(self.now());
+            if self.navigation.is_some() {
+                self.refresh_idle_config(cx);
+            }
+        }
         self.hide_onboarding(cx);
         self.hide_chat(cx);
         self.hide_terminal(w, cx);

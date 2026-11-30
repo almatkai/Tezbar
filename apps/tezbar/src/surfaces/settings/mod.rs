@@ -1360,14 +1360,14 @@ impl SettingsContent {
             self.config[*key] = value.clone();
         }
         for (key, label, default) in [
-            ("uiStateRetentionMs", "Last Screen, seconds", 60000),
+            ("uiStateRetentionMs", "Other Screens Return, minutes", 120000),
             (
                 "extensionRuntimeTimeoutMs",
                 "Extension Return, minutes",
-                300000,
+                120000,
             ),
-            ("aiModeTimeoutMs", "AI Return, minutes", 300000),
-            ("terminalModeTimeoutMs", "Terminal Return, minutes", 300000),
+            ("aiModeTimeoutMs", "AI Return, minutes", 120000),
+            ("terminalModeTimeoutMs", "Terminal Return, minutes", 120000),
             ("memoryMaxItems", "Memory items per request", 3),
             ("headerTimeoutSeconds", "Header wait, seconds", 30),
         ] {
@@ -1378,9 +1378,7 @@ impl SettingsContent {
                     json!(default)
                 }
             });
-            let scale = if key == "uiStateRetentionMs" {
-                1000.
-            } else if key.ends_with("TimeoutMs") {
+            let scale = if key == "uiStateRetentionMs" || key.ends_with("TimeoutMs") {
                 60000.
             } else {
                 1.
