@@ -1,21 +1,21 @@
 {
-  "version": "0.3.0-beta.19",
+  "version": "0.3.0-beta.20",
   "channel": "beta",
   "appIdentifier": "com.tezbar.app",
-  "notes": "# Tezbar 0.3.0-beta.19\n\nApplications: an app you just installed shows up as soon as you open the launcher, in search and in the Applications grid. Before, the app list refreshed only about once a minute, so a new app could return an empty list. Opening the launcher now checks for installed or removed apps and refreshes only when something changed.\n\nExtension updates: when a Tezbar update bundles a newer version of one of Tezbar's own extensions (such as Color Picker 1.0.2), the Store offers it right away with \"Update extension\", instead of after the next 12-hour check or a manual Refresh.\n\nSettings dropdowns: the option list floats above the dialog instead of being covered by the text and buttons below it or cut off, with the current option check-marked. Extension preferences show the option's title (\"HEX - #FF6363\") rather than its stored value (\"hex\"), and checkbox preferences use a real checkbox.\n\nThe beta.18 file search, Color Wheel and Color Picker changes carry forward unchanged.\n",
-  "pub_date": "2026-11-29T12:34:06.462Z",
+  "notes": "# Tezbar 0.3.0-beta.20\n\nColor Picker 1.0.3 (offered as an extension update): ⌘-click (Ctrl-click on Windows) in Pick Color now opens the colour in the Color Wheel. In 1.0.2 it always copied the colour instead, because the extension SDK it was built with blocked the call that opens the Color Wheel. After updating Tezbar, open the Store and choose Update extension on Color Picker.\n\nReturning to search: Terminal, AI chat, extensions and other screens (Clipboard, Notes, Store and the rest) no longer stay open indefinitely. When you reopen the launcher after it has been closed for 2 minutes on one of them, it starts at the main search. Settings → General has a separate \"Return\" setting for Terminal, AI, Extension and Other Screens: 1, 2, 3, 5, 10 or 30 minutes, or Never. The old \"Last Screen\" seconds field is now \"Other Screens Return\" in minutes.\n\nThe beta.19 app-list, Store update and Settings dropdown fixes carry forward unchanged.",
+  "pub_date": "2026-11-30T11:27:08.869Z",
   "platforms": {
     "darwin-aarch64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.19/Tezbar_0.3.0-beta.19_aarch64.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEwrWVMvemZ4c0cvdGFia04xVzlRTnhlWGhna2luVmFmOFY1Vm9Mem55cDVxYWo3QTBqSEpnNGpLSHlIcERNeTQyMGR2MnJtblpITWRhQWFSZVZkN3dZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTU0OTQ1CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMTlfYWFyY2g2NC5hcHAudGFyLmd6CmFLd25wQlZwKzYzMk9LcHlGRDdFTWxuMDlZTTZyek9VNXU4amdoVFdPOUYyWnVxZHR1UGNSQzJlUnNYNkVHQ0M5V1NqMTJvRllpSWhqZGZKeUJPT0NBPT0K"
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.20/Tezbar_0.3.0-beta.20_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNE9NQWZlUEIzTkxXa2V1VjJlVDVJTHg2VEcvZmRsUlN4K2d2cGd1Qy8zU3ZKTlRrV1dRMGJPSjNmRU9XRGxocjgxcVFpUVlWemV4ZFByOWZhUy9ad1FrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MDMyMTkxCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjBfYWFyY2g2NC5hcHAudGFyLmd6Cnc2bVdVM0pTT09ad0NJVm1RQ2p1bGZMb0dncU5pQTY0MlpSZDhtWnVKUVZWb2FVNURCay9ZNVdCNlduR2czZjQ0ZE9uRG55TGhPTDRVOTFFOXA3aENnPT0K"
     },
     "windows-x86_64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.19/Tezbar_0.3.0-beta.19_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNExLM3gwS1RRTnF6dGkvVmVGeWJYNmFiUGsrZm50OUx2cXdVaU5WenFOUU13UGJyNjJGRld6S211T2xnTkVEOVB3Q2lNdkRKdWJvRmZNeXdkZittM3dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTU1NTc3CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMTlfeDY0LXNldHVwLmV4ZQpaYmx0TnRBN3VURkNYaDB6L2NmNEZCcGtIckpodGRXeFFsN0pTSDlPL3p0TUYxODR4bUxFS3M0bFlOUUEwSmJIMXlSZUVOTW5YaVRYYkpYamNyRXlDUT09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.20/Tezbar_0.3.0-beta.20_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEwzblI2NVBCYyt6dTRkMHU3R1FjQWtNYXdTQ0FkcTJWVFl4dWVZazc0aGt5MGJQMXR1VW5yZWdDQmtQdGNiVFQ4MHh4MkhOU2JBWmhHZGpFd0R1VEFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MDM3ODY5CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjBfeDY0LXNldHVwLmV4ZQpRZUhHc0hPdk5pSVQzcFV4TDNGc3A0anQ1QjB3T05LSk9pR1hYaGlhWEZObGV1ZURNSGZXbUZyNlgwb25PY2gxeUdyL1F3SHIwZzBsTkdNOFdZNEZBQT09Cg=="
     },
     "windows-x86_64-nsis": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.19/Tezbar_0.3.0-beta.19_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNExLM3gwS1RRTnF6dGkvVmVGeWJYNmFiUGsrZm50OUx2cXdVaU5WenFOUU13UGJyNjJGRld6S211T2xnTkVEOVB3Q2lNdkRKdWJvRmZNeXdkZittM3dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1OTU1NTc3CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMTlfeDY0LXNldHVwLmV4ZQpaYmx0TnRBN3VURkNYaDB6L2NmNEZCcGtIckpodGRXeFFsN0pTSDlPL3p0TUYxODR4bUxFS3M0bFlOUUEwSmJIMXlSZUVOTW5YaVRYYkpYamNyRXlDUT09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.20/Tezbar_0.3.0-beta.20_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEwzblI2NVBCYyt6dTRkMHU3R1FjQWtNYXdTQ0FkcTJWVFl4dWVZazc0aGt5MGJQMXR1VW5yZWdDQmtQdGNiVFQ4MHh4MkhOU2JBWmhHZGpFd0R1VEFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MDM3ODY5CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjBfeDY0LXNldHVwLmV4ZQpRZUhHc0hPdk5pSVQzcFV4TDNGc3A0anQ1QjB3T05LSk9pR1hYaGlhWEZObGV1ZURNSGZXbUZyNlgwb25PY2gxeUdyL1F3SHIwZzBsTkdNOFdZNEZBQT09Cg=="
     }
   }
 }
