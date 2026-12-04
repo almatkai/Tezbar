@@ -546,6 +546,34 @@ Section Install
 
   !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
+  ; In-place updates skip the old uninstaller. Retire only the files shipped
+  ; by the former installation-root esbuild copy in this registered install.
+  ReadRegStr $0 SHCTX "${MANUPRODUCTKEY}" ""
+  ${If} $0 == $INSTDIR
+  ${AndIf} ${FileExists} "$INSTDIR\.tezbar-native-production.json"
+    Delete "$INSTDIR\node_modules\@esbuild\win32-x64\esbuild.exe"
+    Delete "$INSTDIR\node_modules\@esbuild\win32-x64\package.json"
+    Delete "$INSTDIR\node_modules\@esbuild\win32-x64\README.md"
+    Delete "$INSTDIR\node_modules\esbuild\install.js"
+    Delete "$INSTDIR\node_modules\esbuild\LICENSE.md"
+    Delete "$INSTDIR\node_modules\esbuild\package.json"
+    Delete "$INSTDIR\node_modules\esbuild\README.md"
+    Delete "$INSTDIR\node_modules\esbuild\bin\esbuild"
+    Delete "$INSTDIR\node_modules\esbuild\lib\main.js"
+    Delete "$INSTDIR\node_modules\esbuild\lib\main.d.ts"
+    Delete "$INSTDIR\node_modules\esbuild\node_modules\.bin\esbuild"
+    Delete "$INSTDIR\node_modules\esbuild\node_modules\.bin\esbuild.CMD"
+    Delete "$INSTDIR\node_modules\esbuild\node_modules\.bin\esbuild.ps1"
+    RMDir "$INSTDIR\node_modules\@esbuild\win32-x64"
+    RMDir "$INSTDIR\node_modules\@esbuild"
+    RMDir "$INSTDIR\node_modules\esbuild\bin"
+    RMDir "$INSTDIR\node_modules\esbuild\lib"
+    RMDir "$INSTDIR\node_modules\esbuild\node_modules\.bin"
+    RMDir "$INSTDIR\node_modules\esbuild\node_modules"
+    RMDir "$INSTDIR\node_modules\esbuild"
+    RMDir "$INSTDIR\node_modules"
+  ${EndIf}
+
   ; Copy main executable
   File "${MAINBINARYSRCPATH}"
 

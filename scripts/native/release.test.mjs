@@ -44,6 +44,10 @@ async function fixture(t,{platform='darwin'}={}) {
     await put(resources,path.join(from,directory?'fixture':''),policy.nativeHelpers.includes(to)||to==='dist-backend/libsqlite3.dylib'||to==='dist-backend/vec0'?(platform==='darwin'?native:Buffer.from('MZfixture resource')):Buffer.from('fixture resource'))
   }
   const payload=Buffer.from('fixture archive, never run')
+  if (platform==='win32') {
+    for (const file of ['esbuild/package.json','esbuild/lib/main.js','@esbuild/win32-x64/esbuild.exe'])
+      await put(resources,'dist-backend/node_modules/'+file,'fixture worker dependency')
+  }
   if(platform==='darwin') await put(resources,'build/embedding-runtime/resources/embedding-runtime.zip',payload)
   await put(root,'packaging/runtime/embedding-macos-arm64.json',JSON.stringify({archiveBytes:payload.length,archiveSha256:sha(payload),distribution:'local-ad-hoc'}))
   const binary=await put(temp,'cargo-artifact',Buffer.concat([native,metadataRecord(metadata)])),calls=[]

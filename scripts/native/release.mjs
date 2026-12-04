@@ -73,7 +73,10 @@ export function assertMetadata(metadata, { version, sourceCommit, sourceDirty })
 }
 
 // Windows has no macOS helper/runtime ZIP. The worker is the ONLY JS entrypoint.
-export const WINDOWS_ROOTS = Object.freeze(RESOURCE_ROOTS.filter(([,to]) => !['dist-backend/libsqlite3.dylib','embedding-runtime','icon.icns'].includes(to) && !to.startsWith('native/axhelper/') && !to.startsWith('native/screenocr/') && !to.endsWith('-helper')).concat([['packaging/icons/icon.ico','icon.ico']]))
+export const WINDOWS_ROOTS = Object.freeze(RESOURCE_ROOTS.filter(([,to]) =>
+  !['dist-backend/libsqlite3.dylib','embedding-runtime','icon.icns','node_modules/esbuild','node_modules/@esbuild'].includes(to)
+  && !to.startsWith('native/axhelper/') && !to.startsWith('native/screenocr/') && !to.endsWith('-helper')
+).concat([['packaging/icons/icon.ico','icon.ico']]))
 
 async function canonicalDirectory(directory) {
   const absolute=path.resolve(directory), canonical=await realpath(absolute)
@@ -110,6 +113,9 @@ export async function prepareRelease(options, { root=ROOT, platform=process.plat
   const files=await inventoryResources(resources,roots)
   for (const [,to] of roots) if (!files.some(file=>file.destination===to || file.destination.startsWith(to+'/'))) throw Error(`Missing declared resource ${to}`)
   if (platform==='win32') {
+    for (const dependency of ['esbuild/package.json','esbuild/lib/main.js','@esbuild/win32-x64/esbuild.exe']) {
+      if (!files.some(file=>file.destination==='dist-backend/node_modules/'+dependency)) throw Error(`Missing Windows worker dependency: ${dependency}`)
+    }
     if (files.some(file=>file.kind==='mach-o' || file.destination.endsWith('.dylib'))) throw Error('macOS native resources cannot be packaged in a Windows release')
     const vector=files.find(file=>file.destination==='dist-backend/vec0')
     if (!(await readFile(vector.source)).subarray(0,2).equals(Buffer.from('MZ'))) throw Error('Windows vec0 must be a reviewed native PE resource')
