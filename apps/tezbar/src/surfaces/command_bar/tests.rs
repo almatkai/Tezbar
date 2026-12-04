@@ -2575,3 +2575,55 @@ fn optional_arguments_shift_enter_focus_escape_and_submit(cx: &mut TestAppContex
     assert!(view.read_with(cx,|v,_| v.form.is_none()));
     assert!(adapter.calls.lock().unwrap().iter().any(|(channel,_)| channel == "extension:run-command"));
 }
+
+#[gpui::test]
+fn typing_update_starts_a_check_once_per_cooldown(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let adapter = Arc::new(Loopback::default());
+    let (relay, mut rx) = Relay::new();
+    let (view, cx) =
+        cx.add_window_view(|w, cx| Launcher::with_adapter(adapter, relay, None, w, cx));
+    let checks = |rx: &mut crate::events::Receiver| {
+        rt.block_on(async {
+            let mut n = 0;
+            while let Ok(Some(event)) =
+                tokio::time::timeout(Duration::from_millis(20), rx.recv()).await
+            {
+                if matches!(event, Event::Update(UpdateAction::Check)) {
+                    n += 1;
+                }
+            }
+            n
+        })
+    };
+    view.update(cx, |v, cx| {
+        v.update_status = tezbar_update::AppUpdateStatus::UpToDate {
+            version: "0.3.0-beta.22".into(),
+        };
+        // Unrelated queries never check.
+        v.auto_check_updates("notes", cx);
+    });
+    assert_eq!(checks(&mut rx), 0);
+    view.update(cx, |v, cx| {
+        v.auto_check_updates("upda", cx);
+        v.auto_check_updates("updat", cx);
+        v.auto_check_updates("обнова", cx);
+    });
+    assert_eq!(checks(&mut rx), 1, "one check per keystroke burst");
+    // A check already in progress, or an update found, is never restarted.
+    view.update(cx, |v, cx| {
+        v.auto_update_check_at = None;
+        v.update_status = tezbar_update::AppUpdateStatus::Checking;
+        v.auto_check_updates("update", cx);
+    });
+    assert_eq!(checks(&mut rx), 0);
+    // After the cooldown, typing it again checks again.
+    view.update(cx, |v, cx| {
+        v.update_status = tezbar_update::AppUpdateStatus::UpToDate {
+            version: "0.3.0-beta.22".into(),
+        };
+        v.auto_update_check_at = Some(epoch_ms() - AUTO_UPDATE_CHECK_COOLDOWN_MS - 1);
+        v.auto_check_updates("update", cx);
+    });
+    assert_eq!(checks(&mut rx), 1);
+}

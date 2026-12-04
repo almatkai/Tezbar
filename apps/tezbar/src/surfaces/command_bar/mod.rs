@@ -59,6 +59,8 @@ use tezbar_ui_model::{
 static VIEW_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 /// Key context on the launcher root; a keystroke without it lost its focused element.
 pub(super) const LAUNCHER_KEY_CONTEXT: &str = "TezbarLauncher";
+/// Minimum gap between update checks started by typing "update" in the launcher.
+const AUTO_UPDATE_CHECK_COOLDOWN_MS: u64 = 60_000;
 struct Form {
     row: Row,
     args: Arguments,
@@ -162,6 +164,8 @@ pub struct Launcher {
     pub state: UiState,
     pub update_status: tezbar_update::AppUpdateStatus,
     checked_update: bool,
+    /// When typing "update" last started a check by itself (ms since epoch).
+    auto_update_check_at: Option<u64>,
     state_path: Option<PathBuf>,
     migration: Option<(PathBuf, crate::legacy_state::Source)>,
     recovery_confirm: bool,
@@ -539,6 +543,7 @@ impl Launcher {
             state: state.clone(),
             update_status: tezbar_update::AppUpdateStatus::Idle,
             checked_update: false,
+            auto_update_check_at: None,
             state_path,
             migration: None,
             recovery_confirm: false,
@@ -984,7 +989,10 @@ impl Launcher {
                     });
                 }));
             }
-            Effect::Search { generation, query } => self.search(generation, query, 0, cx),
+            Effect::Search { generation, query } => {
+                self.auto_check_updates(&query, cx);
+                self.search(generation, query, 0, cx)
+            }
             Effect::CompletePath { generation, query } => self.search(generation, query, 1, cx),
             Effect::CompleteApplications { generation, query } => {
                 self.search(generation, query, 2, cx)
@@ -1939,6 +1947,29 @@ impl Launcher {
             self.home = self.model.session.rows.clone();
         }
         cx.notify();
+    }
+    /// Typing a query that shows the update row ("update", "обнова", …) starts a check
+    /// right away instead of showing a stale "up to date". Keystrokes and repeated
+    /// searches reuse a check started within the last minute.
+    fn auto_check_updates(&mut self, query: &str, cx: &mut Context<Self>) {
+        if query.trim().is_empty()
+            || !tezbar_ui_model::update_policy::matches(query, &self.update_status, self.checked_update)
+            || !matches!(
+                presentation::update_action(&self.update_status),
+                Some(UpdateAction::Check)
+            )
+        {
+            return;
+        }
+        let now = epoch_ms();
+        if self
+            .auto_update_check_at
+            .is_some_and(|at| now.saturating_sub(at) < AUTO_UPDATE_CHECK_COOLDOWN_MS)
+        {
+            return;
+        }
+        self.auto_update_check_at = Some(now);
+        self.update_action(cx);
     }
     fn update_action(&mut self, cx: &mut Context<Self>) {
         if let Some(action) = presentation::update_action(&self.update_status) {
