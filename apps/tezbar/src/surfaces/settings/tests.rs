@@ -2441,3 +2441,134 @@ fn wheel_over_the_model_list_scrolls_the_list_not_the_page(cx: &mut TestAppConte
         "outside the list the page scrolls"
     );
 }
+
+/// A trackpad gesture stays with the scroller it began on, momentum included: started on
+/// the model list it never moves the page, started elsewhere it never moves the list.
+#[gpui::test]
+fn trackpad_gesture_stays_on_the_scroller_it_began_on(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let models: Vec<Value> = (0..30)
+        .map(|n| json!({"id": format!("m{n:02}"), "capabilities": ["vision", "tools"]}))
+        .collect();
+    let mut config = config();
+    config["providerModels"]["ollama"] = json!(models);
+    config["model"] = json!("m00");
+    let f = Arc::new(Fixture {
+        config: Mutex::new(config),
+        ..Default::default()
+    });
+    let store = SettingsStore::new(f.clone());
+    let (view, cx) =
+        cx.add_window_view(|w, cx| SettingsContent::new(store, &UiState::default(), w, cx));
+    cx.update(|w, cx| view.update(cx, |v, cx| v.activate(w, cx)));
+    settle(&rt, cx);
+    cx.update(|w, cx| view.update(cx, |v, cx| v.action(Action::Tab(Tab::Ai), w, cx)));
+    settle(&rt, cx);
+    let handle = cx.update(|w, _| w.window_handle());
+    cx.simulate_window_resize(handle, size(px(900.), px(1200.)));
+    cx.run_until_parked();
+    let swipe = |cx: &mut VisualTestContext, at: Point<Pixels>, phase: TouchPhase| {
+        cx.simulate_event(ScrollEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-60.))),
+            touch_phase: phase,
+            ..Default::default()
+        });
+        cx.run_until_parked();
+    };
+    let list = cx.debug_bounds("provider-model-list").expect("model list drawn");
+    let first = || "model-select-m00";
+    let row = cx.debug_bounds(first()).unwrap();
+    let outside = point(list.left() - px(40.), list.center().y);
+
+    // Begins on the list, then the pointer drifts off it during the swipe and momentum.
+    swipe(cx, list.center(), TouchPhase::Started);
+    swipe(cx, list.center(), TouchPhase::Moved);
+    swipe(cx, outside, TouchPhase::Moved);
+    swipe(cx, outside, TouchPhase::Ended);
+    swipe(cx, outside, TouchPhase::Moved);
+    assert_eq!(
+        cx.debug_bounds("provider-model-list").unwrap(),
+        list,
+        "a gesture that began on the list must never move the page"
+    );
+    let scrolled = cx.debug_bounds(first()).unwrap();
+    assert!(scrolled.top() < row.top(), "the list follows the whole gesture");
+
+    // Begins beside the list; the list sliding under the pointer must not take over.
+    swipe(cx, outside, TouchPhase::Started);
+    swipe(cx, list.center(), TouchPhase::Moved);
+    swipe(cx, list.center(), TouchPhase::Moved);
+    let moved = cx.debug_bounds("provider-model-list").unwrap();
+    assert!(moved.top() < list.top(), "the page follows a gesture begun beside the list");
+    let after = cx.debug_bounds(first()).unwrap();
+    assert_eq!(
+        after.top() - moved.top(),
+        scrolled.top() - list.top(),
+        "the list keeps its own position while the page scrolls"
+    );
+}
+
+/// Once the model list reaches its end, further scrolling over it moves the page instead
+/// of stopping, for a wheel and for a trackpad gesture begun on the list.
+#[gpui::test]
+fn scrolling_past_the_end_of_the_model_list_moves_the_page(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let models: Vec<Value> = (0..30)
+        .map(|n| json!({"id": format!("m{n:02}"), "capabilities": ["vision", "tools"]}))
+        .collect();
+    let mut config = config();
+    config["providerModels"]["ollama"] = json!(models);
+    config["model"] = json!("m00");
+    let f = Arc::new(Fixture {
+        config: Mutex::new(config),
+        ..Default::default()
+    });
+    let store = SettingsStore::new(f.clone());
+    let (view, cx) =
+        cx.add_window_view(|w, cx| SettingsContent::new(store, &UiState::default(), w, cx));
+    cx.update(|w, cx| view.update(cx, |v, cx| v.activate(w, cx)));
+    settle(&rt, cx);
+    cx.update(|w, cx| view.update(cx, |v, cx| v.action(Action::Tab(Tab::Ai), w, cx)));
+    settle(&rt, cx);
+    let handle = cx.update(|w, _| w.window_handle());
+    cx.simulate_window_resize(handle, size(px(900.), px(1200.)));
+    cx.run_until_parked();
+    let scroll = |cx: &mut VisualTestContext, at: Point<Pixels>, delta: ScrollDelta, phase| {
+        cx.simulate_event(ScrollEvent {
+            position: at,
+            delta,
+            touch_phase: phase,
+            ..Default::default()
+        });
+        cx.run_until_parked();
+    };
+    let list = cx.debug_bounds("provider-model-list").expect("model list drawn");
+    // Wheel the list to its end: the page holds still while the list still moves.
+    for _ in 0..200 {
+        scroll(cx, list.center(), ScrollDelta::Lines(point(0., -3.)), TouchPhase::Moved);
+        if cx.debug_bounds("provider-model-list").unwrap() != list {
+            break;
+        }
+    }
+    let moved = cx.debug_bounds("provider-model-list").unwrap();
+    assert!(
+        moved.top() < list.top(),
+        "a wheel at the end of the list scrolls the page"
+    );
+    let last = cx.debug_bounds("model-select-m29").expect("last model drawn");
+    assert!(
+        last.bottom() <= moved.bottom() + px(1.),
+        "the page only moved after the list reached its end"
+    );
+
+    // A trackpad gesture begun on the exhausted list hands its movement to the page too.
+    let pointer = point(moved.center().x, moved.top() + px(20.));
+    let gesture = ScrollDelta::Pixels(point(px(0.), px(-40.)));
+    scroll(cx, pointer, gesture, TouchPhase::Started);
+    scroll(cx, pointer, gesture, TouchPhase::Moved);
+    assert!(
+        cx.debug_bounds("provider-model-list").unwrap().top() < moved.top(),
+        "a gesture past the list's end scrolls the page"
+    );
+}
