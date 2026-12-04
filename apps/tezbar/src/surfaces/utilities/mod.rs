@@ -160,6 +160,8 @@ pub struct Utilities {
     note_view: Entity<tezbar_ui::markdown::MarkdownView>,
     note_view_revision: u64,
     pub note_editing: bool,
+    /// Focus the editor on the next frame (a note opened from search, once loaded).
+    focus_note_editor: bool,
     /// Note creations started from Clipboard History, reported there when done.
     clipboard_notes: std::collections::BTreeSet<u64>,
     fields: Vec<Entity<TextInput>>,
@@ -286,7 +288,8 @@ impl Utilities {
             preview_revision: 0,
             note_view,
             note_view_revision: 0,
-            note_editing: false,
+            note_editing: true,
+            focus_note_editor: false,
             clipboard_notes: Default::default(),
             fields: vec![],
             icon_filter: None,
@@ -399,8 +402,10 @@ impl Utilities {
             Payload::Note { created_at } => Some(*created_at),
             _ => None,
         };
-        // Notes open rendered; ⌘N (Payload::New) switches straight to the editor.
-        self.note_editing = false;
+        // Notes open straight in the editor; ⌘E switches to the rendered preview.
+        // A note opened from search also takes keyboard focus once it is loaded.
+        self.note_editing = true;
+        self.focus_note_editor = self.requested_note.is_some();
         if let Payload::Vault { item_id } = &navigation.payload {
             self.vault.requested = Some(item_id.clone());
         }

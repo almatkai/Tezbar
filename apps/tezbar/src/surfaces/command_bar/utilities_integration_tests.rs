@@ -138,17 +138,12 @@ fn parent_utility_hide_and_show_resume_the_same_native_note_editor(cx: &mut Test
     });
     settle(&rt, cx);
     let utility = view.read_with(cx, |view, _| view.utilities.clone().unwrap());
-    // A note opens rendered; hiding and showing resumes that view with search focused.
+    // A note opens straight in the editor; hiding and showing keeps it there.
     cx.update(|w, cx| view.update(cx, |view, cx| view.hide(w, cx)));
     cx.update(|w, cx| view.update(cx, |view, cx| view.show(w, cx)));
     settle(&rt, cx);
-    cx.update(|w, cx| {
-        utility.read_with(cx, |utility, cx| {
-            assert!(utility.visible && !utility.note_editing);
-            assert!(utility.search.focus_handle(cx).is_focused(w));
-        })
-    });
-    assert!(cx.debug_bounds("note-markdown").is_some());
+    utility.read_with(cx, |utility, _| assert!(utility.visible && utility.note_editing));
+    assert!(cx.debug_bounds("note-markdown").is_none());
     // An open editor is resumed with the keyboard still in it.
     cx.update(|w, cx| {
         utility.update(cx, |utility, cx| {

@@ -2318,7 +2318,7 @@ fn audit_search_chrome_remains_plain_after_navigation(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn notes_render_markdown_until_edited_and_clipboard_saves_text_to_notes(cx: &mut TestAppContext) {
+fn notes_open_in_editor_preview_on_demand_and_clipboard_saves_text_to_notes(cx: &mut TestAppContext) {
     use tezbar_ui::markdown::Kind;
     let rt = runtime(cx);
     let fixture = Arc::new(Fixture::default());
@@ -2342,6 +2342,13 @@ fn notes_render_markdown_until_edited_and_clipboard_saves_text_to_notes(cx: &mut
         })
     });
     settle(&rt, cx);
+    // A note opened from search starts in the editor, already focused.
+    assert!(view.read_with(cx, |v, _| v.note_editing));
+    assert!(cx.debug_bounds("note-markdown").is_none());
+    assert!(cx.update(|w, cx| view.read(cx).editor.focus_handle(cx).is_focused(w)));
+    // ⌘E shows the rendered Markdown preview.
+    cx.update(|w, cx| view.update(cx, |v, cx| v.act(Action::EditNote(false), w, cx)));
+    settle(&rt, cx);
     assert!(!view.read_with(cx, |v, _| v.note_editing));
     assert!(cx.debug_bounds("note-markdown").is_some());
     view.read_with(cx, |v, cx| {
@@ -2356,18 +2363,13 @@ fn notes_render_markdown_until_edited_and_clipboard_saves_text_to_notes(cx: &mut
             .flat_map(|b| &b.spans)
             .any(|s| s.code && s.text == "admin@x.local"));
     });
-    cx.update(|w, cx| view.update(cx, |v, cx| v.act(Action::EditNote(true), w, cx)));
-    settle(&rt, cx);
-    assert!(view.read_with(cx, |v, _| v.note_editing));
-    assert!(cx.debug_bounds("note-markdown").is_none());
-    assert!(cx.update(|w, cx| view.read(cx).editor.focus_handle(cx).is_focused(w)));
     cx.simulate_keystrokes("escape");
     settle(&rt, cx);
     assert!(
-        !view.read_with(cx, |v, _| v.note_editing),
-        "Esc leaves the editor for the rendered note before going back"
+        view.read_with(cx, |v, _| v.note_editing),
+        "Esc from the preview returns to the editor"
     );
-    assert!(cx.debug_bounds("note-markdown").is_some());
+    assert!(cx.debug_bounds("note-markdown").is_none());
 
     fixture
         .append_notes

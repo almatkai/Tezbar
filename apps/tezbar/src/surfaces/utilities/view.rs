@@ -569,9 +569,9 @@ impl Utilities {
                 self.search
                     .update(cx, |input, cx| input.clear_silently(w, cx));
                 self.search_changed(String::new(), cx);
-            } else if self.surface == Surface::Notes && self.note_editing {
-                // Esc leaves the editor for the rendered note first; a second Esc goes back.
-                self.act(Action::EditNote(false), w, cx);
+            } else if self.surface == Surface::Notes && !self.note_editing {
+                // Editing is the default: Esc from the ⌘E preview returns to the editor.
+                self.act(Action::EditNote(true), w, cx);
             } else {
                 cx.emit(UtilityEffect::Back);
             }
@@ -1003,13 +1003,12 @@ impl Utilities {
                 ("⌘ B", "Bold"),
                 ("⌘ I", "Italic"),
                 ("⌘ E", "Preview"),
-                ("Esc", "Done"),
+                ("Esc", "Back"),
             ],
             Surface::Notes => &[
                 ("⌘ N", "Create"),
-                ("↵", "Edit"),
                 ("⌘ D", "Delete"),
-                ("Esc", "Back"),
+                ("Esc", "Edit"),
             ],
             Surface::Emoji => &[
                 ("↑ ↓ ← →", "Navigate"),
@@ -1836,6 +1835,14 @@ fn vault_glyph(
 }
 impl Render for Utilities {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.focus_note_editor
+            && self.surface == Surface::Notes
+            && self.note_editing
+            && self.notes.selected.is_some()
+        {
+            self.focus_note_editor = false;
+            self.editor.focus_handle(cx).focus(w, cx);
+        }
         if self.surface == Surface::SystemMonitor {
             return self.render_monitor(w, cx);
         }
