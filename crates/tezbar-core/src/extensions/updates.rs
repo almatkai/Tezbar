@@ -3,7 +3,9 @@
 //! JavaScript extensions install from the catalog's pre-built bundle, so a bundle
 //! rebuilt after the extension was installed is an update. Native Rust packages are
 //! pinned in the bundled release catalog, so a newer pinned version is an update.
-//! Nothing is installed here: the Store offers the update and reuses the install path.
+//! JavaScript updates are offered in the Store. Native packages pinned (with SHA-256)
+//! in the catalog this app ships with are applied automatically through the Store's
+//! own `extensions:install` path, so an app update also brings its bundled extensions.
 use super::{acquisition, catalog::Catalog, process_install, registry, v2_catalog};
 use crate::common::{now_ms, read_json, write_json_atomic, CoreContext, CoreResult};
 use serde_json::{json, Map, Value};
@@ -143,12 +145,46 @@ fn summary(ctx: &CoreContext, saved: &Value) -> Value {
     json!({"checkedAt":saved["checkedAt"],"intervalMs":INTERVAL_MS,"updates":updates})
 }
 
+/// Installed native packages whose catalog pin is newer than the installed version.
+fn pending_native(installed: &[Value]) -> Vec<String> {
+    installed
+        .iter()
+        .filter(|v| v["update"]["kind"] == "version")
+        .filter_map(|v| v["id"].as_str())
+        .filter(|id| id.starts_with("com.tezbar.native."))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Install pinned native updates the same way the Store's Update button does.
+async fn apply_native(ctx: &CoreContext) {
+    let worker_ctx = ctx.clone();
+    let pending = tokio::task::spawn_blocking(move || {
+        pending_native(
+            registry::list(&worker_ctx)
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default(),
+        )
+    })
+    .await
+    .unwrap_or_default();
+    for id in pending {
+        match ctx.request("extensions:install", vec![json!(id)]).await {
+            Ok(_) => log::info!("Updated extension {id} automatically"),
+            Err(error) => log::warn!("Automatic update of {id} failed: {error}"),
+        }
+    }
+}
+
 /// Check every 12 hours, measured from the last persisted check so restarts do not
 /// repeat it. Sleeps in short steps so a machine waking from sleep catches up.
+/// Pinned native updates are applied after startup and after every check.
 pub(super) fn spawn(ctx: CoreContext, catalog: Catalog) -> Option<tokio::task::JoinHandle<()>> {
     let runtime = tokio::runtime::Handle::try_current().ok()?;
     Some(runtime.spawn(async move {
         tokio::time::sleep(FIRST_CHECK_DELAY).await;
+        apply_native(&ctx).await;
         loop {
             let due = stored(&ctx)["checkedAt"]
                 .as_u64()
@@ -159,9 +195,12 @@ pub(super) fn spawn(ctx: CoreContext, catalog: Catalog) -> Option<tokio::task::J
                 tokio::time::sleep(Duration::from_millis((due - now).min(15 * 60 * 1000))).await;
                 continue;
             }
-            if let Err(error) = check(&ctx, &catalog).await {
-                log::warn!("Extension update check failed: {error}");
-                tokio::time::sleep(RETRY_AFTER_FAILURE).await;
+            match check(&ctx, &catalog).await {
+                Ok(_) => apply_native(&ctx).await,
+                Err(error) => {
+                    log::warn!("Extension update check failed: {error}");
+                    tokio::time::sleep(RETRY_AFTER_FAILURE).await;
+                }
             }
         }
     }))
@@ -183,6 +222,19 @@ mod tests {
         m
     }
 
+    #[test]
+    fn only_native_version_updates_are_applied_automatically() {
+        let installed = vec![
+            json!({"id":"com.tezbar.native.color-picker","version":"1.0.2",
+                "update":{"kind":"version","latestVersion":"1.0.3"}}),
+            json!({"id":"com.tezbar.native.color-shades","version":"1.0.0"}),
+            json!({"id":"raycast.some-extension","update":{"kind":"bundle","latestAt":5}}),
+        ];
+        assert_eq!(
+            pending_native(&installed),
+            vec!["com.tezbar.native.color-picker".to_string()]
+        );
+    }
     #[test]
     fn rebuilt_bundles_and_newer_pinned_releases_are_updates() {
         let installed = vec![
