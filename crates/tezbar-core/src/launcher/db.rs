@@ -208,6 +208,7 @@ CREATE INDEX IF NOT EXISTS idx_documents_category ON documents(category);
 CREATE INDEX IF NOT EXISTS idx_documents_nonfile_updated ON documents(updated_at DESC) WHERE category<>'files';
 CREATE TABLE IF NOT EXISTS action_stats(action_id TEXT PRIMARY KEY,frequency INTEGER NOT NULL DEFAULT 0,success_count INTEGER NOT NULL DEFAULT 0,total_count INTEGER NOT NULL DEFAULT 0,last_used_at INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS query_action_stats(query TEXT NOT NULL,action_id TEXT NOT NULL,frequency INTEGER NOT NULL DEFAULT 0,success_count INTEGER NOT NULL DEFAULT 0,total_count INTEGER NOT NULL DEFAULT 0,last_used_at INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(query,action_id));
+CREATE INDEX IF NOT EXISTS idx_query_action_recent ON query_action_stats(query,last_used_at DESC,action_id) WHERE success_count>0;
 CREATE TABLE IF NOT EXISTS action_usage_events(id INTEGER PRIMARY KEY AUTOINCREMENT,action_id TEXT NOT NULL,created_at INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_action_usage_events_action_time ON action_usage_events(action_id,created_at DESC);
 CREATE TABLE IF NOT EXISTS benchmark_snapshots(id INTEGER PRIMARY KEY AUTOINCREMENT,created_at INTEGER NOT NULL,precision_at_5 REAL NOT NULL,precision_at_10 REAL NOT NULL,avg_click_rank REAL NOT NULL,benchmark_size INTEGER NOT NULL);
