@@ -1,21 +1,21 @@
 {
-  "version": "0.3.0-beta.23",
+  "version": "0.3.0-beta.24",
   "channel": "beta",
   "appIdentifier": "com.tezbar.app",
-  "notes": "# Tezbar 0.3.0-beta.23\n\nEsc works again on every screen. After clicking a button that disappears (for example Update extension in the Store) or after a screen opened while Tezbar was hidden (for example Color Wheel opened by ⌘-click in Pick Color), Esc did nothing and the screen could not be left with the keyboard. Esc now leaves the screen in these cases too. Esc inside Terminal still goes to the running program.\n\nThe beta.22 Notes editor and automatic built-in extension updates carry forward unchanged.\n",
-  "pub_date": "2026-12-04T20:40:44.736Z",
+  "notes": "# Tezbar 0.3.0-beta.24\r\n\r\nTyping \"update\" (or \"обнова\", \"tezbar\", \"upgrade\") in the launcher now checks for a new version right away. The row changes from \"Checking for updates…\" to \"Update to Tezbar …\" when one is available, instead of showing an old \"Tezbar is up to date\" until you pressed Enter. Checks started this way are at least a minute apart.\r\n\r\nIn Settings → AI, the model list no longer scrolls together with the page. With the pointer over the list, the wheel scrolls only the list. Anywhere else, it scrolls the page.\r\n\r\nThe beta.23 Esc fix, beta.22 Notes editor and automatic built-in extension updates carry forward unchanged.\r\n",
+  "pub_date": "2026-12-04T21:11:15.487Z",
   "platforms": {
     "darwin-aarch64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.23/Tezbar_0.3.0-beta.23_aarch64.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEtPRVZPWmh1aTFlWGhKMSs3YXFPNTdmNFNjSDJoMzllb0VYVGZ4Tjlkc3ZKYXVHcXZLbnV0azBhTFdrNm9iWnVVOTN5QVIvYS9RZjN4ODV0S2Q0UlE4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NDE2MzY4CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjNfYWFyY2g2NC5hcHAudGFyLmd6CkhGWU1jdFd5aERNRVZkQit4TS9oUVNpMHU4ZWw1VkloT1BkT0pKWkdJckNmQno4MWVUZFkwK0wwQ0NRZnArUWRLeG83cTUvR3IxMXY4UkxJYmdoRkJnPT0K"
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.24/Tezbar_0.3.0-beta.24_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNE10UmIwRE9RWnZuazlXS0FKL0FyKzJ2WGE3d2w3NnlYZFNya0lUbyswbE9QeUZ5M0x2bTUzczNYNlhVMktOTkxSZkltMFdYMW1MOTVlaE4wZDUwZlFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NDE4MTM2CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjRfYWFyY2g2NC5hcHAudGFyLmd6CjFlYWd1NnAySzdoUGNFdWVXeDh5eDNjUmVaRm1WbXRKU2lmdWg0RFN1UkNZUVVVS0k3eDJzSU9mbkhvVGdJU3k5SlZ3SWhETmJRY2s5LzNBNU1NOERnPT0K"
     },
     "windows-x86_64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.23/Tezbar_0.3.0-beta.23_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEpTOXloaE1nTVdMUXVCekpqV214VXRhd0NhY0NOSTJPc1hCOWd6UXRWajFTUm1wTElGL2QwQ2FVRFUvUVF6dEpKNmh5azc1alZVQXFza3Jvb2dXSVEwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NDE2NjQwCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjNfeDY0LXNldHVwLmV4ZQpvdjBjaFJuUysrckEzd0FoMytEajdTTytOZjlFMGpiZmVUNHNoRGhMODdYS0F3MFVoNUt2TTNFZEZ1bXA2eWZkWlJIeDgveDRvMldTQnBWY21VVmZDdz09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.24/Tezbar_0.3.0-beta.24_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEtrNkhvRFdueXVxTmdmTkkyYWF4aGFCeWFGbG9oNmFNMlJ3aVYxSVRXUHlmaUlWRUF1ZEtPckVVNklORGpISUtKbTNDVUgyNUtWWXREZHNZL2FuL2drPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NDE4MjgwCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjRfeDY0LXNldHVwLmV4ZQo2UXQ0WlYyQXJRM3YwbG94bXp3TWIweE9ySm5iQ1IxTllkeGw1dklWakt2Nm1vSFUxNWZrUFcwVlFpNXVYOEVtOStFQjdLcXU1aWc0Q0tERGpzVEZCUT09Cg=="
     },
     "windows-x86_64-nsis": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.23/Tezbar_0.3.0-beta.23_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEpTOXloaE1nTVdMUXVCekpqV214VXRhd0NhY0NOSTJPc1hCOWd6UXRWajFTUm1wTElGL2QwQ2FVRFUvUVF6dEpKNmh5azc1alZVQXFza3Jvb2dXSVEwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NDE2NjQwCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjNfeDY0LXNldHVwLmV4ZQpvdjBjaFJuUysrckEzd0FoMytEajdTTytOZjlFMGpiZmVUNHNoRGhMODdYS0F3MFVoNUt2TTNFZEZ1bXA2eWZkWlJIeDgveDRvMldTQnBWY21VVmZDdz09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.24/Tezbar_0.3.0-beta.24_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEtrNkhvRFdueXVxTmdmTkkyYWF4aGFCeWFGbG9oNmFNMlJ3aVYxSVRXUHlmaUlWRUF1ZEtPckVVNklORGpISUtKbTNDVUgyNUtWWXREZHNZL2FuL2drPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NDE4MjgwCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjRfeDY0LXNldHVwLmV4ZQo2UXQ0WlYyQXJRM3YwbG94bXp3TWIweE9ySm5iQ1IxTllkeGw1dklWakt2Nm1vSFUxNWZrUFcwVlFpNXVYOEVtOStFQjdLcXU1aWc0Q0tERGpzVEZCUT09Cg=="
     }
   }
 }
