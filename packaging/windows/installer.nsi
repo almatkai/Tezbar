@@ -2,7 +2,7 @@
 ; Copyright (c) 2015-present Tauri Programme within The Commons Conservancy.
 ; SPDX-License-Identifier: Apache-2.0 OR MIT
 ; See LICENSE-MIT and LICENSE-APACHE beside this template.
-; Native M11 delta: removed WebView2 defines and entire WebView2 section only.
+; Native GPUI installer, without the WebView2 bootstrap.
 ; Handlebars template, NOT executable until the parent supplies the locked context/plugins.
 Unicode true
 ManifestDPIAware true
@@ -17,6 +17,9 @@ ManifestDPIAwareness PerMonitorV2
 !else
   ; Set the compression algorithm. We default to LZMA.
   SetCompressor /SOLID "{{compression}}"
+  !if "{{compression}}" == "lzma"
+    SetCompressorDictSize 32
+  !endif
 !endif
 
 !include MUI2.nsh
