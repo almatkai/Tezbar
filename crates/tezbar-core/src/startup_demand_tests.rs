@@ -251,16 +251,21 @@ async fn first_js_use_starts_one_worker_and_live_sessions_reuse_it() {
             .await
             .is_err()
     );
-    // No idle shutdown policy: explicit future runs reuse the same live worker.
+    bounded(async {
+        while core.extensions.worker_running().await {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await;
+    stale_controls(&core, &events, 1).await;
     let reply = bounded(core.request("extension:run-command", &run))
         .await
         .unwrap();
     assert_eq!(reply["ok"], true, "{reply}");
-    assert_eq!(
+    assert_ne!(
         reply["root"], first_root,
-        "reused worker must retain its PID"
+        "a later explicit run must start a fresh worker"
     );
-    assert_eq!(attempts(&events), 1);
+    assert_eq!(attempts(&events), 2);
     bounded(core.shutdown()).await;
     assert!(!core.extensions.worker_running().await);
 }

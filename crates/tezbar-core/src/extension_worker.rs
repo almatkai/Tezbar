@@ -4,11 +4,11 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, Notify};
 
 pub const CHANNELS: &[&str] = &[
     "extension:run-command",
@@ -40,11 +40,67 @@ const HOST_CHANNELS: &[&str] = &[
 ];
 const MAX_FRAME: usize = 16 * 1024 * 1024;
 type Pending = Arc<Mutex<HashMap<String, oneshot::Sender<CoreResult>>>>;
+type Sessions = Arc<Mutex<HashMap<String, (String, String, String)>>>;
+
+#[derive(Default)]
+struct Activity {
+    requests: AtomicUsize,
+    changed: Notify,
+}
+
+struct RequestLease(Arc<Activity>);
+
+impl Activity {
+    fn enter(self: &Arc<Self>) -> RequestLease {
+        self.requests.fetch_add(1, Ordering::AcqRel);
+        RequestLease(self.clone())
+    }
+
+    fn unused(&self, pending: &Pending, sessions: &Sessions) -> bool {
+        self.requests.load(Ordering::Acquire) == 0
+            && pending.lock().is_ok_and(|requests| requests.is_empty())
+            && sessions.lock().is_ok_and(|sessions| sessions.is_empty())
+    }
+
+    async fn wait_until_idle(
+        &self,
+        owner: Weak<tokio::sync::Mutex<Option<Process>>>,
+        pending: &Pending,
+        sessions: &Sessions,
+        alive: &AtomicBool,
+    ) {
+        loop {
+            self.changed.notified().await;
+            if !self.unused(pending, sessions) {
+                continue;
+            }
+            // Reuse the worker across adjacent commands. Live sessions do not poll.
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let Some(owner) = owner.upgrade() else { return };
+            let _slot = owner.lock().await;
+            if self.unused(pending, sessions) {
+                // Serialize retirement with acquisition of the next request lease.
+                // A new command joins teardown before launching its replacement.
+                alive.store(false, Ordering::Release);
+                return;
+            }
+        }
+    }
+}
+
+impl Drop for RequestLease {
+    fn drop(&mut self) {
+        if self.0.requests.fetch_sub(1, Ordering::AcqRel) == 1 {
+            self.0.changed.notify_one();
+        }
+    }
+}
 
 struct Process {
     sender: mpsc::Sender<Value>,
     pending: Pending,
     alive: Arc<AtomicBool>,
+    activity: Arc<Activity>,
     stop: Option<oneshot::Sender<()>>,
     finished: tokio::task::JoinHandle<()>,
 }
@@ -57,14 +113,19 @@ struct PendingRequest {
     id: String,
     pending: Pending,
     runs: Arc<Mutex<HashMap<String, RunGrant>>>,
+    sent: bool,
 }
 impl Drop for PendingRequest {
     fn drop(&mut self) {
         if let Ok(mut runs) = self.runs.lock() {
             runs.remove(&self.id);
         }
-        if let Ok(mut pending) = self.pending.lock() {
-            pending.remove(&self.id);
+        // A cancelled caller revokes its grant immediately. Work already sent
+        // to JS (including an install) stays busy until its real reply or EOF.
+        if !self.sent {
+            if let Ok(mut pending) = self.pending.lock() {
+                pending.remove(&self.id);
+            }
         }
     }
 }
@@ -95,7 +156,7 @@ pub struct ExtensionWorker {
     ctx: CoreContext,
     process: Arc<tokio::sync::Mutex<Option<Process>>>,
     launch: Option<WorkerLaunch>,
-    sessions: Arc<Mutex<HashMap<String, (String, String, String)>>>,
+    sessions: Sessions,
     status_signatures: Arc<Mutex<HashMap<String, Option<(u64, u64)>>>>,
     status_revision: Arc<AtomicU64>,
     // One refresh owner per session; true coalesces invalidations received while
@@ -148,16 +209,15 @@ impl ExtensionWorker {
                 .lock()
                 .map(|s| s.contains_key(id))
                 .unwrap_or(false);
-            if channel == "extension:dispose-session" {
-                self.remove_sdk_session(id);
-                if !exists {
+            if !exists {
+                if channel == "extension:dispose-session" {
+                    self.remove_sdk_session(id);
                     return Ok(json!(false));
                 }
-            } else if !exists {
                 return Err("Extension session not found; reopen the extension".into());
             }
         }
-        let (sender, pending, alive) = {
+        let (sender, pending, alive, _lease) = {
             let mut process = self.process.lock().await;
             if !process
                 .as_ref()
@@ -178,8 +238,12 @@ impl ExtensionWorker {
                 process.sender.clone(),
                 process.pending.clone(),
                 process.alive.clone(),
+                process.activity.enter(),
             )
         };
+        if channel == "extension:dispose-session" {
+            self.remove_sdk_session(args[0]["sessionId"].as_str().unwrap_or(""));
+        }
         let id = uuid::Uuid::new_v4().to_string();
         let (reply, result) = oneshot::channel();
         {
@@ -214,10 +278,11 @@ impl ExtensionWorker {
                     );
             }
         }
-        let _request = PendingRequest {
+        let mut request = PendingRequest {
             id: id.clone(),
             pending,
             runs: self.in_flight_runs.clone(),
+            sent: false,
         };
         let timeout = if channel.ends_with("install") {
             Duration::from_secs(900)
@@ -230,6 +295,7 @@ impl ExtensionWorker {
                 .send(json!({"type":"invoke", "id":id, "channel":channel, "payload":args}))
                 .await
                 .map_err(|_| "Extension Worker disconnected".to_string())?;
+            request.sent = true;
             result
                 .await
                 .map_err(|_| "Extension Worker stopped before replying".to_string())?
@@ -410,6 +476,8 @@ impl ExtensionWorker {
         let (ready, readiness) = oneshot::channel();
         let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
         let alive = Arc::new(AtomicBool::new(true));
+        let activity = Arc::new(Activity::default());
+        let output_activity = activity.clone();
         let output_pending = pending.clone();
         let output_sender = sender.clone();
         let ctx = self.ctx.clone();
@@ -452,6 +520,7 @@ impl ExtensionWorker {
                                         None => Ok(message["result"].clone()),
                                     };
                                     let _ = reply.send(result);
+                                    output_activity.changed.notify_one();
                                 }
                             }
                         }
@@ -465,7 +534,9 @@ impl ExtensionWorker {
                             let _=sender.send(json!({"type":"core-reply","id":message["id"],"error":"Extension host capacity reached"})).await;
                             continue;
                         }
+                        let lease = output_activity.enter();
                         host_requests.spawn(async move {
+                            let _lease = lease;
                             let channel = message["channel"].as_str().unwrap_or("");
                             let result = if channel == "core:extension-ui" {
                                 let body = &message["payload"][0];
@@ -572,6 +643,7 @@ impl ExtensionWorker {
                                         ui_sessions.lock().ok().and_then(|mut s| s.remove(id))
                                     {
                                         let _ = ctx.host.status_items().remove(&scope);
+                                        output_activity.changed.notify_one();
                                     }
                                     if let Ok(mut s) = status_signatures.lock() {
                                         s.remove(id);
@@ -722,11 +794,14 @@ impl ExtensionWorker {
         let sdk_sessions = self.sessions.clone();
         let sdk_signatures = self.status_signatures.clone();
         let sdk_refreshing = self.status_refreshing.clone();
+        let process_owner = Arc::downgrade(&self.process);
+        let process_activity = activity.clone();
         let finished = tokio::spawn(async move {
             let mut output_joined = false;
             let mut writer_joined = false;
             tokio::select! {
                 _ = stopped => {}
+                _ = process_activity.wait_until_idle(process_owner, &process_pending, &sdk_sessions, &process_alive) => {}
                 _ = child.wait() => {}
                 _ = &mut output => { output_joined = true; }
                 _ = &mut writer => { writer_joined = true; }
@@ -783,6 +858,7 @@ impl ExtensionWorker {
             sender,
             pending,
             alive,
+            activity,
             stop: Some(stop),
             finished,
         })
