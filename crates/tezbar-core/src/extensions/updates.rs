@@ -211,6 +211,22 @@ mod tests {
     }
 
     #[test]
+    fn bundled_catalog_offers_google_calendar_1_4_5_to_older_installs() {
+        // 1.4.5 replaces the environment-variable dead end with in-app OAuth client setup.
+        let installed = vec![json!({"id":"com.tezbar.native.google-calendar","slug":"google-calendar",
+            "version":"1.4.4","installedAt":1})];
+        let found = detect(&installed, &HashMap::new(), &v2_catalog::source());
+        assert_eq!(
+            found["com.tezbar.native.google-calendar"],
+            json!({"kind":"version","latestVersion":"1.4.5"}),
+            "{found:?}"
+        );
+        let current = vec![json!({"id":"com.tezbar.native.google-calendar","slug":"google-calendar",
+            "version":"1.4.5","installedAt":1})];
+        assert!(detect(&current, &HashMap::new(), &v2_catalog::source()).is_empty());
+    }
+
+    #[test]
     fn recorded_updates_stop_applying_after_reinstall() {
         let dir = tempfile::tempdir().unwrap();
         let ctx = CoreContext::headless(crate::common::CorePaths {

@@ -1861,7 +1861,7 @@
     "id": "com.tezbar.native.google-calendar",
     "slug": "google-calendar",
     "name": "Google Calendar",
-    "version": "1.4.4",
+    "version": "1.4.5",
     "description": "Manage your Google calendar easily. Create events, search contacts, and check out your upcoming schedule.",
     "author": "thomas",
     "icon": "resources/icon.png",
@@ -2060,16 +2060,16 @@
     ],
     "artifacts": {
       "aarch64-apple-darwin": {
-        "url": "https://github.com/almatkai/google-calendar/releases/download/v1.4.4/google-calendar-aarch64-apple-darwin.zip",
-        "sha256": "fdd294c7449f271b98ec06e7df25da80aab64dae49652d93eda6fffabf09f670",
+        "url": "https://github.com/almatkai/google-calendar/releases/download/v1.4.5/google-calendar-aarch64-apple-darwin.zip",
+        "sha256": "e8702e1d8ad5622530cc4b68c196defb3231aee87cf730c1b7b0794d43fb7315",
         "executable": "bin/tezbar-google-calendar",
-        "executableSha256": "eeb1400316d7ea1512d4b3a0c12b582f3270ec7dc438c66b45f653e512d7c172"
+        "executableSha256": "c396ea0e931a428256014a45097d850b1329c618f4674d64259d24632c30f7c0"
       },
       "x86_64-pc-windows-msvc": {
-        "url": "https://github.com/almatkai/google-calendar/releases/download/v1.4.4/google-calendar-x86_64-pc-windows-msvc.zip",
-        "sha256": "0dc469508fe94a795fb37fc0954271c7ed17b83f3abf72e62d144b6c2008356e",
+        "url": "https://github.com/almatkai/google-calendar/releases/download/v1.4.5/google-calendar-x86_64-pc-windows-msvc.zip",
+        "sha256": "0b28afc642361a10c3c7e2eaedb587118578fe5976e1581ef4f572c416931a94",
         "executable": "bin/tezbar-google-calendar.exe",
-        "executableSha256": "38a66ff690e3472ba58901639b4bac697cf3ee3b04df94b94c885fcd47eb90d3"
+        "executableSha256": "f8e67e45a159cf14a8adb8314ffad762f91912491961def9c64a76779a36c071"
       }
     },
     "migrationPaths": {
