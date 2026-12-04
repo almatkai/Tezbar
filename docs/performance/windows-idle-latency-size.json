@@ -1,0 +1,1812 @@
+{
+  "method": "ABBA (base, final, final, base), one fresh temporary profile per UI run. Values in bytes or milliseconds. Core preserves each complete JSON result array.",
+  "package": {
+    "base": {
+      "source": "e66e0f9ef1e088a5d0302f204d58cfeb60f1947f",
+      "installed": 96599168,
+      "file_count": 41,
+      "resources": 37,
+      "uninstall": 128230,
+      "exe": 71257088,
+      "installer": 21031736,
+      "exe_sha256": "354281bc8f561ca5672ba4ee940b309578d09df11714e581a943abd2855df103",
+      "installer_sha256": "99acdb5e780556fa9b48daa31cd59c41a65c0f36d0cbd1da1911e35b5e5efd4a",
+      "pe_sections": {
+        ".text": 51762176,
+        ".rdata": 16476160,
+        ".data": 295936,
+        ".pdata": 2560512,
+        ".rsrc": 1536,
+        ".reloc": 159744
+      },
+      "admission": "Production installation verified"
+    },
+    "final": {
+      "source": "38a644f1ca9b0dbdd35f35e22ece918c5bd2f22c",
+      "installed": 78392180,
+      "file_count": 27,
+      "resources": 23,
+      "uninstall": 128164,
+      "exe": 65446400,
+      "installer": 19046421,
+      "exe_sha256": "520ccbb7a2f626898569820f384d3c691d350cf86aab0eef8dddd67d23683117",
+      "installer_sha256": "ed224c6d9bd9e1e110fced07dd6001834bb3f5a16ae09f844172cb0e103bf2a1",
+      "pe_sections": {
+        ".text": 46489088,
+        ".rdata": 16022528,
+        ".data": 295936,
+        ".pdata": 2476032,
+        ".rsrc": 1536,
+        ".reloc": 160256
+      },
+      "admission": "Production installation verified"
+    }
+  },
+  "samples": {
+    "base": {
+      "visible_ms": [
+        837.82,
+        435.95,
+        474.57,
+        352.35
+      ],
+      "paint_flush_ms": [
+        1038.39,
+        661.48,
+        699.18,
+        569.47
+      ],
+      "accessible_home_ms": [
+        740.7763,
+        617.0763000000001
+      ],
+      "ws": [
+        39907328,
+        39936000
+      ],
+      "private_bytes": [
+        39043072,
+        39075840
+      ],
+      "private_ws": [
+        10997760,
+        11026432
+      ],
+      "pss_est": [
+        15123017,
+        15151689
+      ],
+      "resident_top": [
+        [
+          [
+            "private",
+            8884224
+          ],
+          [
+            "tezbar.exe",
+            8683520
+          ],
+          [
+            "igc64.dll",
+            1867776
+          ],
+          [
+            "igd10iumd64.dll",
+            1576960
+          ],
+          [
+            "ntdll.dll",
+            1540096
+          ],
+          [
+            "combase.dll",
+            1503232
+          ],
+          [
+            "mapped",
+            1462272
+          ],
+          [
+            "DWrite.dll",
+            884736
+          ],
+          [
+            "KernelBase.dll",
+            860160
+          ],
+          [
+            "d3d11.dll",
+            696320
+          ],
+          [
+            "igdgmm64.dll",
+            647168
+          ],
+          [
+            "rpcrt4.dll",
+            606208
+          ]
+        ],
+        [
+          [
+            "private",
+            8929280
+          ],
+          [
+            "tezbar.exe",
+            8683520
+          ],
+          [
+            "igc64.dll",
+            1867776
+          ],
+          [
+            "igd10iumd64.dll",
+            1576960
+          ],
+          [
+            "ntdll.dll",
+            1540096
+          ],
+          [
+            "combase.dll",
+            1503232
+          ],
+          [
+            "mapped",
+            1462272
+          ],
+          [
+            "DWrite.dll",
+            884736
+          ],
+          [
+            "KernelBase.dll",
+            860160
+          ],
+          [
+            "d3d11.dll",
+            696320
+          ],
+          [
+            "igdgmm64.dll",
+            647168
+          ],
+          [
+            "rpcrt4.dll",
+            606208
+          ]
+        ]
+      ],
+      "stack": [
+        {
+          "count": 13,
+          "stack_extent": 274432,
+          "resident": 270336
+        },
+        {
+          "count": 13,
+          "stack_extent": 274432,
+          "resident": 274432
+        }
+      ],
+      "gpu": [
+        {
+          "Dedicated Usage": {
+            "instances": 1,
+            "bytes": 0
+          },
+          "Shared Usage": {
+            "instances": 1,
+            "bytes": 8290304
+          }
+        },
+        {
+          "Dedicated Usage": {
+            "instances": 1,
+            "bytes": 0
+          },
+          "Shared Usage": {
+            "instances": 1,
+            "bytes": 8290304
+          }
+        }
+      ],
+      "cpu_last_5s_ms": [
+        0.0,
+        0.0
+      ],
+      "resident_visible_ms": [
+        42.77,
+        35.26
+      ],
+      "resident_paint_ms": [
+        203.44,
+        183.11
+      ],
+      "threads": [
+        13,
+        13
+      ],
+      "launcher_ms": [
+        78.407,
+        34.693,
+        62.456,
+        30.308,
+        29.522,
+        60.877,
+        57.355,
+        30.69,
+        30.713,
+        30.669,
+        59.173,
+        62.649,
+        57.637,
+        31.237,
+        30.831,
+        59.498,
+        61.189,
+        30.336,
+        30.256,
+        32.166,
+        59.501,
+        33.189,
+        60.981,
+        31.205,
+        30.784,
+        61.68,
+        58.454,
+        60.135,
+        63.082,
+        29.43,
+        58.989,
+        59.248,
+        30.891,
+        29.918,
+        31.107,
+        61.071,
+        60.811,
+        30.343,
+        62.518,
+        31.502
+      ],
+      "settings_visible_ms": [
+        30.3,
+        45.8
+      ],
+      "settings_ready_ms": [
+        142.1,
+        126.1
+      ],
+      "settings_labels": [
+        "Tezbar Settings,General,AI,Knowledge,Extensions,Permissions,Storage,Advanced,General,Interface scale,100%,layout.width,layout.height,Apply,Reset size & scale for this display,Launch Tezbar at login",
+        "Tezbar Settings,General,AI,Knowledge,Extensions,Permissions,Storage,Advanced,General,Interface scale,100%,layout.width,layout.height,Apply,Reset size & scale for this display,Launch Tezbar at login"
+      ],
+      "first_sdk_ms": [
+        1083.1,
+        1112.2
+      ],
+      "deep_ms": [
+        73.386,
+        68.405,
+        90.14,
+        76.37,
+        106.957,
+        89.839,
+        79.363,
+        105.306,
+        75.325,
+        117.581,
+        91.58,
+        90.749,
+        74.183,
+        70.696,
+        59.641,
+        78.407,
+        104.206,
+        73.591,
+        74.226,
+        94.31,
+        71.637,
+        76.711,
+        76.27,
+        75.204
+      ],
+      "first_deep_ms": [
+        194.7,
+        127.8,
+        102.0,
+        191.0,
+        132.5,
+        107.4
+      ],
+      "semantic_ms": [
+        59.679,
+        75.258,
+        67.998,
+        74.686,
+        71.4,
+        61.404,
+        73.618,
+        62.208,
+        76.61,
+        61.506,
+        75.177,
+        59.62,
+        59.495,
+        72.234,
+        68.957,
+        60.679,
+        71.353,
+        62.445,
+        59.217,
+        73.618,
+        63.381,
+        88.019,
+        58.344,
+        62.788
+      ],
+      "first_semantic_ms": [
+        188.4,
+        96.9,
+        102.0,
+        197.4,
+        80.1,
+        91.5
+      ],
+      "admission_ms": [
+        400.73,
+        379.03,
+        406.38,
+        390.39,
+        381.56,
+        461.43
+      ]
+    },
+    "final": {
+      "visible_ms": [
+        310.22,
+        455.39,
+        327.85,
+        326.53
+      ],
+      "paint_flush_ms": [
+        476.49,
+        695.35,
+        540.04,
+        546.56
+      ],
+      "accessible_home_ms": [
+        725.1773000000001,
+        624.6652
+      ],
+      "ws": [
+        40341504,
+        40185856
+      ],
+      "private_bytes": [
+        39116800,
+        38989824
+      ],
+      "private_ws": [
+        11079680,
+        10936320
+      ],
+      "pss_est": [
+        15255259,
+        15110144
+      ],
+      "resident_top": [
+        [
+          [
+            "tezbar.exe",
+            9027584
+          ],
+          [
+            "private",
+            8982528
+          ],
+          [
+            "igc64.dll",
+            1867776
+          ],
+          [
+            "igd10iumd64.dll",
+            1576960
+          ],
+          [
+            "ntdll.dll",
+            1540096
+          ],
+          [
+            "combase.dll",
+            1503232
+          ],
+          [
+            "mapped",
+            1470464
+          ],
+          [
+            "DWrite.dll",
+            884736
+          ],
+          [
+            "KernelBase.dll",
+            860160
+          ],
+          [
+            "d3d11.dll",
+            696320
+          ],
+          [
+            "igdgmm64.dll",
+            647168
+          ],
+          [
+            "rpcrt4.dll",
+            606208
+          ]
+        ],
+        [
+          [
+            "tezbar.exe",
+            9027584
+          ],
+          [
+            "private",
+            8826880
+          ],
+          [
+            "igc64.dll",
+            1867776
+          ],
+          [
+            "igd10iumd64.dll",
+            1560576
+          ],
+          [
+            "ntdll.dll",
+            1540096
+          ],
+          [
+            "combase.dll",
+            1503232
+          ],
+          [
+            "mapped",
+            1470464
+          ],
+          [
+            "DWrite.dll",
+            884736
+          ],
+          [
+            "KernelBase.dll",
+            860160
+          ],
+          [
+            "d3d11.dll",
+            696320
+          ],
+          [
+            "igdgmm64.dll",
+            647168
+          ],
+          [
+            "rpcrt4.dll",
+            606208
+          ]
+        ]
+      ],
+      "stack": [
+        {
+          "count": 13,
+          "stack_extent": 270336,
+          "resident": 266240
+        },
+        {
+          "count": 13,
+          "stack_extent": 278528,
+          "resident": 278528
+        }
+      ],
+      "gpu": [
+        {
+          "Dedicated Usage": {
+            "instances": 1,
+            "bytes": 0
+          },
+          "Shared Usage": {
+            "instances": 1,
+            "bytes": 8290304
+          }
+        },
+        {
+          "Dedicated Usage": {
+            "instances": 1,
+            "bytes": 0
+          },
+          "Shared Usage": {
+            "instances": 1,
+            "bytes": 8220672
+          }
+        }
+      ],
+      "cpu_last_5s_ms": [
+        0.0,
+        15.62
+      ],
+      "resident_visible_ms": [
+        46.88,
+        38.48
+      ],
+      "resident_paint_ms": [
+        196.24,
+        188.78
+      ],
+      "threads": [
+        13,
+        13
+      ],
+      "launcher_ms": [
+        28.045,
+        54.302,
+        34.989,
+        39.655,
+        36.39,
+        40.731,
+        29.444,
+        29.738,
+        31.899,
+        29.517,
+        28.557,
+        29.354,
+        29.39,
+        32.682,
+        27.22,
+        29.697,
+        29.804,
+        27.682,
+        47.789,
+        30.408,
+        59.535,
+        70.576,
+        47.605,
+        29.615,
+        31.711,
+        58.528,
+        59.421,
+        40.209,
+        59.287,
+        59.831,
+        60.353,
+        59.145,
+        30.199,
+        30.42,
+        63.956,
+        57.154,
+        46.554,
+        29.898,
+        31.474,
+        65.611
+      ],
+      "settings_visible_ms": [
+        41.6,
+        28.3
+      ],
+      "settings_ready_ms": [
+        120.4,
+        140.5
+      ],
+      "settings_labels": [
+        "Tezbar Settings,General,AI,Knowledge,Extensions,Permissions,Storage,Advanced,General,Interface scale,100%,layout.width,layout.height,Apply,Reset size & scale for this display,Launch Tezbar at login",
+        "Tezbar Settings,General,AI,Knowledge,Extensions,Permissions,Storage,Advanced,General,Interface scale,100%,layout.width,layout.height,Apply,Reset size & scale for this display,Launch Tezbar at login"
+      ],
+      "first_sdk_ms": [
+        1140.2,
+        1146.5
+      ],
+      "deep_ms": [
+        77.418,
+        65.357,
+        89.656,
+        76.736,
+        106.494,
+        89.867,
+        78.593,
+        89.177,
+        88.221,
+        92.021,
+        90.029,
+        75.508,
+        92.503,
+        67.625,
+        89.333,
+        91.501,
+        94.3,
+        90.752,
+        89.044,
+        92.295,
+        90.022,
+        90.584,
+        91.149,
+        77.794
+      ],
+      "first_deep_ms": [
+        209.6,
+        121.5,
+        122.3,
+        186.3,
+        143.1,
+        121.4
+      ],
+      "semantic_ms": [
+        65.494,
+        57.483,
+        51.464,
+        76.51,
+        71.652,
+        61.318,
+        72.953,
+        61.247,
+        75.824,
+        60.825,
+        58.844,
+        60.698,
+        59.153,
+        43.773,
+        54.067,
+        64.061,
+        41.179,
+        41.282,
+        62.469,
+        42.741,
+        44.83,
+        70.477,
+        46.067,
+        45.069
+      ],
+      "first_semantic_ms": [
+        170.5,
+        106.3,
+        102.7,
+        185.8,
+        69.0,
+        72.8
+      ],
+      "admission_ms": [
+        169.6,
+        165.13,
+        170.3,
+        165.62,
+        169.64,
+        168.53
+      ]
+    }
+  },
+  "core": [
+    {
+      "query": "",
+      "result_sha256": "8fffbcd50558d6d2d03b03d870455ef25e0644b754788899e78c4690e46db932",
+      "base": [
+        [
+          7.4714,
+          7.7331
+        ],
+        [
+          7.5974,
+          7.7994
+        ]
+      ],
+      "final": [
+        [
+          7.5005,
+          10.0158
+        ],
+        [
+          7.3967,
+          7.5792
+        ]
+      ]
+    },
+    {
+      "query": "Calculator 10001",
+      "result_sha256": "d34c945c8cf41c044bf47a9505c3becb75097e5ab961b3f2c27ec56978ae81d2",
+      "base": [
+        [
+          6.0409,
+          6.4184
+        ],
+        [
+          6.0901,
+          6.2256
+        ]
+      ],
+      "final": [
+        [
+          5.8578,
+          6.1052
+        ],
+        [
+          5.8018,
+          5.9741
+        ]
+      ]
+    },
+    {
+      "query": "calc",
+      "result_sha256": "8a557c646e343377f5505e2269a8b601ea2d9fd5e53161a06d70b30cd4fcc328",
+      "base": [
+        [
+          5.9026,
+          6.9742
+        ],
+        [
+          5.8747,
+          6.1705
+        ]
+      ],
+      "final": [
+        [
+          5.5957,
+          5.7862
+        ],
+        [
+          5.53,
+          5.8115
+        ]
+      ]
+    },
+    {
+      "query": "calclator",
+      "result_sha256": "166128920f889432d4ca5abf62d02feea472718235d5a5ed03d3331d15de20a6",
+      "base": [
+        [
+          8.9947,
+          9.5835
+        ],
+        [
+          9.1069,
+          9.8222
+        ]
+      ],
+      "final": [
+        [
+          9.3899,
+          9.6495
+        ],
+        [
+          9.6315,
+          13.8636
+        ]
+      ]
+    },
+    {
+      "query": "сфдсгдфещк",
+      "result_sha256": "2872b283b601ac87c0de2ddc01cab17016ac3a13e1d9b7d503d5f7970ad4aa23",
+      "base": [
+        [
+          6.0679,
+          8.1057
+        ],
+        [
+          6.1167,
+          6.9428
+        ]
+      ],
+      "final": [
+        [
+          6.4632,
+          6.8277
+        ],
+        [
+          6.7807,
+          8.45
+        ]
+      ]
+    },
+    {
+      "query": "document",
+      "result_sha256": "866bac967cbdda8a1e6168d9b6aa595160dc34571669ffa49f8df3478eb79a02",
+      "base": [
+        [
+          17.2912,
+          17.7996
+        ],
+        [
+          17.3532,
+          20.403
+        ]
+      ],
+      "final": [
+        [
+          11.5548,
+          11.85
+        ],
+        [
+          11.6869,
+          12.203
+        ]
+      ]
+    },
+    {
+      "query": "zzzxxyyqq",
+      "result_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "base": [
+        [
+          4.294,
+          4.3935
+        ],
+        [
+          4.3356,
+          4.4985
+        ]
+      ],
+      "final": [
+        [
+          4.34,
+          4.4847
+        ],
+        [
+          4.4148,
+          6.1732
+        ]
+      ]
+    }
+  ],
+  "production_idle": {
+    "base": [
+      {
+        "ws": 57901056,
+        "private_bytes": 43130880,
+        "private_ws": 14901248,
+        "pss_est": 21039396,
+        "resident_top": [
+          [
+            "private",
+            12492800
+          ],
+          [
+            "tezbar.exe",
+            10813440
+          ],
+          [
+            "igc64.dll",
+            8450048
+          ],
+          [
+            "igd10iumd64.dll",
+            1642496
+          ],
+          [
+            "combase.dll",
+            1544192
+          ],
+          [
+            "ntdll.dll",
+            1540096
+          ],
+          [
+            "mapped",
+            1536000
+          ],
+          [
+            "windows.storage.dll",
+            1249280
+          ],
+          [
+            "Windows.StateRepositoryPS.dll",
+            1073152
+          ],
+          [
+            "KernelBase.dll",
+            933888
+          ],
+          [
+            "DWrite.dll",
+            884736
+          ],
+          [
+            "shell32.dll",
+            712704
+          ]
+        ],
+        "stack": {
+          "count": 15,
+          "stack_extent": 335872,
+          "resident": 335872
+        },
+        "gpu": {
+          "Dedicated Usage": {
+            "instances": 1,
+            "bytes": 0
+          },
+          "Shared Usage": {
+            "instances": 1,
+            "bytes": 8220672
+          }
+        },
+        "cpu_last_5s_ms": 0.0,
+        "resident_visible_ms": 449.8,
+        "resident_paint_ms": 609.72,
+        "threads": 15,
+        "initially_visible": false,
+        "home_field_confirmed_after_activation": true
+      },
+      {
+        "ws": 57294848,
+        "private_bytes": 42582016,
+        "private_ws": 14278656,
+        "pss_est": 20419145,
+        "resident_top": [
+          [
+            "private",
+            11870208
+          ],
+          [
+            "tezbar.exe",
+            10805248
+          ],
+          [
+            "igc64.dll",
+            8450048
+          ],
+          [
+            "igd10iumd64.dll",
+            1642496
+          ],
+          [
+            "mapped",
+            1564672
+          ],
+          [
+            "combase.dll",
+            1544192
+          ],
+          [
+            "ntdll.dll",
+            1540096
+          ],
+          [
+            "windows.storage.dll",
+            1249280
+          ],
+          [
+            "Windows.StateRepositoryPS.dll",
+            1073152
+          ],
+          [
+            "KernelBase.dll",
+            933888
+          ],
+          [
+            "DWrite.dll",
+            884736
+          ],
+          [
+            "shell32.dll",
+            712704
+          ]
+        ],
+        "stack": {
+          "count": 15,
+          "stack_extent": 327680,
+          "resident": 323584
+        },
+        "gpu": {
+          "Dedicated Usage": {
+            "instances": 1,
+            "bytes": 0
+          },
+          "Shared Usage": {
+            "instances": 1,
+            "bytes": 8220672
+          }
+        },
+        "cpu_last_5s_ms": 0.0,
+        "resident_visible_ms": 427.03,
+        "resident_paint_ms": 578.37,
+        "threads": 15,
+        "initially_visible": false,
+        "home_field_confirmed_after_activation": true
+      }
+    ],
+    "final": [
+      {
+        "ws": 57839616,
+        "private_bytes": 42745856,
+        "private_ws": 14491648,
+        "pss_est": 20679533,
+        "resident_top": [
+          [
+            "private",
+            12079104
+          ],
+          [
+            "tezbar.exe",
+            11149312
+          ],
+          [
+            "igc64.dll",
+            8450048
+          ],
+          [
+            "igd10iumd64.dll",
+            1658880
+          ],
+          [
+            "combase.dll",
+            1544192
+          ],
+          [
+            "ntdll.dll",
+            1540096
+          ],
+          [
+            "mapped",
+            1536000
+          ],
+          [
+            "windows.storage.dll",
+            1249280
+          ],
+          [
+            "Windows.StateRepositoryPS.dll",
+            1073152
+          ],
+          [
+            "KernelBase.dll",
+            933888
+          ],
+          [
+            "DWrite.dll",
+            884736
+          ],
+          [
+            "shell32.dll",
+            712704
+          ]
+        ],
+        "stack": {
+          "count": 15,
+          "stack_extent": 331776,
+          "resident": 327680
+        },
+        "gpu": {
+          "Dedicated Usage": {
+            "instances": 1,
+            "bytes": 0
+          },
+          "Shared Usage": {
+            "instances": 1,
+            "bytes": 8220672
+          }
+        },
+        "cpu_last_5s_ms": 0.0,
+        "resident_visible_ms": 188.8,
+        "resident_paint_ms": 340.77,
+        "threads": 15,
+        "initially_visible": false,
+        "home_field_confirmed_after_activation": true
+      },
+      {
+        "ws": 57794560,
+        "private_bytes": 42790912,
+        "private_ws": 14446592,
+        "pss_est": 20634477,
+        "resident_top": [
+          [
+            "private",
+            12034048
+          ],
+          [
+            "tezbar.exe",
+            11149312
+          ],
+          [
+            "igc64.dll",
+            8450048
+          ],
+          [
+            "igd10iumd64.dll",
+            1658880
+          ],
+          [
+            "combase.dll",
+            1544192
+          ],
+          [
+            "ntdll.dll",
+            1540096
+          ],
+          [
+            "mapped",
+            1536000
+          ],
+          [
+            "windows.storage.dll",
+            1249280
+          ],
+          [
+            "Windows.StateRepositoryPS.dll",
+            1073152
+          ],
+          [
+            "KernelBase.dll",
+            933888
+          ],
+          [
+            "DWrite.dll",
+            884736
+          ],
+          [
+            "shell32.dll",
+            712704
+          ]
+        ],
+        "stack": {
+          "count": 15,
+          "stack_extent": 327680,
+          "resident": 327680
+        },
+        "gpu": {
+          "Dedicated Usage": {
+            "instances": 1,
+            "bytes": 0
+          },
+          "Shared Usage": {
+            "instances": 1,
+            "bytes": 8220672
+          }
+        },
+        "cpu_last_5s_ms": 15.62,
+        "resident_visible_ms": 188.05,
+        "resident_paint_ms": 339.26,
+        "threads": 15,
+        "initially_visible": false,
+        "home_field_confirmed_after_activation": true
+      }
+    ]
+  },
+  "history": [
+    {
+      "round": 0,
+      "index": false,
+      "query": "git",
+      "p50": 9.3904,
+      "p95": 12.6887,
+      "plan": [
+        "SEARCH q USING INDEX sqlite_autoindex_query_action_stats_1 (query=?)",
+        "SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)",
+        "USE TEMP B-TREE FOR ORDER BY"
+      ]
+    },
+    {
+      "round": 0,
+      "index": false,
+      "query": "notes",
+      "p50": 0.2779,
+      "p95": 0.33799999999999997,
+      "plan": [
+        "SEARCH q USING INDEX sqlite_autoindex_query_action_stats_1 (query=?)",
+        "SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)",
+        "USE TEMP B-TREE FOR ORDER BY"
+      ]
+    },
+    {
+      "round": 0,
+      "index": false,
+      "query": "calc",
+      "p50": 0.1014,
+      "p95": 0.1679,
+      "plan": [
+        "SEARCH q USING INDEX sqlite_autoindex_query_action_stats_1 (query=?)",
+        "SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)",
+        "USE TEMP B-TREE FOR ORDER BY"
+      ]
+    },
+    {
+      "round": 0,
+      "index": false,
+      "query": "miss",
+      "p50": 0.0706,
+      "p95": 0.0832,
+      "plan": [
+        "SEARCH q USING INDEX sqlite_autoindex_query_action_stats_1 (query=?)",
+        "SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)",
+        "USE TEMP B-TREE FOR ORDER BY"
+      ]
+    },
+    {
+      "round": 1,
+      "index": true,
+      "query": "git",
+      "p50": 0.1421,
+      "p95": 0.17029999999999998,
+      "plan": [
+        "SEARCH q USING INDEX idx_query_action_recent (query=?)",
+        "SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)"
+      ]
+    },
+    {
+      "round": 1,
+      "index": true,
+      "query": "notes",
+      "p50": 0.1228,
+      "p95": 0.1596,
+      "plan": [
+        "SEARCH q USING INDEX idx_query_action_recent (query=?)",
+        "SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)"
+      ]
+    },
+    {
+      "round": 1,
+      "index": true,
+      "query": "calc",
+      "p50": 0.0779,
+      "p95": 0.12510000000000002,
+      "plan": [
+        "SEARCH q USING INDEX idx_query_action_recent (query=?)",
+        "SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)"
+      ]
+    },
+    {
+      "round": 1,
+      "index": true,
+      "query": "miss",
+      "p50": 0.055099999999999996,
+      "p95": 0.058499999999999996,
+      "plan": [
+        "SEARCH q USING INDEX idx_query_action_recent (query=?)",
+        "SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)"
+      ]
+    },
+    {
+      "round": 2,
+      "index": true,
+      "query": "git",
+      "p50": 0.1394,
+      "p95": 0.15919999999999998,
+      "plan": [
+        "SEARCH q USING INDEX idx_query_action_recent (query=?)",
+        "SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)"
+      ]
+    },
+    {
+      "round": 2,
+      "index": true,
+      "query": "notes",
+      "p50": 0.1402,
+      "p95": 0.18430000000000002,
+      "plan": [
+        "SEARCH q USING INDEX idx_query_action_recent (query=?)",
+        "SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)"
+      ]
+    },
+    {
+      "round": 2,
+      "index": true,
+      "query": "calc",
+      "p50": 0.0757,
+      "p95": 0.0841,
+      "plan": [
+        "SEARCH q USING INDEX idx_query_action_recent (query=?)",
+        "SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)"
+      ]
+    },
+    {
+      "round": 2,
+      "index": true,
+      "query": "miss",
+      "p50": 0.0566,
+      "p95": 0.0758,
+      "plan": [
+        "SEARCH q USING INDEX idx_query_action_recent (query=?)",
+        "SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)"
+      ]
+    },
+    {
+      "round": 3,
+      "index": false,
+      "query": "git",
+      "p50": 9.3947,
+      "p95": 14.231300000000001,
+      "plan": [
+        "SEARCH q USING INDEX sqlite_autoindex_query_action_stats_1 (query=?)",
+        "SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)",
+        "USE TEMP B-TREE FOR ORDER BY"
+      ]
+    },
+    {
+      "round": 3,
+      "index": false,
+      "query": "notes",
+      "p50": 0.31760000000000005,
+      "p95": 0.3716,
+      "plan": [
+        "SEARCH q USING INDEX sqlite_autoindex_query_action_stats_1 (query=?)",
+        "SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)",
+        "USE TEMP B-TREE FOR ORDER BY"
+      ]
+    },
+    {
+      "round": 3,
+      "index": false,
+      "query": "calc",
+      "p50": 0.1031,
+      "p95": 0.1098,
+      "plan": [
+        "SEARCH q USING INDEX sqlite_autoindex_query_action_stats_1 (query=?)",
+        "SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)",
+        "USE TEMP B-TREE FOR ORDER BY"
+      ]
+    },
+    {
+      "round": 3,
+      "index": false,
+      "query": "miss",
+      "p50": 0.06999999999999999,
+      "p95": 0.0812,
+      "plan": [
+        "SEARCH q USING INDEX sqlite_autoindex_query_action_stats_1 (query=?)",
+        "SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)",
+        "USE TEMP B-TREE FOR ORDER BY"
+      ]
+    }
+  ],
+  "marker_scan_same_pe_ms": {
+    "scalar": [
+      157.9825,
+      155.7424,
+      138.1569,
+      160.1767,
+      123.7215,
+      163.6209,
+      119.0772,
+      145.768
+    ],
+    "finder": [
+      13.7468,
+      9.2275,
+      10.4128,
+      11.4618,
+      11.6717,
+      9.647,
+      11.8416,
+      11.3599
+    ]
+  },
+  "package_steps_bytes": {
+    "baseline": 21031736,
+    "single_worker_tree": 21021423,
+    "larger_lzma_dictionary": 19811597,
+    "windows_icons": 19362608,
+    "final_with_rebuilt_executable": 19046421
+  },
+  "sqlite_single_connection_cache_bytes": {
+    "after_search": 2102664,
+    "after_shrink": 5000
+  },
+  "first_unedited_60s_idle": {
+    "ws": 55189504,
+    "private_bytes": 39120896,
+    "private_ws": 11096064,
+    "pss_est": 17390445,
+    "resident_top": [
+      [
+        "tezbar.exe",
+        23842816
+      ],
+      [
+        "private",
+        8994816
+      ],
+      [
+        "igc64.dll",
+        1867776
+      ],
+      [
+        "igd10iumd64.dll",
+        1560576
+      ],
+      [
+        "ntdll.dll",
+        1540096
+      ],
+      [
+        "combase.dll",
+        1503232
+      ],
+      [
+        "mapped",
+        1482752
+      ],
+      [
+        "DWrite.dll",
+        884736
+      ],
+      [
+        "KernelBase.dll",
+        860160
+      ],
+      [
+        "d3d11.dll",
+        696320
+      ],
+      [
+        "igdgmm64.dll",
+        647168
+      ],
+      [
+        "rpcrt4.dll",
+        606208
+      ]
+    ]
+  },
+  "notes": [
+    "Production idle uses process-scoped temporary profile directories, clipboard watching off and a loopback proxy. Preview uses desktop integrations off.",
+    "PSS is estimated from Windows resident-page share counts. GPU memory is a separate counter.",
+    "The fixture NSIS is unsigned. Installed bytes include the uninstaller and exclude installer plugins.",
+    "Windows ETW session creation was denied. The per-process WDDM display-source counter did not advance. Paint flush is a timing proxy."
+  ],
+  "production_cold_activation": {
+    "base": [
+      {
+        "owner_ms": 386.02,
+        "visible_ms": 843.98,
+        "paint_flush_ms": 1086.39
+      },
+      {
+        "owner_ms": 391.33,
+        "visible_ms": 874.23,
+        "paint_flush_ms": 1058.7
+      },
+      {
+        "owner_ms": 383.06,
+        "visible_ms": 836.04,
+        "paint_flush_ms": 1014.82
+      },
+      {
+        "owner_ms": 385.29,
+        "visible_ms": 837.65,
+        "paint_flush_ms": 1162.79
+      }
+    ],
+    "final": [
+      {
+        "owner_ms": 168.87,
+        "visible_ms": 479.26,
+        "paint_flush_ms": 751.91
+      },
+      {
+        "owner_ms": 189.19,
+        "visible_ms": 489.41,
+        "paint_flush_ms": 749.41
+      },
+      {
+        "owner_ms": 174.16,
+        "visible_ms": 486.88,
+        "paint_flush_ms": 757.99
+      },
+      {
+        "owner_ms": 170.15,
+        "visible_ms": 473.74,
+        "paint_flush_ms": 760.34
+      }
+    ]
+  },
+  "single_file_nsis_bytes": {
+    "native": 14784983,
+    "esbuild": 3737747
+  },
+  "after_search_then_hidden": {
+    "base": [
+      {
+        "ws": 13496320,
+        "private_bytes": 41476096,
+        "private_ws": 6877184,
+        "pss_est": 7820434,
+        "resident_top": [
+          [
+            "private",
+            6316032
+          ],
+          [
+            "tezbar.exe",
+            4349952
+          ],
+          [
+            "ntdll.dll",
+            479232
+          ],
+          [
+            "KernelBase.dll",
+            196608
+          ],
+          [
+            "mapped",
+            147456
+          ],
+          [
+            "combase.dll",
+            135168
+          ],
+          [
+            "igd10iumd64.dll",
+            110592
+          ],
+          [
+            "user32.dll",
+            102400
+          ],
+          [
+            "crypt32.dll",
+            94208
+          ],
+          [
+            "igc64.dll",
+            90112
+          ],
+          [
+            "uxtheme.dll",
+            77824
+          ],
+          [
+            "ucrtbase.dll",
+            77824
+          ]
+        ],
+        "stack": {
+          "count": 19,
+          "stack_extent": 483328,
+          "resident": 159744
+        },
+        "gpu": {
+          "Dedicated Usage": {
+            "instances": 1,
+            "bytes": 0
+          },
+          "Shared Usage": {
+            "instances": 1,
+            "bytes": 14708736
+          }
+        },
+        "cpu_last_5s_ms": 31.25,
+        "resident_visible_ms": 35.1,
+        "resident_paint_ms": 100.0,
+        "threads": 19,
+        "seeded_query_confirmed": true
+      },
+      {
+        "ws": 13238272,
+        "private_bytes": 40882176,
+        "private_ws": 6639616,
+        "pss_est": 7579355,
+        "resident_top": [
+          [
+            "private",
+            6090752
+          ],
+          [
+            "tezbar.exe",
+            4354048
+          ],
+          [
+            "ntdll.dll",
+            491520
+          ],
+          [
+            "KernelBase.dll",
+            204800
+          ],
+          [
+            "mapped",
+            147456
+          ],
+          [
+            "combase.dll",
+            135168
+          ],
+          [
+            "user32.dll",
+            102400
+          ],
+          [
+            "igd10iumd64.dll",
+            94208
+          ],
+          [
+            "crypt32.dll",
+            94208
+          ],
+          [
+            "igc64.dll",
+            90112
+          ],
+          [
+            "uxtheme.dll",
+            77824
+          ],
+          [
+            "ucrtbase.dll",
+            77824
+          ]
+        ],
+        "stack": {
+          "count": 19,
+          "stack_extent": 499712,
+          "resident": 159744
+        },
+        "gpu": {
+          "Dedicated Usage": {
+            "instances": 1,
+            "bytes": 0
+          },
+          "Shared Usage": {
+            "instances": 1,
+            "bytes": 14409728
+          }
+        },
+        "cpu_last_5s_ms": 15.62,
+        "resident_visible_ms": 36.48,
+        "resident_paint_ms": 98.99,
+        "threads": 19,
+        "seeded_query_confirmed": true
+      }
+    ],
+    "final": [
+      {
+        "ws": 13631488,
+        "private_bytes": 40284160,
+        "private_ws": 6766592,
+        "pss_est": 7744950,
+        "resident_top": [
+          [
+            "private",
+            6209536
+          ],
+          [
+            "tezbar.exe",
+            4579328
+          ],
+          [
+            "ntdll.dll",
+            475136
+          ],
+          [
+            "KernelBase.dll",
+            204800
+          ],
+          [
+            "mapped",
+            147456
+          ],
+          [
+            "combase.dll",
+            135168
+          ],
+          [
+            "igd10iumd64.dll",
+            110592
+          ],
+          [
+            "user32.dll",
+            102400
+          ],
+          [
+            "crypt32.dll",
+            94208
+          ],
+          [
+            "igc64.dll",
+            90112
+          ],
+          [
+            "uxtheme.dll",
+            77824
+          ],
+          [
+            "ucrtbase.dll",
+            77824
+          ]
+        ],
+        "stack": {
+          "count": 19,
+          "stack_extent": 475136,
+          "resident": 151552
+        },
+        "gpu": {
+          "Dedicated Usage": {
+            "instances": 1,
+            "bytes": 0
+          },
+          "Shared Usage": {
+            "instances": 1,
+            "bytes": 13676544
+          }
+        },
+        "cpu_last_5s_ms": 0.0,
+        "resident_visible_ms": 36.37,
+        "resident_paint_ms": 99.84,
+        "threads": 19,
+        "seeded_query_confirmed": true
+      },
+      {
+        "ws": 13676544,
+        "private_bytes": 40390656,
+        "private_ws": 6864896,
+        "pss_est": 7835647,
+        "resident_top": [
+          [
+            "private",
+            6320128
+          ],
+          [
+            "tezbar.exe",
+            4575232
+          ],
+          [
+            "ntdll.dll",
+            479232
+          ],
+          [
+            "KernelBase.dll",
+            196608
+          ],
+          [
+            "mapped",
+            151552
+          ],
+          [
+            "combase.dll",
+            135168
+          ],
+          [
+            "user32.dll",
+            102400
+          ],
+          [
+            "igd10iumd64.dll",
+            94208
+          ],
+          [
+            "crypt32.dll",
+            94208
+          ],
+          [
+            "igc64.dll",
+            90112
+          ],
+          [
+            "uxtheme.dll",
+            77824
+          ],
+          [
+            "ucrtbase.dll",
+            77824
+          ]
+        ],
+        "stack": {
+          "count": 19,
+          "stack_extent": 479232,
+          "resident": 155648
+        },
+        "gpu": {
+          "Dedicated Usage": {
+            "instances": 1,
+            "bytes": 0
+          },
+          "Shared Usage": {
+            "instances": 1,
+            "bytes": 13676544
+          }
+        },
+        "cpu_last_5s_ms": 0.0,
+        "resident_visible_ms": 36.36,
+        "resident_paint_ms": 114.81,
+        "threads": 19,
+        "seeded_query_confirmed": true
+      }
+    ]
+  }
+}
