@@ -341,6 +341,9 @@ impl Utilities {
                 }
             }
             Action::ReleaseVersion(v) => self.open_release(Some(v), cx),
+            Action::NoteActions(open) => {
+                self.note_actions = (open && self.surface == Surface::Notes).then_some(0);
+            }
             _ => self.dispatch(a, w, cx),
         }
         self.sync_selection_preview(cx);
@@ -464,6 +467,9 @@ impl Utilities {
     /// would paste or open the selected item).
     fn confirmation_key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         if self.confirmation.is_none() {
+            if self.surface == Surface::Notes {
+                self.note_actions_key(e, w, cx);
+            }
             return;
         }
         match e.keystroke.key.as_str() {
@@ -471,6 +477,66 @@ impl Utilities {
             "escape" => self.act(Action::Confirm(false), w, cx),
             _ => {}
         }
+        cx.stop_propagation();
+    }
+    /// Notes' ⌘K action list (Raycast-style): every note command, formatting included.
+    /// Only commands that apply right now are listed.
+    pub(super) fn note_action_items(&self) -> Vec<(&'static str, &'static str, Action)> {
+        let selected = self.notes.selected.is_some();
+        let mut items = Vec::new();
+        if selected {
+            if self.note_editing {
+                items.extend([
+                    ("Bold", "⌘ B", Action::NoteFormat(note_model::Style::Bold)),
+                    ("Italic", "⌘ I", Action::NoteFormat(note_model::Style::Italic)),
+                    ("Underline", "⌘ U", Action::NoteFormat(note_model::Style::Underline)),
+                    ("Bulleted list", "", Action::NoteList(false)),
+                    ("Numbered list", "", Action::NoteList(true)),
+                    ("Preview", "⌘ E", Action::EditNote(false)),
+                ]);
+            } else {
+                items.push(("Edit note", "⌘ E", Action::EditNote(true)));
+            }
+            items.push(("Copy note", "⌘ ↵", Action::Copy));
+        }
+        items.push(("New note", "⌘ N", Action::New));
+        if selected {
+            items.push(("Delete note", "⌘ D", Action::Delete));
+        }
+        items
+    }
+    fn run_note_action(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let action = self.note_action_items().get(index).map(|(_, _, a)| a.clone());
+        self.note_actions = None;
+        if let Some(action) = action {
+            self.act(action, w, cx);
+        }
+        cx.notify();
+    }
+    /// ⌘K toggles the action list; while it is open it owns the keyboard.
+    fn note_actions_key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+        if self.search.read(cx).marked_range.is_some() || self.editor.read(cx).composing(cx) {
+            return;
+        }
+        let key = e.keystroke.key.as_str();
+        if e.keystroke.modifiers.secondary(cx) && key == "k" {
+            let open = self.note_actions.is_none();
+            self.act(Action::NoteActions(open), w, cx);
+            cx.stop_propagation();
+            return;
+        }
+        let Some(selected) = self.note_actions else {
+            return;
+        };
+        let last = self.note_action_items().len().saturating_sub(1);
+        match key {
+            "escape" => self.note_actions = None,
+            "up" => self.note_actions = Some(selected.saturating_sub(1)),
+            "down" | "tab" => self.note_actions = Some((selected + 1).min(last)),
+            "enter" => self.run_note_action(selected, w, cx),
+            _ => {}
+        }
+        cx.notify();
         cx.stop_propagation();
     }
     pub(super) fn key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
@@ -934,7 +1000,6 @@ impl Utilities {
             ],
             Surface::Notes if self.note_editing => &[
                 ("⌘ N", "Create"),
-                ("⌘ ↵", "Copy note"),
                 ("⌘ B", "Bold"),
                 ("⌘ I", "Italic"),
                 ("⌘ E", "Preview"),
@@ -943,7 +1008,6 @@ impl Utilities {
             Surface::Notes => &[
                 ("⌘ N", "Create"),
                 ("↵", "Edit"),
-                ("⌘ ↵", "Copy note"),
                 ("⌘ D", "Delete"),
                 ("Esc", "Back"),
             ],
@@ -2843,12 +2907,112 @@ impl Render for Utilities {
                         )
                         .child(div().flex_1())
                         .children(self.footer_hints(t))
+                        .when(self.surface == Surface::Notes, |d| {
+                            d.child(self.note_actions_hint(cx, t))
+                        })
                 }
             });
+        if self.note_actions.is_some()
+            && self.surface == Surface::Notes
+            && self.confirmation.is_none()
+        {
+            root = root.child(self.note_actions_menu(cx, t));
+        }
         root
     }
 }
 impl Utilities {
+    /// Footer "⌘K Actions" hint; clicking it toggles the action list like the shortcut.
+    fn note_actions_hint(&self, cx: &mut Context<Self>, t: tokens::Tokens) -> Stateful<Div> {
+        let open = self.note_actions.is_some();
+        div()
+            .id("notes-actions-hint")
+            .debug_selector(|| "notes-actions-hint".into())
+            .role(Role::Button)
+            .aria_label("Actions")
+            .flex()
+            .items_center()
+            .gap(px(4. * t.zoom))
+            .px(px(4. * t.zoom))
+            .rounded(px(6. * t.zoom))
+            .cursor_pointer()
+            .when(open, |d| d.bg(t.selected).text_color(t.text1))
+            .hover(move |d| d.bg(t.hover).text_color(t.text1))
+            .child(controls::keycap(platform_keys("⌘ K"), t))
+            .child("Actions")
+            .on_click(cx.listener(move |this, _, w, cx| {
+                this.act(Action::NoteActions(!open), w, cx);
+            }))
+    }
+    /// The ⌘K action list: a popover above the footer's right edge. Clicking outside closes it.
+    fn note_actions_menu(&self, cx: &mut Context<Self>, t: tokens::Tokens) -> AnyElement {
+        let highlighted = self.note_actions.unwrap_or(0);
+        let mut list = div()
+            .id("notes-actions")
+            .debug_selector(|| "notes-actions".into())
+            .role(Role::Menu)
+            .aria_label("Note actions")
+            .occlude()
+            .absolute()
+            .right(px(8. * t.zoom))
+            .bottom(px(40. * t.zoom))
+            .w(px(260. * t.zoom))
+            .max_h(px(360. * t.zoom))
+            .overflow_y_scroll()
+            .p(px(4. * t.zoom))
+            .rounded(px(10. * t.zoom))
+            .border_1()
+            .border_color(t.rim)
+            .bg(t.popover_solid)
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        for (index, (label, keys, _)) in self.note_action_items().into_iter().enumerate() {
+            let active = index == highlighted;
+            list = list.child(
+                div()
+                    .id(SharedString::from(format!("notes-action-{index}")))
+                    .debug_selector(move || format!("notes-action-{label}"))
+                    .role(Role::MenuItem)
+                    .aria_label(label)
+                    .aria_selected(active)
+                    .flex()
+                    .items_center()
+                    .gap(px(8. * t.zoom))
+                    .h(px(30. * t.zoom))
+                    .px(px(8. * t.zoom))
+                    .rounded(px(6. * t.zoom))
+                    .cursor_pointer()
+                    .text_color(if active { t.text1 } else { t.text2 })
+                    .when(active, |d| d.bg(t.selected))
+                    .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+                        if this.note_actions.is_some() && this.note_actions != Some(index) {
+                            this.note_actions = Some(index);
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(cx.listener(move |this, _, w, cx| this.run_note_action(index, w, cx)))
+                    .child(div().flex_1().child(label))
+                    .when(!keys.is_empty(), |d| {
+                        d.child(controls::keycap(platform_keys(keys), t))
+                    }),
+            );
+        }
+        div()
+            .id("notes-actions-scrim")
+            .absolute()
+            .inset_0()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.note_actions = None;
+                    cx.notify();
+                }),
+            )
+            .child(list)
+            .into_any_element()
+    }
     /// Delete / Clear confirmation: it takes over the footer, with the question on
     /// the left and "Cancel esc" / "Delete ↵" shortcut buttons on the right, in the
     /// footer's own hint style. Enter confirms and Esc cancels, see `confirmation_key`.

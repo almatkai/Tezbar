@@ -577,6 +577,16 @@ impl Launcher {
             cx.stop_propagation();
             return;
         }
+        if primary && key == "n" && self.navigation.is_none() {
+            // The footer advertises ⌘N as "Save note" in Basic/Deep search: keep the typed text.
+            let mode = launcher::input_mode(&self.model.input, self.model.terminal_mode);
+            if matches!(mode.mode, Mode::Basic | Mode::Deep) && !mode.query.trim().is_empty() {
+                self.dispatch(Input::SaveNote(mode.query), cx);
+                w.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
+        }
         if primary && key == "n" {
             let surface = self
                 .navigation
