@@ -156,6 +156,9 @@ impl Launcher {
         .track_scroll(&self.model_scroll)
         .size_full();
         controls::popover("model-menu", "Choose model", t)
+            // Floats over the results list: without occluding, hover and clicks fall
+            // through and move the selection of the rows underneath.
+            .occlude()
             .on_mouse_down_out(cx.listener(|this, _, w, cx| this.close_models(w, cx)))
             .absolute()
             .right(px(12.))
