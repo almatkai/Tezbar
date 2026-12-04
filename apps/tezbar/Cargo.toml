@@ -25,6 +25,7 @@ tezbar-ui = { path = "../../crates/tezbar-ui" }
 anyhow = "1"
 chrono = "0.4"
 base64 = "0.22"
+memchr = "2"
 log = { version = "0.4", features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

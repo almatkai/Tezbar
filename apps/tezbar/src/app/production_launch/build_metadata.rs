@@ -100,6 +100,7 @@ pub fn capture(path: &Path) -> Result<(BuildMetadata, String), String> {
     let mut pending = Vec::new();
     let mut record = None;
     let mut buffer = [0u8; 65536];
+    let start_marker = memchr::memmem::Finder::new(START);
     loop {
         let n = file.read(&mut buffer).map_err(|e| e.to_string())?;
         if n == 0 {
@@ -107,7 +108,7 @@ pub fn capture(path: &Path) -> Result<(BuildMetadata, String), String> {
         }
         pending.extend_from_slice(&buffer[..n]);
         loop {
-            let Some(start) = pending.windows(START.len()).position(|w| w == START) else {
+            let Some(start) = start_marker.find(&pending) else {
                 let keep = pending.len().saturating_sub(START.len());
                 pending.drain(..keep);
                 break;
