@@ -501,6 +501,13 @@ impl Launcher {
         self.schedule_icon_viewport(w, cx);
         true
     }
+    /// A keystroke whose focused element is gone (see `orphan_keys`). Only Escape is
+    /// acted on, with the launcher's normal rules: it leaves an open screen, or hides.
+    pub(super) fn orphan_key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+        if e.keystroke.key == "escape" && self.visible {
+            self.key(e, w, cx);
+        }
+    }
     pub(super) fn key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         let key = e.keystroke.key.as_str();
         if key == "escape" && self.task_indicator.update(cx, |view, cx| view.dismiss(cx)) {
@@ -1346,6 +1353,9 @@ impl Launcher {
         .absolute()
         .size_full();
         div()
+            // Mounted screens (Store, extensions, Terminal, AI chat) are not children of
+            // the launcher root: mark them too, so `orphan_keys` leaves their keys alone.
+            .key_context(LAUNCHER_KEY_CONTEXT)
             .relative()
             .size_full()
             .child(child)
@@ -1361,6 +1371,7 @@ impl Render for Launcher {
         if self.migration_pending() {
             let t = tokens::tokens(w);
             return controls::sheet(t)
+                .key_context(LAUNCHER_KEY_CONTEXT)
                 .debug_selector(|| "preference-recovery-frame".into())
                 .font_family(tokens::font_family(cx, false))
                 .p_6()
@@ -1411,6 +1422,7 @@ impl Render for Launcher {
         if self.onboarding_active {
             if let Some(onboarding) = &self.onboarding {
                 return div()
+                    .key_context(LAUNCHER_KEY_CONTEXT)
                     .size_full()
                     .child(onboarding.clone())
                     .into_any_element();
@@ -2013,6 +2025,7 @@ impl Render for Launcher {
             .on_action(cx.listener(|this, _: &controls::ArmWindowMove, w, _| {
                 this.move_arm = Some(w.mouse_position());
             }))
+            .key_context(LAUNCHER_KEY_CONTEXT)
             .capture_key_down(cx.listener(|this, e, w, cx| this.key(e, w, cx)))
             // TextInput consumes horizontal-arrow actions before key_down runs.
             .capture_action(cx.listener(|this, _: &tezbar_ui::text_input::Left, w, cx| {

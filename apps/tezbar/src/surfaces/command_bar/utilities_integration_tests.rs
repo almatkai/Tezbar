@@ -508,3 +508,30 @@ fn loaded_monitor_through_launcher_keeps_narrow_header_cards_and_footer_in_viewp
         );
     }
 }
+#[gpui::test]
+fn escape_returns_home_even_when_the_focused_element_is_gone(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let adapter = Arc::new(Fixture::default());
+    let (relay, _rx) = Relay::new();
+    let (view, cx) =
+        cx.add_window_view(|w, cx| Launcher::with_adapter(adapter.clone(), relay, None, w, cx));
+    view.update(cx, |view, cx| {
+        view.ready = true;
+        view.visible = true;
+        view.utility_transport = Some(adapter.clone());
+        view.receive_navigation(nav(1, Surface::Notes, Payload::None), cx);
+    });
+    settle(&rt, cx);
+    assert!(view.read_with(cx, |v, _| v.navigation.is_some()));
+    // A clicked button that re-renders away (Store "Update extension") leaves focus on
+    // a handle that is no longer painted, or on nothing at all.
+    let orphan = cx.update(|_, cx| cx.focus_handle());
+    cx.update(|w, cx| orphan.focus(w, cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    settle(&rt, cx);
+    assert!(
+        view.read_with(cx, |v, _| v.navigation.is_none()),
+        "Esc must leave the screen even without a focused element inside it"
+    );
+}

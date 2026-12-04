@@ -57,6 +57,8 @@ use tezbar_ui_model::{
     ui_state::{self, UiState},
 };
 static VIEW_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// Key context on the launcher root; a keystroke without it lost its focused element.
+pub(super) const LAUNCHER_KEY_CONTEXT: &str = "TezbarLauncher";
 struct Form {
     row: Row,
     args: Arguments,
@@ -410,6 +412,33 @@ impl Launcher {
         let bounds = cx.observe_window_bounds(w, move |_, _, _| {
             let _ = queue.send(Event::Bounds);
         });
+        // Keys normally reach `key` through the root's capture listener, but only when
+        // the focused element was painted in the last frame. A clicked button that
+        // re-renders away (Store "Update extension"), or a screen opened while the
+        // window was hidden, leaves focus on a handle that no longer exists; GPUI then
+        // dispatches to the window root alone and Esc never reached any screen.
+        // Handle the keystroke here instead, and only in this launcher's window.
+        let orphan_keys = {
+            let window = w.window_handle();
+            let this = cx.weak_entity();
+            cx.intercept_keystrokes(move |event, w, cx| {
+                if w.window_handle() != window
+                    || event
+                        .context_stack
+                        .iter()
+                        .any(|context| context.contains(LAUNCHER_KEY_CONTEXT))
+                {
+                    return;
+                }
+                let Some(this) = this.upgrade() else { return };
+                let down = KeyDownEvent {
+                    keystroke: event.keystroke.clone(),
+                    is_held: false,
+                    prefer_character_input: false,
+                };
+                this.update(cx, |this, cx| this.orphan_key(&down, w, cx));
+            })
+        };
         let release = cx.on_release(|this, cx| {
             if let Some(store) = &this.settings_store {
                 store.retire(this.settings_owner);
@@ -596,6 +625,7 @@ impl Launcher {
                 appearance,
                 bounds,
                 release,
+                orphan_keys,
             ],
         }
     }

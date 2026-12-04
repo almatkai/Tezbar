@@ -305,3 +305,29 @@ fn reopening_after_terminal_idle_timeout_returns_to_the_main_search(cx: &mut Tes
         assert!(!v.model.terminal_mode);
     });
 }
+#[gpui::test]
+fn escape_inside_a_focused_terminal_stays_in_the_terminal(cx: &mut TestAppContext) {
+    let rt = crate::surfaces::settings::tests::runtime(cx);
+    let f = Arc::new(Fixture::default());
+    let (relay, _rx) = Relay::new();
+    cx.update(|cx| cx.set_global(CoreEvents::new(relay.clone())));
+    let (launcher, cx) =
+        cx.add_window_view(|w, cx| Launcher::with_adapter(f.clone(), relay, None, w, cx));
+    launcher.update(cx, |v, cx| {
+        v.visible = true;
+        v.ready = true;
+        v.receive_navigation(intent(1), cx);
+    });
+    settle(&rt, cx);
+    let view = launcher.read_with(cx, |v, _| v.terminal.view.clone().unwrap());
+    cx.update(|w, cx| view.read(cx).focus_handle(cx).focus(w, cx));
+    settle(&rt, cx);
+    cx.simulate_keystrokes("escape");
+    settle(&rt, cx);
+    // Terminal screens are mounted outside the launcher root; the orphaned-focus
+    // fallback must not mistake their keys for lost focus (vim needs Esc).
+    assert_eq!(
+        launcher.read_with(cx, |v, _| v.navigation.as_ref().map(|n| n.surface.clone())),
+        Some(Surface::Terminal)
+    );
+}
