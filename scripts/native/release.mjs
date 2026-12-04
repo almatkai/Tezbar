@@ -74,9 +74,12 @@ export function assertMetadata(metadata, { version, sourceCommit, sourceDirty })
 
 // Windows has no macOS helper/runtime ZIP. The worker is the ONLY JS entrypoint.
 export const WINDOWS_ROOTS = Object.freeze(RESOURCE_ROOTS.filter(([,to]) =>
-  !['dist-backend/libsqlite3.dylib','embedding-runtime','icon.icns','node_modules/esbuild','node_modules/@esbuild'].includes(to)
+  !['dist-backend/libsqlite3.dylib','embedding-runtime','icon.icns','node_modules/esbuild','node_modules/@esbuild','dist-backend/resources/icons'].includes(to)
   && !to.startsWith('native/axhelper/') && !to.startsWith('native/screenocr/') && !to.endsWith('-helper')
-).concat([['packaging/icons/icon.ico','icon.ico']]))
+).concat(
+  ['homebrew.png','icon.png','icon.ico'].map(name=>['resources/icons/'+name,'dist-backend/resources/icons/'+name]),
+  [['packaging/icons/icon.ico','icon.ico']],
+))
 
 async function canonicalDirectory(directory) {
   const absolute=path.resolve(directory), canonical=await realpath(absolute)

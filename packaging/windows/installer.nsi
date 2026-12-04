@@ -549,11 +549,29 @@ Section Install
 
   !insertmacro CheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
-  ; In-place updates skip the old uninstaller. Retire only the files shipped
-  ; by the former installation-root esbuild copy in this registered install.
+  ; In-place updates skip the old uninstaller. Check ownership before replacing
+  ; the production manifest. Delete obsolete shipped files after copying succeeds.
   ReadRegStr $0 SHCTX "${MANUPRODUCTKEY}" ""
   ${If} $0 == $INSTDIR
   ${AndIf} ${FileExists} "$INSTDIR\.tezbar-native-production.json"
+    StrCpy $0 "upgrade"
+  ${Else}
+    StrCpy $0 ""
+  ${EndIf}
+
+  ; Copy main executable
+  File "${MAINBINARYSRCPATH}"
+
+  ; Copy resources
+  {{#each resources_dirs}}
+    CreateDirectory "$INSTDIR\\{{this}}"
+  {{/each}}
+  {{#each resources}}
+    File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
+  {{/each}}
+
+  ${If} $0 == "upgrade"
+    Delete "$INSTDIR\dist-backend\resources\icons\icon.icns"
     Delete "$INSTDIR\node_modules\@esbuild\win32-x64\esbuild.exe"
     Delete "$INSTDIR\node_modules\@esbuild\win32-x64\package.json"
     Delete "$INSTDIR\node_modules\@esbuild\win32-x64\README.md"
@@ -576,17 +594,6 @@ Section Install
     RMDir "$INSTDIR\node_modules\esbuild"
     RMDir "$INSTDIR\node_modules"
   ${EndIf}
-
-  ; Copy main executable
-  File "${MAINBINARYSRCPATH}"
-
-  ; Copy resources
-  {{#each resources_dirs}}
-    CreateDirectory "$INSTDIR\\{{this}}"
-  {{/each}}
-  {{#each resources}}
-    File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
-  {{/each}}
 
   ; Copy external binaries
   {{#each binaries}}
