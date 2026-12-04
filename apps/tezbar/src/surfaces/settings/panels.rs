@@ -11,6 +11,19 @@ pub(super) fn stack() -> Div {
 pub(super) fn line() -> Div {
     div().flex().items_center().flex_wrap().gap(px(8.))
 }
+/// Wheel listener for a scroll area nested in the page scroller: while the list can
+/// scroll, the wheel moves only the list under the pointer, and the page scrolls once the
+/// pointer leaves it. A list that fits passes the wheel on to the page.
+pub(super) fn contain_scroll(
+    list: &ScrollHandle,
+) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static {
+    let list = list.clone();
+    move |_, _, cx| {
+        if list.max_offset().y > Pixels::ZERO {
+            cx.stop_propagation();
+        }
+    }
+}
 pub(super) fn note(copy: impl Into<SharedString>, t: Tokens) -> Div {
     div()
         .text_size(px(11.5))
@@ -801,8 +814,11 @@ impl SettingsContent {
         let mut model_list = stack()
             .gap(px(8.))
             .id("provider-model-list")
+            .debug_selector(|| "provider-model-list".into())
             .max_h(px(320.))
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .track_scroll(&self.model_list_scroll)
+            .on_scroll(contain_scroll(&self.model_list_scroll));
         for model in &self.provider.models {
             let id = text(&model["id"]);
             let selected = self.provider.selected_model == id;

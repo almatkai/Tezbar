@@ -2389,3 +2389,55 @@ fn trusted_open_rejects_non_https_and_arbitrary_schemes() {
         assert!(trusted_open(bad).is_none(), "{bad}");
     }
 }
+
+/// The model list scrolls inside the settings page. The wheel over the list moves only
+/// the list; anywhere else on the page it moves the page.
+#[gpui::test]
+fn wheel_over_the_model_list_scrolls_the_list_not_the_page(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let models: Vec<Value> = (0..30)
+        .map(|n| json!({"id": format!("m{n:02}"), "capabilities": ["vision", "tools"]}))
+        .collect();
+    let mut config = config();
+    config["providerModels"]["ollama"] = json!(models);
+    config["model"] = json!("m00");
+    let f = Arc::new(Fixture {
+        config: Mutex::new(config),
+        ..Default::default()
+    });
+    let store = SettingsStore::new(f.clone());
+    let (view, cx) =
+        cx.add_window_view(|w, cx| SettingsContent::new(store, &UiState::default(), w, cx));
+    cx.update(|w, cx| view.update(cx, |v, cx| v.activate(w, cx)));
+    settle(&rt, cx);
+    cx.update(|w, cx| view.update(cx, |v, cx| v.action(Action::Tab(Tab::Ai), w, cx)));
+    settle(&rt, cx);
+    let handle = cx.update(|w, _| w.window_handle());
+    cx.simulate_window_resize(handle, size(px(900.), px(1200.)));
+    cx.run_until_parked();
+    let wheel = |cx: &mut VisualTestContext, at: Point<Pixels>| {
+        cx.simulate_event(ScrollEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-120.))),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+    };
+    let list = cx.debug_bounds("provider-model-list").expect("model list drawn");
+    let first = cx.debug_bounds("model-select-m00").expect("first model drawn");
+    wheel(cx, list.center());
+    assert_eq!(
+        cx.debug_bounds("provider-model-list").unwrap(),
+        list,
+        "the page must stay put while the pointer is over the list"
+    );
+    assert!(
+        cx.debug_bounds("model-select-m00").unwrap().top() < first.top(),
+        "the list itself scrolls"
+    );
+    wheel(cx, point(list.left() - px(40.), list.center().y));
+    assert!(
+        cx.debug_bounds("provider-model-list").unwrap().top() < list.top(),
+        "outside the list the page scrolls"
+    );
+}

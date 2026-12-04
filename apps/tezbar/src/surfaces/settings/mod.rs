@@ -274,6 +274,8 @@ pub struct SettingsContent {
     pub config: Value,
     local_switches: BTreeMap<&'static str, Value>,
     pub provider: ProviderDraft,
+    /// Scroll state of the provider's model list, nested inside the page scroller.
+    model_list_scroll: ScrollHandle,
     pub knowledge: knowledge::KnowledgeSettings,
     pub contributions: Contributions,
     pub permissions: tezbar_ui_model::utilities::Permissions,
@@ -356,6 +358,7 @@ impl SettingsContent {
             config: json!({}),
             local_switches: BTreeMap::new(),
             provider: ProviderDraft::default(),
+            model_list_scroll: ScrollHandle::new(),
             knowledge: Default::default(),
             contributions: Default::default(),
             permissions: Default::default(),
