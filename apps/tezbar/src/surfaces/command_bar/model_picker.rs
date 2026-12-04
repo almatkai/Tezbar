@@ -73,8 +73,12 @@ impl Launcher {
             .id("model-providers")
             .role(Role::ListBox)
             .aria_label("AI providers")
-            .w(px(132. * t.zoom))
+            .w(px(140. * t.zoom))
             .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .gap(px(2. * t.zoom))
+            .p(px(4. * t.zoom))
             .overflow_y_scroll()
             .border_r_1()
             .border_color(t.hairline)
@@ -93,12 +97,16 @@ impl Launcher {
                             t,
                         )
                         .w_full()
-                        .h(px(32. * t.zoom))
+                        .flex_shrink_0()
+                        .h(px(30. * t.zoom))
+                        .justify_start()
+                        .px(px(10. * t.zoom))
                         .bg(if selected {
                             t.selected
                         } else {
                             transparent_black()
                         })
+                        .when(!selected, |d| d.hover(|s| s.bg(t.hover)))
                         .aria_selected(selected)
                         .on_click(cx.listener(move |this, _, w, cx| {
                             this.preview_model_provider(id.clone(), w, cx)
@@ -125,19 +133,30 @@ impl Launcher {
                             !configured,
                             t,
                         )
-                        .h(px(46. * t.zoom))
+                        .h(px(44. * t.zoom))
                         .w_full()
                         .relative()
                         .flex()
                         .flex_col()
                         .items_start()
-                        .gap(px(8.))
+                        .justify_center()
+                        .gap(px(6. * t.zoom))
+                        .px(px(10. * t.zoom))
                         .bg(if index == this.model_choice {
                             t.selected
                         } else {
                             transparent_black()
                         })
+                        .when(configured, |d| d.cursor_pointer())
                         .aria_selected(selected)
+                        // Pointer movement moves the highlight, as in the results list,
+                        // so Enter and the hovered row always agree.
+                        .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+                            if this.model_choice != index {
+                                this.model_choice = index;
+                                cx.notify();
+                            }
+                        }))
                         .on_click(cx.listener(move |this, _, _, cx| this.select_model(index, cx)))
                         .child(
                             div()
@@ -147,7 +166,16 @@ impl Launcher {
                                 .child(this.model_details.get(index).cloned().unwrap_or_default()),
                         )
                         .when(selected, |d| {
-                            d.child(div().absolute().right(px(8.)).top(px(8.)).child("✓"))
+                            d.child(
+                                div()
+                                    .absolute()
+                                    .right(px(12. * t.zoom))
+                                    .top_0()
+                                    .bottom_0()
+                                    .flex()
+                                    .items_center()
+                                    .child("✓"),
+                            )
                         })
                     })
                     .collect::<Vec<_>>()
@@ -167,6 +195,7 @@ impl Launcher {
             .max_w(relative(0.94))
             .h(px(400. * t.zoom))
             .max_h(relative(0.8))
+            .p_0()
             .flex()
             .flex_col()
             .overflow_hidden()
@@ -175,6 +204,7 @@ impl Launcher {
                     .flex()
                     .items_center()
                     .h(px(36. * t.zoom))
+                    .px(px(4. * t.zoom))
                     .border_b_1()
                     .border_color(t.hairline)
                     .child(div().flex_1().min_w_0().child(self.model_search.clone()))
@@ -189,8 +219,9 @@ impl Launcher {
                         .flex_col()
                         .child(
                             div()
-                                .px(px(8.))
-                                .py(px(6.))
+                                .px(px(14. * t.zoom))
+                                .pt(px(10. * t.zoom))
+                                .pb(px(6. * t.zoom))
                                 .child(div().text_size(px(11.5 * t.zoom)).child(title))
                                 .child(
                                     div().text_size(px(9.5 * t.zoom)).text_color(t.text3).child(
@@ -212,6 +243,7 @@ impl Launcher {
                             div()
                                 .flex_1()
                                 .min_h_0()
+                                .px(px(4. * t.zoom))
                                 .when(self.model_choices.is_empty(), |d| {
                                     d.child(
                                         div()
@@ -231,6 +263,8 @@ impl Launcher {
                                 false,
                                 t,
                             )
+                            .m(px(4. * t.zoom))
+                            .hover(|s| s.bg(t.hover))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.model_menu = false;
                                 this.navigate(
