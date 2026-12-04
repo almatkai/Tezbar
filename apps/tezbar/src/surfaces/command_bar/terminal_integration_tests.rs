@@ -269,3 +269,65 @@ fn backspace_on_empty_terminal_query_returns_home(cx: &mut TestAppContext) {
         assert!(v.model.input.is_empty());
     });
 }
+#[gpui::test]
+fn reopening_after_terminal_idle_timeout_returns_to_the_main_search(cx: &mut TestAppContext) {
+    let rt = crate::surfaces::settings::tests::runtime(cx);
+    let f = Arc::new(Fixture::default());
+    let (relay, _rx) = Relay::new();
+    cx.update(|cx| cx.set_global(CoreEvents::new(relay.clone())));
+    let (launcher, cx) =
+        cx.add_window_view(|w, cx| Launcher::with_adapter(f.clone(), relay, None, w, cx));
+    launcher.update(cx, |v, cx| {
+        v.visible = true;
+        v.ready = true;
+        v.receive_navigation(intent(1), cx);
+    });
+    settle(&rt, cx);
+    let on_terminal = |cx: &mut VisualTestContext| {
+        launcher.read_with(cx, |v, _| {
+            v.navigation.as_ref().map(|n| n.surface.clone()) == Some(Surface::Terminal)
+        })
+    };
+    assert!(on_terminal(cx));
+    // Closed for less than the default two minutes: Terminal resumes.
+    cx.update(|w, cx| launcher.update(cx, |v, cx| v.hide(w, cx)));
+    cx.executor().advance_clock(Duration::from_secs(90));
+    cx.update(|w, cx| launcher.update(cx, |v, cx| v.show(w, cx)));
+    settle(&rt, cx);
+    assert!(on_terminal(cx));
+    // Closed past the timeout: the launcher reopens on the main search.
+    cx.update(|w, cx| launcher.update(cx, |v, cx| v.hide(w, cx)));
+    cx.executor().advance_clock(Duration::from_secs(120));
+    cx.update(|w, cx| launcher.update(cx, |v, cx| v.show(w, cx)));
+    settle(&rt, cx);
+    launcher.read_with(cx, |v, _| {
+        assert!(v.navigation.is_none());
+        assert!(!v.model.terminal_mode);
+    });
+}
+#[gpui::test]
+fn escape_inside_a_focused_terminal_stays_in_the_terminal(cx: &mut TestAppContext) {
+    let rt = crate::surfaces::settings::tests::runtime(cx);
+    let f = Arc::new(Fixture::default());
+    let (relay, _rx) = Relay::new();
+    cx.update(|cx| cx.set_global(CoreEvents::new(relay.clone())));
+    let (launcher, cx) =
+        cx.add_window_view(|w, cx| Launcher::with_adapter(f.clone(), relay, None, w, cx));
+    launcher.update(cx, |v, cx| {
+        v.visible = true;
+        v.ready = true;
+        v.receive_navigation(intent(1), cx);
+    });
+    settle(&rt, cx);
+    let view = launcher.read_with(cx, |v, _| v.terminal.view.clone().unwrap());
+    cx.update(|w, cx| view.read(cx).focus_handle(cx).focus(w, cx));
+    settle(&rt, cx);
+    cx.simulate_keystrokes("escape");
+    settle(&rt, cx);
+    // Terminal screens are mounted outside the launcher root; the orphaned-focus
+    // fallback must not mistake their keys for lost focus (vim needs Esc).
+    assert_eq!(
+        launcher.read_with(cx, |v, _| v.navigation.as_ref().map(|n| n.surface.clone())),
+        Some(Surface::Terminal)
+    );
+}

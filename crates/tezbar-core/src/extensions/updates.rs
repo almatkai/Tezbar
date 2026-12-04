@@ -3,7 +3,9 @@
 //! JavaScript extensions install from the catalog's pre-built bundle, so a bundle
 //! rebuilt after the extension was installed is an update. Native Rust packages are
 //! pinned in the bundled release catalog, so a newer pinned version is an update.
-//! Nothing is installed here: the Store offers the update and reuses the install path.
+//! JavaScript updates are offered in the Store. Native packages pinned (with SHA-256)
+//! in the catalog this app ships with are applied automatically through the Store's
+//! own `extensions:install` path, so an app update also brings its bundled extensions.
 use super::{acquisition, catalog::Catalog, process_install, registry, v2_catalog};
 use crate::common::{now_ms, read_json, write_json_atomic, CoreContext, CoreResult};
 use serde_json::{json, Map, Value};
@@ -48,10 +50,24 @@ fn applies(installed: &Value, update: &Value) -> bool {
 }
 
 /// Attach `update` to installed extensions that still have one.
+///
+/// Native packages are pinned in the catalog this app ships with, so their updates are
+/// known without any network check: an app update that bundles a newer package offers it
+/// at once instead of at the next 12-hour check. JavaScript bundle updates still come
+/// from the last persisted check.
 pub(super) fn annotate(ctx: &CoreContext, installed: &mut [Value]) {
+    static NATIVES: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    let natives = detect(
+        installed,
+        &HashMap::new(),
+        NATIVES.get_or_init(v2_catalog::source),
+    );
     let stored = stored(ctx);
     for value in installed {
-        let Some(update) = value["id"].as_str().and_then(|id| stored["updates"].get(id)) else {
+        let Some(id) = value["id"].as_str() else {
+            continue;
+        };
+        let Some(update) = natives.get(id).or_else(|| stored["updates"].get(id)) else {
             continue;
         };
         if applies(value, update) {
@@ -129,12 +145,46 @@ fn summary(ctx: &CoreContext, saved: &Value) -> Value {
     json!({"checkedAt":saved["checkedAt"],"intervalMs":INTERVAL_MS,"updates":updates})
 }
 
+/// Installed native packages whose catalog pin is newer than the installed version.
+fn pending_native(installed: &[Value]) -> Vec<String> {
+    installed
+        .iter()
+        .filter(|v| v["update"]["kind"] == "version")
+        .filter_map(|v| v["id"].as_str())
+        .filter(|id| id.starts_with("com.tezbar.native."))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Install pinned native updates the same way the Store's Update button does.
+async fn apply_native(ctx: &CoreContext) {
+    let worker_ctx = ctx.clone();
+    let pending = tokio::task::spawn_blocking(move || {
+        pending_native(
+            registry::list(&worker_ctx)
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default(),
+        )
+    })
+    .await
+    .unwrap_or_default();
+    for id in pending {
+        match ctx.request("extensions:install", vec![json!(id)]).await {
+            Ok(_) => log::info!("Updated extension {id} automatically"),
+            Err(error) => log::warn!("Automatic update of {id} failed: {error}"),
+        }
+    }
+}
+
 /// Check every 12 hours, measured from the last persisted check so restarts do not
 /// repeat it. Sleeps in short steps so a machine waking from sleep catches up.
+/// Pinned native updates are applied after startup and after every check.
 pub(super) fn spawn(ctx: CoreContext, catalog: Catalog) -> Option<tokio::task::JoinHandle<()>> {
     let runtime = tokio::runtime::Handle::try_current().ok()?;
     Some(runtime.spawn(async move {
         tokio::time::sleep(FIRST_CHECK_DELAY).await;
+        apply_native(&ctx).await;
         loop {
             let due = stored(&ctx)["checkedAt"]
                 .as_u64()
@@ -145,9 +195,12 @@ pub(super) fn spawn(ctx: CoreContext, catalog: Catalog) -> Option<tokio::task::J
                 tokio::time::sleep(Duration::from_millis((due - now).min(15 * 60 * 1000))).await;
                 continue;
             }
-            if let Err(error) = check(&ctx, &catalog).await {
-                log::warn!("Extension update check failed: {error}");
-                tokio::time::sleep(RETRY_AFTER_FAILURE).await;
+            match check(&ctx, &catalog).await {
+                Ok(_) => apply_native(&ctx).await,
+                Err(error) => {
+                    log::warn!("Extension update check failed: {error}");
+                    tokio::time::sleep(RETRY_AFTER_FAILURE).await;
+                }
             }
         }
     }))
@@ -169,6 +222,19 @@ mod tests {
         m
     }
 
+    #[test]
+    fn only_native_version_updates_are_applied_automatically() {
+        let installed = vec![
+            json!({"id":"com.tezbar.native.color-picker","version":"1.0.2",
+                "update":{"kind":"version","latestVersion":"1.0.3"}}),
+            json!({"id":"com.tezbar.native.color-shades","version":"1.0.0"}),
+            json!({"id":"raycast.some-extension","update":{"kind":"bundle","latestAt":5}}),
+        ];
+        assert_eq!(
+            pending_native(&installed),
+            vec!["com.tezbar.native.color-picker".to_string()]
+        );
+    }
     #[test]
     fn rebuilt_bundles_and_newer_pinned_releases_are_updates() {
         let installed = vec![
@@ -195,18 +261,20 @@ mod tests {
     }
 
     #[test]
-    fn bundled_catalog_offers_color_picker_1_0_1_to_a_1_0_0_install() {
+    fn bundled_catalog_offers_color_picker_1_0_3_to_older_installs() {
         // The real pinned release, not a fixture: what the Store offers after an app update.
-        let installed = vec![json!({"id":"com.tezbar.native.color-picker","slug":"color-picker",
-            "version":"1.0.0","installedAt":1})];
-        let found = detect(&installed, &HashMap::new(), &v2_catalog::source());
-        assert_eq!(
-            found["com.tezbar.native.color-picker"],
-            json!({"kind":"version","latestVersion":"1.0.1"}),
-            "{found:?}"
-        );
+        for old in ["1.0.0", "1.0.1", "1.0.2"] {
+            let installed = vec![json!({"id":"com.tezbar.native.color-picker","slug":"color-picker",
+                "version":old,"installedAt":1})];
+            let found = detect(&installed, &HashMap::new(), &v2_catalog::source());
+            assert_eq!(
+                found["com.tezbar.native.color-picker"],
+                json!({"kind":"version","latestVersion":"1.0.3"}),
+                "{old}: {found:?}"
+            );
+        }
         let current = vec![json!({"id":"com.tezbar.native.color-picker","slug":"color-picker",
-            "version":"1.0.1","installedAt":1})];
+            "version":"1.0.3","installedAt":1})];
         assert!(detect(&current, &HashMap::new(), &v2_catalog::source()).is_empty());
     }
 
@@ -256,5 +324,35 @@ mod tests {
         ];
         annotate(&ctx, &mut reinstalled);
         assert!(reinstalled.iter().all(|v| v.get("update").is_none()));
+    }
+
+    #[test]
+    fn a_newer_bundled_native_package_is_offered_before_any_check_runs() {
+        // Right after an app update: the last check (from the old app) found nothing,
+        // and the next one is up to 12 hours away.
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = CoreContext::headless(crate::common::CorePaths {
+            data_dir: dir.path().into(),
+            config_dir: dir.path().join("config"),
+            resource_dir: dir.path().join("resources"),
+            temp_dir: dir.path().join("tmp"),
+            home_dir: dir.path().into(),
+        });
+        write_json_atomic(&path(&ctx), &json!({"checkedAt":now_ms(),"updates":{}})).unwrap();
+        let pinned = v2_catalog::source()
+            .into_iter()
+            .find(|m| m["slug"] == "color-picker")
+            .unwrap()["version"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let mut values = vec![json!({"id":"com.tezbar.native.color-picker","slug":"color-picker",
+            "version":"1.0.0","installedAt":1})];
+        annotate(&ctx, &mut values);
+        assert_eq!(values[0]["update"], json!({"kind":"version","latestVersion":pinned}));
+        let mut current = vec![json!({"id":"com.tezbar.native.color-picker","slug":"color-picker",
+            "version":pinned,"installedAt":1})];
+        annotate(&ctx, &mut current);
+        assert!(current[0].get("update").is_none());
     }
 }

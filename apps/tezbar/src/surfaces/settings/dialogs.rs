@@ -195,30 +195,41 @@ impl SettingsContent {
                         );
                         if f["type"] == "checkbox" {
                             let checked = self.value(&key) == "true";
-                            d = d.child(
-                                self.button(
-                                    format!("preference-{key}"),
-                                    label.to_owned(),
-                                    Action::PreferenceValue(key, json!(!checked)),
-                                    t,
-                                    cx,
-                                )
-                                .role(Role::CheckBox)
-                                .aria_toggled(if checked {
-                                    Toggled::True
-                                } else {
-                                    Toggled::False
-                                }),
-                            );
+                            // Raycast checkboxes carry their text in `label`; `title` heads it.
+                            let text = f["label"].as_str().unwrap_or(label).to_owned();
+                            if f["label"].is_string() && f["title"].is_string() {
+                                d = d.child(note(label.to_owned(), t));
+                            }
+                            d = d.child(self.check(
+                                format!("preference-{key}"),
+                                text,
+                                checked,
+                                Action::PreferenceValue(key, json!(!checked)),
+                                t,
+                                cx,
+                            ));
                         } else if f["type"] == "dropdown" {
+                            // Show the chosen option's title ("HEX - #FF6363"), not its
+                            // stored value ("hex").
                             let current = self.value(&key);
-                            let options = f["data"]
-                                .as_array()
-                                .into_iter()
-                                .flatten()
+                            let data = f["data"].as_array().map(Vec::as_slice).unwrap_or_default();
+                            let title = |o: &Value| {
+                                o["title"]
+                                    .as_str()
+                                    .or_else(|| o["value"].as_str())
+                                    .unwrap_or("")
+                                    .to_owned()
+                            };
+                            let current = data
+                                .iter()
+                                .find(|o| text(&o["value"]) == current)
+                                .map(title)
+                                .unwrap_or(current);
+                            let options = data
+                                .iter()
                                 .map(|o| {
                                     (
-                                        o["title"].as_str().unwrap_or("").to_owned(),
+                                        title(o),
                                         Action::PreferenceValue(key.clone(), o["value"].clone()),
                                     )
                                 })

@@ -380,6 +380,7 @@ impl Render for SettingsContent {
                     .flex_1()
                     .min_h(px(0.))
                     .overflow_y_scroll()
+                    .track_scroll(&self.page_scroll)
                     .px(px(20.))
                     .py(px(16.))
                     .child(

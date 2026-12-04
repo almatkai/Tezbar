@@ -100,6 +100,7 @@ struct Inner {
     watcher_wake: Arc<tokio::sync::Notify>,
     tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     refresh: tokio::sync::Mutex<()>,
+    app_refresh: tokio::sync::Mutex<()>,
     shortcuts: tokio::sync::Mutex<()>,
     scanning: Arc<tokio::sync::Mutex<()>>,
     status: Mutex<Value>,
@@ -121,6 +122,7 @@ impl LauncherCore {
                 watcher_wake: Arc::new(tokio::sync::Notify::new()),
                 tasks: Mutex::new(vec![]),
                 refresh: tokio::sync::Mutex::new(()),
+                app_refresh: tokio::sync::Mutex::new(()),
                 shortcuts: tokio::sync::Mutex::new(()),
                 scanning: Arc::new(tokio::sync::Mutex::new(())),
                 status: Mutex::new(json!({"status":"idle","indexedFiles":0})),
@@ -309,20 +311,42 @@ impl LauncherCore {
             Err(e) => log::debug!("Extension command descriptors: {e}"),
         };
         if apps && self.inner.ctx.runs_desktop_services() {
-            let applications = providers::applications(&self.inner.ctx).await?;
-            let applications = applications
-                .as_array()
-                .cloned()
-                .ok_or("Invalid application enumeration")?;
-            self.inner
-                .db
-                .upsert(
-                    providers::app_documents(&applications),
-                    vec!["applications".into()],
-                )
-                .await?;
-            *self.inner.apps.write().await = applications;
+            self.refresh_applications().await?;
         }
+        Ok(Value::Null)
+    }
+    /// Refresh only if the installed set (names and paths) differs from the cached one.
+    async fn refresh_changed_applications(&self) -> CoreResult {
+        let entries = providers::application_entries(&self.inner.ctx).await?;
+        let unchanged = {
+            let apps = self.inner.apps.read().await;
+            apps.len() == entries.len()
+                && apps
+                    .iter()
+                    .zip(&entries)
+                    .all(|(a, b)| a["path"] == b["path"] && a["name"] == b["name"])
+        };
+        if unchanged {
+            return Ok(Value::Null);
+        }
+        self.refresh_applications().await
+    }
+    async fn refresh_applications(&self) -> CoreResult {
+        // Keep foreground and periodic snapshots ordered through enumeration and indexing.
+        let _guard = self.inner.app_refresh.lock().await;
+        let applications = providers::applications(&self.inner.ctx).await?;
+        let applications = applications
+            .as_array()
+            .cloned()
+            .ok_or("Invalid application enumeration")?;
+        self.inner
+            .db
+            .upsert(
+                providers::app_documents(&applications),
+                vec!["applications".into()],
+            )
+            .await?;
+        *self.inner.apps.write().await = applications;
         Ok(Value::Null)
     }
     async fn config(&self) -> CoreResult {
@@ -507,16 +531,20 @@ impl LauncherCore {
             "path:complete" => {
                 let ctx = self.inner.ctx.clone();
                 let q = text_arg(a, 0)?.to_owned();
-                let mut apps = self.inner.apps.read().await.clone();
-                // The launchpad (`` ` ``) and "Open With" lists read the app index. Background
-                // indexing fills it only with desktop services (never in Preview), and only
-                // after startup; enumerate on demand like `core:apps:list`. This reads the
-                // application folders and writes nothing outside the profile.
-                if apps.is_empty() {
-                    let discovered = providers::applications(&ctx).await?;
-                    apps = discovered.as_array().cloned().unwrap_or_default();
-                    *self.inner.apps.write().await = apps.clone();
-                }
+                // macOS app folders are shallow. Read current names/paths so a newly
+                // installed app is available before the periodic metadata refresh.
+                #[cfg(target_os = "macos")]
+                let apps = providers::application_entries(&ctx).await?;
+                #[cfg(not(target_os = "macos"))]
+                let apps = {
+                    let mut apps = self.inner.apps.read().await.clone();
+                    if apps.is_empty() {
+                        let discovered = providers::applications(&ctx).await?;
+                        apps = discovered.as_array().cloned().unwrap_or_default();
+                        *self.inner.apps.write().await = apps.clone();
+                    }
+                    apps
+                };
                 tokio::task::spawn_blocking(move || providers::complete(&ctx, &q, &apps))
                     .await
                     .map_err(|e| e.to_string())?
@@ -626,6 +654,25 @@ impl LauncherCore {
         } else {
             input.trim()
         };
+        // Showing the launcher always requests its home results: pick up apps installed
+        // or removed since the last look. The check is a shallow listing; the full
+        // refresh (bundle metadata, index rows) runs only when the set changed. On
+        // macOS it finishes before the results, so the first query already finds a new
+        // app; elsewhere enumeration is slower and runs beside them.
+        if !deep && q.is_empty() && self.inner.ctx.runs_desktop_services() {
+            if cfg!(target_os = "macos") {
+                if let Err(e) = self.refresh_changed_applications().await {
+                    log::debug!("Application refresh on show: {e}");
+                }
+            } else {
+                let this = self.clone();
+                tokio::spawn(async move {
+                    if let Err(e) = this.refresh_changed_applications().await {
+                        log::debug!("Application refresh on show: {e}");
+                    }
+                });
+            }
+        }
         let contributions = match self
             .inner
             .ctx

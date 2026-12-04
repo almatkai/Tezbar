@@ -1102,7 +1102,7 @@
     "id": "com.tezbar.native.color-picker",
     "slug": "color-picker",
     "name": "Color Picker",
-    "version": "1.0.1",
+    "version": "1.0.3",
     "description": "Pick and organize colors, everywhere on your Mac",
     "author": "thomas",
     "icon": "resources/icon.png",
@@ -1179,6 +1179,7 @@
         "name": "pick-color",
         "title": "Pick Color",
         "description": "Pick a color on your desktop",
+        "subtitle": "⌘/Ctrl-click opens it in Color Wheel",
         "mode": "no-view",
         "preferences": [
           {
@@ -1343,6 +1344,7 @@
         "name": "color-wheel",
         "title": "Color Wheel",
         "description": "Pick a color with color wheel",
+        "subtitle": "Tip: ⌘/Ctrl-click in Pick Color opens a colour here",
         "mode": "view",
         "platforms": [
           "macOS",
@@ -1394,16 +1396,16 @@
     "repository": "https://github.com/almatkai/tezbar-color-picker-extension",
     "artifacts": {
       "aarch64-apple-darwin": {
-        "url": "https://github.com/almatkai/tezbar-color-picker-extension/releases/download/v1.0.1/color-picker-aarch64-apple-darwin.zip",
-        "sha256": "76cd427607e929de909a01494dd47a1d3c517bc45dba7483c9df1d39da3837e5",
+        "url": "https://github.com/almatkai/tezbar-color-picker-extension/releases/download/v1.0.3/color-picker-aarch64-apple-darwin.zip",
+        "sha256": "afad4d5b9ab3ae1e0d5b4626cbc8b1ac223c5464c890bd35133aaada41b73872",
         "executable": "bin/tezbar-color-picker",
-        "executableSha256": "23726ec6eec6c4a9f859cf76eb8aeb9ae258e151b653f72e425b16171b108ce6"
+        "executableSha256": "70992754d8e994cf83f807a86387733b075b34f0ef82be02ad9c45881d715cb6"
       },
       "x86_64-pc-windows-msvc": {
-        "url": "https://github.com/almatkai/tezbar-color-picker-extension/releases/download/v1.0.1/color-picker-x86_64-pc-windows-msvc.zip",
-        "sha256": "a0f651442d4d2ebf35398c40919f81050f6bb60366eb2b224bb5cc765ce2ff56",
+        "url": "https://github.com/almatkai/tezbar-color-picker-extension/releases/download/v1.0.3/color-picker-x86_64-pc-windows-msvc.zip",
+        "sha256": "988c0298941bd39a89ecb7b3a0e860dda943e5fe3c678f0ebd8b81f4c4e386fd",
         "executable": "bin/tezbar-color-picker.exe",
-        "executableSha256": "d558487798c52f8ca6eae0e17a270a5a5e2f2a010604ca4b76a7ccc767973e78"
+        "executableSha256": "56b6ca7769d39a8c6d0ce79c392ba24ddaa239e8306932ad2884b5bc6c598397"
       }
     },
     "capabilities": [

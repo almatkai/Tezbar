@@ -132,9 +132,8 @@ impl Utilities {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let editing = editing && self.notes.selected.is_some();
         self.note_editing = editing;
-        if editing {
+        if editing && self.notes.selected.is_some() {
             self.editor.focus_handle(cx).focus(w, cx);
         } else {
             self.sync_note_view(cx);
@@ -237,9 +236,6 @@ impl Utilities {
             Action::EditNote(editing) => self.set_note_editing(editing, w, cx),
             Action::Select(i) => {
                 if let Some(id) = self.notes.visible().get(i).map(|n| n.created_at) {
-                    if self.notes.selected != Some(id) {
-                        self.note_editing = false;
-                    }
                     if let Err(e) = self.notes.select(id) {
                         self.error = Some(e);
                     }
@@ -260,6 +256,22 @@ impl Utilities {
             Action::RetryNote => {
                 self.notes.retry(self.now());
                 self.tick(cx);
+            }
+            Action::NoteFormat(style) => {
+                if !self.note_editing {
+                    self.set_note_editing(true, w, cx);
+                }
+                if self.note_editing {
+                    self.editor.update(cx, |e, cx| e.format(style, w, cx));
+                }
+            }
+            Action::NoteList(ordered) => {
+                if !self.note_editing {
+                    self.set_note_editing(true, w, cx);
+                }
+                if self.note_editing {
+                    self.editor.update(cx, |e, cx| e.list(ordered, w, cx));
+                }
             }
             _ => {}
         }

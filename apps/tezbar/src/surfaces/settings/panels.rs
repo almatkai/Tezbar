@@ -11,6 +11,102 @@ pub(super) fn stack() -> Div {
 pub(super) fn line() -> Div {
     div().flex().items_center().flex_wrap().gap(px(8.))
 }
+/// Scroll listener for a list nested in the page scroller, for touch pans: while the list
+/// can scroll, a pan over it moves only the list. Mouse and trackpad scrolling over the
+/// list is routed earlier by [`latch_scroll`].
+pub(super) fn contain_scroll(
+    list: &ScrollHandle,
+) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static {
+    let list = list.clone();
+    move |_, _, cx| {
+        if list.max_offset().y > Pixels::ZERO {
+            cx.stop_propagation();
+        }
+    }
+}
+/// The scroller a trackpad gesture began on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ScrollLatch {
+    List,
+    Page,
+}
+/// Moves `handle` by `delta` within its range and returns the part it could not take.
+fn scroll_by(handle: &ScrollHandle, delta: Pixels) -> Pixels {
+    let offset = handle.offset();
+    let floor = -handle.max_offset().y;
+    let wanted = offset.y + delta;
+    let mut y = wanted;
+    if y < floor {
+        y = floor;
+    }
+    if y > Pixels::ZERO {
+        y = Pixels::ZERO;
+    }
+    if y != offset.y {
+        handle.set_offset(point(offset.x, y));
+    }
+    wanted - y
+}
+/// Routes scrolling between the model list and the page around it.
+///
+/// A trackpad gesture stays with the scroller it began on, momentum included. Begun on the
+/// list, it moves the list; once the list reaches its end, the rest of the movement scrolls
+/// the page instead of stopping. Begun elsewhere, it moves only the page, even when the
+/// list slides under the pointer. A wheel notch over the list follows the same list-first,
+/// then-page rule. Touch pans keep GPUI's own handling. The listener lives in an empty
+/// canvas painted with the list, so it only exists while the list is on screen.
+pub(super) fn latch_scroll(
+    list: &ScrollHandle,
+    page: &ScrollHandle,
+    latch: &std::rc::Rc<std::cell::Cell<Option<ScrollLatch>>>,
+) -> impl IntoElement {
+    let (list, page, latch) = (list.clone(), page.clone(), latch.clone());
+    canvas(
+        |_, _, _| {},
+        move |_, _, window, _| {
+            let (list, page, latch) = (list.clone(), page.clone(), latch.clone());
+            window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
+                if phase != DispatchPhase::Capture || e.source != ScrollSource::Pointer {
+                    return;
+                }
+                let over_list =
+                    list.bounds().contains(&e.position) && list.max_offset().y > Pixels::ZERO;
+                let route = if e.delta.precise() {
+                    if e.touch_phase == TouchPhase::Started {
+                        latch.set(Some(if over_list {
+                            ScrollLatch::List
+                        } else {
+                            ScrollLatch::Page
+                        }));
+                    }
+                    latch.get()
+                } else {
+                    // Wheel notches carry no gesture: decide per notch.
+                    latch.set(None);
+                    over_list.then_some(ScrollLatch::List)
+                };
+                let delta = e.delta.pixel_delta(window.line_height()).y;
+                match route {
+                    Some(ScrollLatch::List) => {
+                        let rest = scroll_by(&list, delta);
+                        if rest != Pixels::ZERO {
+                            scroll_by(&page, rest);
+                        }
+                    }
+                    Some(ScrollLatch::Page) if over_list => {
+                        scroll_by(&page, delta);
+                    }
+                    // Nothing nested under the pointer: the page's own scrolling applies.
+                    _ => return,
+                }
+                cx.stop_propagation();
+                window.refresh();
+            });
+        },
+    )
+    .absolute()
+    .size_0()
+}
 pub(super) fn note(copy: impl Into<SharedString>, t: Tokens) -> Div {
     div()
         .text_size(px(11.5))
@@ -138,53 +234,92 @@ impl SettingsContent {
         t: Tokens,
         cx: &mut Context<Self>,
     ) -> Div {
+        const CHEVRON: &[u8] = b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"black\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m6 9 6 6 6-6\"/></svg>";
+        const CHECK: &[u8] = b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"black\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 6 9 17l-5-5\"/></svg>";
         let open = self.menu.as_deref() == Some(id);
+        // A native-looking select: the chosen title on the left, a chevron on the right.
         let mut d = stack().relative().gap(px(2.)).child(
             self.button(
                 format!("settings-select-{id}"),
-                format!("{label}  ⌄"),
+                label.to_owned(),
                 Action::Menu(id.into()),
                 t,
                 cx,
             )
-                .role(Role::ComboBox)
-                .aria_label(id.to_owned())
-                .aria_expanded(open)
-                .debug_selector({
-                    let id = id.to_owned();
-                    move || format!("settings-select-{id}")
-                })
-                .min_h(px(32.))
-                .w_full()
-                .border_1()
-                .border_color(t.hairline)
-                .bg(t.field),
+            .role(Role::ComboBox)
+            .aria_label(id.to_owned())
+            .aria_expanded(open)
+            .debug_selector({
+                let id = id.to_owned();
+                move || format!("settings-select-{id}")
+            })
+            .min_h(px(32.))
+            .w_full()
+            .justify_between()
+            .gap(px(8.))
+            .px(px(12.))
+            .font_weight(FontWeight::NORMAL)
+            .border_1()
+            .border_color(if open { t.accent_strong } else { t.hairline })
+            .bg(t.field)
+            .child(
+                svg()
+                    .data(CHEVRON)
+                    .flex_shrink_0()
+                    .size(px(14.))
+                    .text_color(t.text3),
+            ),
         );
         if open {
             let mut menu = stack()
                 .id(format!("menu-{id}"))
+                .debug_selector({
+                    let id = id.to_owned();
+                    move || format!("menu-{id}")
+                })
                 .role(Role::ListBox)
                 .absolute()
                 .top_full()
                 .left_0()
                 .w_full()
+                .mt(px(4.))
                 .max_h(px(240.))
                 .overflow_y_scroll()
                 .occlude()
-                .gap(px(2.))
+                .gap(px(1.))
                 .p(px(4.))
                 .border_1()
                 .border_color(t.rim)
-                .rounded(px(7.))
-                .bg(t.popover_solid);
-            for (i, (label, action)) in options.into_iter().enumerate() {
+                .rounded(px(8.))
+                .bg(t.popover_solid)
+                .shadow_lg();
+            for (i, (option, action)) in options.into_iter().enumerate() {
+                let selected = option == label;
                 menu = menu.child(
-                    self.button(format!("select-{id}-{i}"), label, action, t, cx)
+                    self.button(format!("select-{id}-{i}"), option, action, t, cx)
                         .role(Role::ListBoxOption)
-                        .w_full(),
+                        .aria_selected(selected)
+                        .w_full()
+                        .justify_between()
+                        .px(px(10.))
+                        .py(px(7.))
+                        .font_weight(FontWeight::NORMAL)
+                        .bg(if selected { t.pill } else { transparent_black() })
+                        .hover(move |d| d.bg(t.pill_strong))
+                        .when(selected, |d| {
+                            d.child(
+                                svg()
+                                    .data(CHECK)
+                                    .flex_shrink_0()
+                                    .size(px(13.))
+                                    .text_color(t.accent_strong),
+                            )
+                        }),
                 );
             }
-            d = d.child(menu);
+            // Painted after the rest of the dialog and unclipped by its scroll area:
+            // the list floats over the description and Save button below the field.
+            d = d.child(deferred(menu).with_priority(1));
         }
         d
     }
@@ -246,19 +381,6 @@ impl SettingsContent {
         );
         d=d.child(setting("Onboarding","For testing: show the onboarding tour on the next app launch. Completing or skipping the tour turns this off again.",onboarding,t))
             .child(setting("Tezbar Hotkey",if self.hotkey_recording{"Press a modifier and another key. Escape cancels; Backspace restores the default."}else{"Global shortcut that opens the focused command palette. Click to change it."},self.b(if self.hotkey_recording{"Press shortcut…"}else{self.config["raymesHotkey"].as_str().unwrap_or("Alt+Space")},Action::RecordHotkey,t,cx).w_full().max_w(px(280.)).min_h(px(36.)).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD),t));
-        d = d.child(setting(
-            "Last Screen",
-            "",
-            line()
-                .child(
-                    div()
-                        .w(px(80.))
-                        .child(self.field_view("uiStateRetentionMs")),
-                )
-                .child(note("seconds", t))
-                .child(self.primary("Save", Action::Save, t, cx)),
-            t,
-        ));
         for (key, label, detail) in [
             (
                 "extensionRuntimeTimeoutMs",
@@ -275,13 +397,19 @@ impl SettingsContent {
                 "Terminal Return",
                 "Return from Terminal mode to the main CommandBar after this much inactivity. This timer is independent from Extension and AI.",
             ),
+            (
+                "uiStateRetentionMs",
+                "Other Screens Return",
+                "Return from Clipboard, Notes, Snippets, Vault, Emoji, Store and other screens to the main CommandBar after this much inactivity.",
+            ),
         ] {
             let current = self.value(key);
-            let label_value = if current == "0" {
-                "Never".into()
-            } else {
-                format!("After {current} minutes")
+            let minutes = |v: &str| match v {
+                "0" => "Never".to_string(),
+                "1" => "After 1 minute".to_string(),
+                v => format!("After {v} minutes"),
             };
+            let label_value = minutes(&current);
             d = d.child(setting(
                 label,
                 detail,
@@ -291,18 +419,9 @@ impl SettingsContent {
                             self.select(
                                 key,
                                 &label_value,
-                                ["5", "10", "30", "0"]
+                                ["1", "2", "3", "5", "10", "30", "0"]
                                     .into_iter()
-                                    .map(|v| {
-                                        (
-                                            if v == "0" {
-                                                "Never".into()
-                                            } else {
-                                                format!("After {v} minutes")
-                                            },
-                                            Action::SetField(key.into(), v.into()),
-                                        )
-                                    })
+                                    .map(|v| (minutes(v), Action::SetField(key.into(), v.into())))
                                     .collect(),
                                 t,
                                 cx,
@@ -778,8 +897,11 @@ impl SettingsContent {
         let mut model_list = stack()
             .gap(px(8.))
             .id("provider-model-list")
+            .debug_selector(|| "provider-model-list".into())
             .max_h(px(320.))
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .track_scroll(&self.model_list_scroll)
+            .on_scroll(contain_scroll(&self.model_list_scroll));
         for model in &self.provider.models {
             let id = text(&model["id"]);
             let selected = self.provider.selected_model == id;
@@ -927,7 +1049,11 @@ impl SettingsContent {
         detail = detail.child(setting(
             "Models",
             "Add every model you want available for this provider, then choose the selected one.",
-            models.child(model_list),
+            models.child(model_list).child(latch_scroll(
+                &self.model_list_scroll,
+                &self.page_scroll,
+                &self.scroll_latch,
+            )),
             t,
         ));
         let config = div()

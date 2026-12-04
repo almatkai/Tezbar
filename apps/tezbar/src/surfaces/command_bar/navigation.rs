@@ -198,6 +198,26 @@ impl Navigation {
     }
 }
 
+/// Idle time after which reopening the launcher returns to the main search instead of
+/// resuming `surface`. The launcher counts the time it stayed hidden. `None` keeps the
+/// surface until the user leaves it (setting `0` = Never).
+pub fn idle_return_ms(surface: &Surface, config: &Value) -> Option<u64> {
+    let (key, default) = match surface {
+        Surface::Terminal => ("terminalModeTimeoutMs", 120_000),
+        Surface::AiChat => ("aiModeTimeoutMs", 120_000),
+        Surface::ExtensionRuntime => ("extensionRuntimeTimeoutMs", 120_000),
+        Surface::Settings(_) | Surface::Onboarding => return None,
+        _ => ("uiStateRetentionMs", 120_000),
+    };
+    let ms = config
+        .get(key)
+        .and_then(Value::as_f64)
+        .filter(|v| v.is_finite() && *v >= 0.)
+        .map(|v| v as u64)
+        .unwrap_or(default);
+    (ms > 0).then_some(ms)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -286,5 +306,25 @@ mod tests {
         }
         assert!(updates.take().is_none());
         assert_eq!(updates.put(UpdateAction::Check).unwrap(), 4);
+    }
+    #[test]
+    fn idle_return_uses_the_setting_for_each_surface() {
+        let config = serde_json::json!({
+            "terminalModeTimeoutMs": 120_000,
+            "aiModeTimeoutMs": 0,
+            "extensionRuntimeTimeoutMs": 180_000,
+            "uiStateRetentionMs": 30_000,
+        });
+        assert_eq!(idle_return_ms(&Surface::Terminal, &config), Some(120_000));
+        assert_eq!(idle_return_ms(&Surface::AiChat, &config), None);
+        assert_eq!(
+            idle_return_ms(&Surface::ExtensionRuntime, &config),
+            Some(180_000)
+        );
+        assert_eq!(idle_return_ms(&Surface::Clipboard, &config), Some(30_000));
+        assert_eq!(idle_return_ms(&Surface::Onboarding, &config), None);
+        let empty = serde_json::json!({});
+        assert_eq!(idle_return_ms(&Surface::Terminal, &empty), Some(120_000));
+        assert_eq!(idle_return_ms(&Surface::Notes, &empty), Some(120_000));
     }
 }

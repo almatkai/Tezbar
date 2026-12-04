@@ -274,6 +274,12 @@ pub struct SettingsContent {
     pub config: Value,
     local_switches: BTreeMap<&'static str, Value>,
     pub provider: ProviderDraft,
+    /// Scroll state of the provider's model list, nested inside the page scroller.
+    model_list_scroll: ScrollHandle,
+    /// Scroll state of the page itself (the tab content).
+    page_scroll: ScrollHandle,
+    /// Which scroller the current trackpad gesture belongs to; see `panels::latch_scroll`.
+    scroll_latch: std::rc::Rc<std::cell::Cell<Option<panels::ScrollLatch>>>,
     pub knowledge: knowledge::KnowledgeSettings,
     pub contributions: Contributions,
     pub permissions: tezbar_ui_model::utilities::Permissions,
@@ -356,6 +362,9 @@ impl SettingsContent {
             config: json!({}),
             local_switches: BTreeMap::new(),
             provider: ProviderDraft::default(),
+            model_list_scroll: ScrollHandle::new(),
+            page_scroll: ScrollHandle::new(),
+            scroll_latch: Default::default(),
             knowledge: Default::default(),
             contributions: Default::default(),
             permissions: Default::default(),
@@ -1360,14 +1369,14 @@ impl SettingsContent {
             self.config[*key] = value.clone();
         }
         for (key, label, default) in [
-            ("uiStateRetentionMs", "Last Screen, seconds", 60000),
+            ("uiStateRetentionMs", "Other Screens Return, minutes", 120000),
             (
                 "extensionRuntimeTimeoutMs",
                 "Extension Return, minutes",
-                300000,
+                120000,
             ),
-            ("aiModeTimeoutMs", "AI Return, minutes", 300000),
-            ("terminalModeTimeoutMs", "Terminal Return, minutes", 300000),
+            ("aiModeTimeoutMs", "AI Return, minutes", 120000),
+            ("terminalModeTimeoutMs", "Terminal Return, minutes", 120000),
             ("memoryMaxItems", "Memory items per request", 3),
             ("headerTimeoutSeconds", "Header wait, seconds", 30),
         ] {
@@ -1378,9 +1387,7 @@ impl SettingsContent {
                     json!(default)
                 }
             });
-            let scale = if key == "uiStateRetentionMs" {
-                1000.
-            } else if key.ends_with("TimeoutMs") {
+            let scale = if key == "uiStateRetentionMs" || key.ends_with("TimeoutMs") {
                 60000.
             } else {
                 1.

@@ -584,6 +584,7 @@ impl StoreView {
                     extension,
                     command,
                     arguments: Default::default(),
+                    launch_context: None,
                 })
                 .await
             })

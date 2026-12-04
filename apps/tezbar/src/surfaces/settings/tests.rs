@@ -186,6 +186,65 @@ fn all_eight_native_tabs_hydrate_without_writes_and_live_navigation(cx: &mut Tes
     assert_eq!(view.read_with(cx, |v, _| v.tab), Tab::Knowledge);
 }
 #[gpui::test]
+fn preference_dropdown_shows_titles_and_floats_its_options_over_the_dialog(
+    cx: &mut TestAppContext,
+) {
+    let rt = runtime(cx);
+    let f = fixture();
+    f.responses.lock().unwrap().insert(
+        "preferences:setup",
+        json!({"preferences":[{"name":"colorFormat","title":"Color Format","type":"dropdown",
+            "description":"The color format to use when copying/pasting colors",
+            "data":[{"title":"HEX - #FF6363","value":"hex"},
+                    {"title":"HEX Lower Case - #ff6363","value":"hex-lower-case"},
+                    {"title":"HEX No Prefix - FF6363","value":"hex-no-prefix"}]}],
+            "values":{"colorFormat":"hex"}}),
+    );
+    let store = SettingsStore::new(f.clone());
+    let (view, cx) =
+        cx.add_window_view(|w, cx| SettingsContent::new(store, &UiState::default(), w, cx));
+    cx.update(|w, cx| view.update(cx, |v, cx| v.activate(w, cx)));
+    settle(&rt, cx);
+    let id = "com.tezbar.native.color-picker";
+    let key = format!("pref.{id}.$extension.colorFormat");
+    cx.update(|w, cx| {
+        view.update(cx, |v, cx| {
+            v.action(Action::Dialog(Some(SettingsDialog::Preferences(id.into(), None))), w, cx)
+        })
+    });
+    settle(&rt, cx);
+    let select: &'static str = Box::leak(format!("settings-select-{key}").into_boxed_str());
+    let trigger = cx.debug_bounds(select).expect("dropdown drawn");
+    // The field names the chosen option, not its stored value.
+    cx.update(|_, cx| {
+        let v = view.read(cx);
+        assert_eq!(v.value(&key), "hex");
+    });
+    cx.simulate_click(trigger.center(), Modifiers::none());
+    cx.run_until_parked();
+    let menu: &'static str = Box::leak(format!("menu-{key}").into_boxed_str());
+    let list = cx.debug_bounds(menu).expect("options open");
+    let save = cx.debug_bounds("settings-Save preferences").expect("save drawn");
+    assert!(list.top() >= trigger.bottom() && list.size.width == trigger.size.width);
+    assert!(list.bottom() > save.top(), "the list overlaps the Save button below it");
+    // A click where the third option covers the Save button picks the option.
+    let third: &'static str = Box::leak(format!("select-{key}-2").into_boxed_str());
+    let option = cx.debug_bounds(third).expect("third option");
+    cx.simulate_click(option.center(), Modifiers::none());
+    settle(&rt, cx);
+    cx.update(|_, cx| {
+        let v = view.read(cx);
+        assert_eq!(v.value(&key), "hex-no-prefix");
+        assert!(v.menu.is_none());
+    });
+    assert!(
+        !f.calls.lock().unwrap().iter().any(|(c, _)| c.contains("save")
+            || c.contains("set-preferences")),
+        "picking an option must not save: {:?}",
+        f.calls.lock().unwrap()
+    );
+}
+#[gpui::test]
 fn permissions_tab_shows_controls_directly_and_refreshes_without_requesting_access(
     cx: &mut TestAppContext,
 ) {
@@ -2329,4 +2388,187 @@ fn trusted_open_rejects_non_https_and_arbitrary_schemes() {
     for bad in ["http://accounts.google.com", "file:///etc/passwd", "javascript:alert(1)", "https://", "https://a b"] {
         assert!(trusted_open(bad).is_none(), "{bad}");
     }
+}
+
+/// The model list scrolls inside the settings page. The wheel over the list moves only
+/// the list; anywhere else on the page it moves the page.
+#[gpui::test]
+fn wheel_over_the_model_list_scrolls_the_list_not_the_page(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let models: Vec<Value> = (0..30)
+        .map(|n| json!({"id": format!("m{n:02}"), "capabilities": ["vision", "tools"]}))
+        .collect();
+    let mut config = config();
+    config["providerModels"]["ollama"] = json!(models);
+    config["model"] = json!("m00");
+    let f = Arc::new(Fixture {
+        config: Mutex::new(config),
+        ..Default::default()
+    });
+    let store = SettingsStore::new(f.clone());
+    let (view, cx) =
+        cx.add_window_view(|w, cx| SettingsContent::new(store, &UiState::default(), w, cx));
+    cx.update(|w, cx| view.update(cx, |v, cx| v.activate(w, cx)));
+    settle(&rt, cx);
+    cx.update(|w, cx| view.update(cx, |v, cx| v.action(Action::Tab(Tab::Ai), w, cx)));
+    settle(&rt, cx);
+    let handle = cx.update(|w, _| w.window_handle());
+    cx.simulate_window_resize(handle, size(px(900.), px(1200.)));
+    cx.run_until_parked();
+    let wheel = |cx: &mut VisualTestContext, at: Point<Pixels>| {
+        cx.simulate_event(ScrollEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-120.))),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+    };
+    let list = cx.debug_bounds("provider-model-list").expect("model list drawn");
+    let first = cx.debug_bounds("model-select-m00").expect("first model drawn");
+    wheel(cx, list.center());
+    assert_eq!(
+        cx.debug_bounds("provider-model-list").unwrap(),
+        list,
+        "the page must stay put while the pointer is over the list"
+    );
+    assert!(
+        cx.debug_bounds("model-select-m00").unwrap().top() < first.top(),
+        "the list itself scrolls"
+    );
+    wheel(cx, point(list.left() - px(40.), list.center().y));
+    assert!(
+        cx.debug_bounds("provider-model-list").unwrap().top() < list.top(),
+        "outside the list the page scrolls"
+    );
+}
+
+/// A trackpad gesture stays with the scroller it began on, momentum included: started on
+/// the model list it never moves the page, started elsewhere it never moves the list.
+#[gpui::test]
+fn trackpad_gesture_stays_on_the_scroller_it_began_on(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let models: Vec<Value> = (0..30)
+        .map(|n| json!({"id": format!("m{n:02}"), "capabilities": ["vision", "tools"]}))
+        .collect();
+    let mut config = config();
+    config["providerModels"]["ollama"] = json!(models);
+    config["model"] = json!("m00");
+    let f = Arc::new(Fixture {
+        config: Mutex::new(config),
+        ..Default::default()
+    });
+    let store = SettingsStore::new(f.clone());
+    let (view, cx) =
+        cx.add_window_view(|w, cx| SettingsContent::new(store, &UiState::default(), w, cx));
+    cx.update(|w, cx| view.update(cx, |v, cx| v.activate(w, cx)));
+    settle(&rt, cx);
+    cx.update(|w, cx| view.update(cx, |v, cx| v.action(Action::Tab(Tab::Ai), w, cx)));
+    settle(&rt, cx);
+    let handle = cx.update(|w, _| w.window_handle());
+    cx.simulate_window_resize(handle, size(px(900.), px(1200.)));
+    cx.run_until_parked();
+    let swipe = |cx: &mut VisualTestContext, at: Point<Pixels>, phase: TouchPhase| {
+        cx.simulate_event(ScrollEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(0.), px(-60.))),
+            touch_phase: phase,
+            ..Default::default()
+        });
+        cx.run_until_parked();
+    };
+    let list = cx.debug_bounds("provider-model-list").expect("model list drawn");
+    let first = || "model-select-m00";
+    let row = cx.debug_bounds(first()).unwrap();
+    let outside = point(list.left() - px(40.), list.center().y);
+
+    // Begins on the list, then the pointer drifts off it during the swipe and momentum.
+    swipe(cx, list.center(), TouchPhase::Started);
+    swipe(cx, list.center(), TouchPhase::Moved);
+    swipe(cx, outside, TouchPhase::Moved);
+    swipe(cx, outside, TouchPhase::Ended);
+    swipe(cx, outside, TouchPhase::Moved);
+    assert_eq!(
+        cx.debug_bounds("provider-model-list").unwrap(),
+        list,
+        "a gesture that began on the list must never move the page"
+    );
+    let scrolled = cx.debug_bounds(first()).unwrap();
+    assert!(scrolled.top() < row.top(), "the list follows the whole gesture");
+
+    // Begins beside the list; the list sliding under the pointer must not take over.
+    swipe(cx, outside, TouchPhase::Started);
+    swipe(cx, list.center(), TouchPhase::Moved);
+    swipe(cx, list.center(), TouchPhase::Moved);
+    let moved = cx.debug_bounds("provider-model-list").unwrap();
+    assert!(moved.top() < list.top(), "the page follows a gesture begun beside the list");
+    let after = cx.debug_bounds(first()).unwrap();
+    assert_eq!(
+        after.top() - moved.top(),
+        scrolled.top() - list.top(),
+        "the list keeps its own position while the page scrolls"
+    );
+}
+
+/// Once the model list reaches its end, further scrolling over it moves the page instead
+/// of stopping, for a wheel and for a trackpad gesture begun on the list.
+#[gpui::test]
+fn scrolling_past_the_end_of_the_model_list_moves_the_page(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let models: Vec<Value> = (0..30)
+        .map(|n| json!({"id": format!("m{n:02}"), "capabilities": ["vision", "tools"]}))
+        .collect();
+    let mut config = config();
+    config["providerModels"]["ollama"] = json!(models);
+    config["model"] = json!("m00");
+    let f = Arc::new(Fixture {
+        config: Mutex::new(config),
+        ..Default::default()
+    });
+    let store = SettingsStore::new(f.clone());
+    let (view, cx) =
+        cx.add_window_view(|w, cx| SettingsContent::new(store, &UiState::default(), w, cx));
+    cx.update(|w, cx| view.update(cx, |v, cx| v.activate(w, cx)));
+    settle(&rt, cx);
+    cx.update(|w, cx| view.update(cx, |v, cx| v.action(Action::Tab(Tab::Ai), w, cx)));
+    settle(&rt, cx);
+    let handle = cx.update(|w, _| w.window_handle());
+    cx.simulate_window_resize(handle, size(px(900.), px(1200.)));
+    cx.run_until_parked();
+    let scroll = |cx: &mut VisualTestContext, at: Point<Pixels>, delta: ScrollDelta, phase| {
+        cx.simulate_event(ScrollEvent {
+            position: at,
+            delta,
+            touch_phase: phase,
+            ..Default::default()
+        });
+        cx.run_until_parked();
+    };
+    let list = cx.debug_bounds("provider-model-list").expect("model list drawn");
+    // Wheel the list to its end: the page holds still while the list still moves.
+    for _ in 0..200 {
+        scroll(cx, list.center(), ScrollDelta::Lines(point(0., -3.)), TouchPhase::Moved);
+        if cx.debug_bounds("provider-model-list").unwrap() != list {
+            break;
+        }
+    }
+    let moved = cx.debug_bounds("provider-model-list").unwrap();
+    assert!(
+        moved.top() < list.top(),
+        "a wheel at the end of the list scrolls the page"
+    );
+    let last = cx.debug_bounds("model-select-m29").expect("last model drawn");
+    assert!(
+        last.bottom() <= moved.bottom() + px(1.),
+        "the page only moved after the list reached its end"
+    );
+
+    // A trackpad gesture begun on the exhausted list hands its movement to the page too.
+    let pointer = point(moved.center().x, moved.top() + px(20.));
+    let gesture = ScrollDelta::Pixels(point(px(0.), px(-40.)));
+    scroll(cx, pointer, gesture, TouchPhase::Started);
+    scroll(cx, pointer, gesture, TouchPhase::Moved);
+    assert!(
+        cx.debug_bounds("provider-model-list").unwrap().top() < moved.top(),
+        "a gesture past the list's end scrolls the page"
+    );
 }

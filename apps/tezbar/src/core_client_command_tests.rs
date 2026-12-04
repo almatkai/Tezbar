@@ -24,6 +24,7 @@ fn review_m9_followup_command_quit_refusal_is_specific_and_non_destructive() {
                 extension: "raycast.m09-native-fixtures".into(),
                 command: "invalidation".into(),
                 arguments: Default::default(),
+                launch_context: None,
             },
         );
         let error = ExtensionTransport::drain(&client).await.unwrap_err();

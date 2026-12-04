@@ -138,17 +138,12 @@ fn parent_utility_hide_and_show_resume_the_same_native_note_editor(cx: &mut Test
     });
     settle(&rt, cx);
     let utility = view.read_with(cx, |view, _| view.utilities.clone().unwrap());
-    // A note opens rendered; hiding and showing resumes that view with search focused.
+    // A note opens straight in the editor; hiding and showing keeps it there.
     cx.update(|w, cx| view.update(cx, |view, cx| view.hide(w, cx)));
     cx.update(|w, cx| view.update(cx, |view, cx| view.show(w, cx)));
     settle(&rt, cx);
-    cx.update(|w, cx| {
-        utility.read_with(cx, |utility, cx| {
-            assert!(utility.visible && !utility.note_editing);
-            assert!(utility.search.focus_handle(cx).is_focused(w));
-        })
-    });
-    assert!(cx.debug_bounds("note-markdown").is_some());
+    utility.read_with(cx, |utility, _| assert!(utility.visible && utility.note_editing));
+    assert!(cx.debug_bounds("note-markdown").is_none());
     // An open editor is resumed with the keyboard still in it.
     cx.update(|w, cx| {
         utility.update(cx, |utility, cx| {
@@ -512,4 +507,31 @@ fn loaded_monitor_through_launcher_keeps_narrow_header_cards_and_footer_in_viewp
             "Footer remains anchored inside the monitor border"
         );
     }
+}
+#[gpui::test]
+fn escape_returns_home_even_when_the_focused_element_is_gone(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let adapter = Arc::new(Fixture::default());
+    let (relay, _rx) = Relay::new();
+    let (view, cx) =
+        cx.add_window_view(|w, cx| Launcher::with_adapter(adapter.clone(), relay, None, w, cx));
+    view.update(cx, |view, cx| {
+        view.ready = true;
+        view.visible = true;
+        view.utility_transport = Some(adapter.clone());
+        view.receive_navigation(nav(1, Surface::Notes, Payload::None), cx);
+    });
+    settle(&rt, cx);
+    assert!(view.read_with(cx, |v, _| v.navigation.is_some()));
+    // A clicked button that re-renders away (Store "Update extension") leaves focus on
+    // a handle that is no longer painted, or on nothing at all.
+    let orphan = cx.update(|_, cx| cx.focus_handle());
+    cx.update(|w, cx| orphan.focus(w, cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    settle(&rt, cx);
+    assert!(
+        view.read_with(cx, |v, _| v.navigation.is_none()),
+        "Esc must leave the screen even without a focused element inside it"
+    );
 }

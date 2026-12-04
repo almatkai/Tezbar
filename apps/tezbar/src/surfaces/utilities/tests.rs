@@ -652,7 +652,7 @@ fn native_delete_confirmation_cannot_transfer_to_new_selection(cx: &mut TestAppC
     );
 }
 #[gpui::test]
-fn delete_confirmation_is_a_centred_dialog_that_owns_enter_and_escape(cx: &mut TestAppContext) {
+fn delete_confirmation_takes_over_the_footer_and_owns_enter_and_escape(cx: &mut TestAppContext) {
     let rt = runtime(cx);
     let fixture = Arc::new(Fixture::default());
     let (view, cx) =
@@ -669,16 +669,21 @@ fn delete_confirmation_is_a_centred_dialog_that_owns_enter_and_escape(cx: &mut T
         cx.run_until_parked();
     };
     open(cx);
-    let dialog = cx.debug_bounds("utility-confirmation").expect("dialog drawn");
+    let bar = cx.debug_bounds("utility-confirmation").expect("confirmation drawn");
     let footer = cx.debug_bounds("utility-footer").expect("footer drawn");
-    let window = cx.update(|w, _| w.viewport_size());
     assert!(
-        dialog.bottom() < footer.top(),
-        "the dialog sits above the footer, not over it: {dialog:?} {footer:?}"
+        bar.top() >= footer.top() && bar.bottom() <= footer.bottom(),
+        "the confirmation lives in the footer: {bar:?} {footer:?}"
     );
-    let centre = dialog.center();
-    assert!((f32::from(centre.x) - f32::from(window.width) / 2.).abs() < 2.);
-    assert!((f32::from(centre.y) - f32::from(window.height) / 2.).abs() < 2.);
+    let cancel = cx.debug_bounds("utility-confirm-cancel").expect("Cancel drawn");
+    let accept = cx.debug_bounds("utility-confirm-accept").expect("Delete drawn");
+    assert!(cancel.right() <= accept.left(), "Cancel, then Delete, at the right");
+    assert!(f32::from(footer.right() - accept.right()) < 24.);
+    // Clicking Cancel closes it without deleting.
+    cx.simulate_click(cancel.center(), Modifiers::none());
+    settle(&rt, cx);
+    assert!(view.read_with(cx, |v, _| v.confirmation.is_none()));
+    open(cx);
     // Esc cancels without deleting.
     cx.simulate_keystrokes("escape");
     settle(&rt, cx);
@@ -708,6 +713,14 @@ fn delete_confirmation_is_a_centred_dialog_that_owns_enter_and_escape(cx: &mut T
         "Enter reached the list behind the dialog: {:?}",
         &calls[before..]
     );
+    drop(calls);
+    // Clicking Delete deletes too.
+    open(cx);
+    let accept = cx.debug_bounds("utility-confirm-accept").expect("Delete drawn");
+    cx.simulate_click(accept.center(), Modifiers::none());
+    settle(&rt, cx);
+    assert!(view.read_with(cx, |v, _| v.confirmation.is_none()));
+    assert_eq!(deletes(&fixture), 2);
 }
 #[gpui::test]
 fn permissions_native_action_lock_refresh_and_accessible_status(cx: &mut TestAppContext) {
@@ -2305,7 +2318,7 @@ fn audit_search_chrome_remains_plain_after_navigation(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn notes_render_markdown_until_edited_and_clipboard_saves_text_to_notes(cx: &mut TestAppContext) {
+fn notes_open_in_editor_preview_on_demand_and_clipboard_saves_text_to_notes(cx: &mut TestAppContext) {
     use tezbar_ui::markdown::Kind;
     let rt = runtime(cx);
     let fixture = Arc::new(Fixture::default());
@@ -2329,6 +2342,13 @@ fn notes_render_markdown_until_edited_and_clipboard_saves_text_to_notes(cx: &mut
         })
     });
     settle(&rt, cx);
+    // A note opened from search starts in the editor, already focused.
+    assert!(view.read_with(cx, |v, _| v.note_editing));
+    assert!(cx.debug_bounds("note-markdown").is_none());
+    assert!(cx.update(|w, cx| view.read(cx).editor.focus_handle(cx).is_focused(w)));
+    // ⌘E shows the rendered Markdown preview.
+    cx.update(|w, cx| view.update(cx, |v, cx| v.act(Action::EditNote(false), w, cx)));
+    settle(&rt, cx);
     assert!(!view.read_with(cx, |v, _| v.note_editing));
     assert!(cx.debug_bounds("note-markdown").is_some());
     view.read_with(cx, |v, cx| {
@@ -2343,18 +2363,13 @@ fn notes_render_markdown_until_edited_and_clipboard_saves_text_to_notes(cx: &mut
             .flat_map(|b| &b.spans)
             .any(|s| s.code && s.text == "admin@x.local"));
     });
-    cx.update(|w, cx| view.update(cx, |v, cx| v.act(Action::EditNote(true), w, cx)));
-    settle(&rt, cx);
-    assert!(view.read_with(cx, |v, _| v.note_editing));
-    assert!(cx.debug_bounds("note-markdown").is_none());
-    assert!(cx.update(|w, cx| view.read(cx).editor.focus_handle(cx).is_focused(w)));
     cx.simulate_keystrokes("escape");
     settle(&rt, cx);
     assert!(
-        !view.read_with(cx, |v, _| v.note_editing),
-        "Esc leaves the editor for the rendered note before going back"
+        view.read_with(cx, |v, _| v.note_editing),
+        "Esc from the preview returns to the editor"
     );
-    assert!(cx.debug_bounds("note-markdown").is_some());
+    assert!(cx.debug_bounds("note-markdown").is_none());
 
     fixture
         .append_notes

@@ -58,6 +58,19 @@ pub async fn bundle_id(path: &str) -> Value {
     }
 }
 pub async fn applications(ctx: &CoreContext) -> CoreResult {
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
+    let mut apps = application_entries(ctx).await?;
+    #[cfg(target_os = "macos")]
+    for app in &mut apps {
+        let id = bundle_id(app["path"].as_str().unwrap_or("")).await;
+        if !id.is_null() {
+            app["bundleId"] = id;
+        }
+    }
+    Ok(json!(apps))
+}
+/// Current names and paths for completion, without reading every bundle's metadata.
+pub(super) async fn application_entries(ctx: &CoreContext) -> Result<Vec<Value>, String> {
     let home = ctx.paths.home_dir.clone();
     let mut apps = tokio::task::spawn_blocking(move || {
         let mut out = vec![];
@@ -125,15 +138,8 @@ pub async fn applications(ctx: &CoreContext) -> CoreResult {
     if let Ok(Ok(s)) = tokio::task::spawn_blocking(crate::windows_shell::start_apps_json).await {
         let _ = merge_windows_start_apps(&mut apps, &s);
     }
-    #[cfg(target_os = "macos")]
-    for app in &mut apps {
-        let id = bundle_id(app["path"].as_str().unwrap_or("")).await;
-        if !id.is_null() {
-            app["bundleId"] = id;
-        }
-    }
     apps.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
-    Ok(json!(apps))
+    Ok(apps)
 }
 pub fn app_documents(apps: &[Value]) -> Vec<Value> {
     app_documents_at(apps, now_ms())
@@ -333,7 +339,8 @@ pub fn extension_documents(commands: &[Value], config: &Value) -> Vec<Value> {
         let ext=c["extensionId"].as_str().map(str::to_owned).or_else(||c["extName"].as_str().map(|s|if s.starts_with("raycast."){s.to_owned()}else{format!("raycast.{s}")}))?;
         let name=c["commandName"].as_str().or_else(||c["cmdName"].as_str()).or_else(||c["name"].as_str())?;
         let title=c["title"].as_str().unwrap_or(name);let id=c["launcher"]["id"].as_str().map(str::to_owned).unwrap_or_else(||format!("extcmd:{ext}:{name}"));if config["disabledCommands"][&id]==true{return None}
-        let subtitle=c["extensionName"].as_str().or_else(||c["extensionTitle"].as_str()).unwrap_or(&ext);
+        // A command's own manifest subtitle (a usage hint) wins over the package name.
+        let subtitle=c["commandSubtitle"].as_str().or_else(||c["extensionName"].as_str()).or_else(||c["extensionTitle"].as_str()).unwrap_or(&ext);
         let keywords=c["keywords"].as_array().map(|a|a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")).unwrap_or_default();
         let icon_path = c["iconPath"].as_str().or_else(|| c["icon"].as_str());
         let mut d=document(&id,"extensions",title,subtitle,&format!("{title} {name} {ext} {subtitle} {} {keywords} {}",c["description"].as_str().unwrap_or(""),config["commandAliases"][&id].as_str().unwrap_or("")),json!({"type":"run-extension-command","extensionId":ext,"commandName":name,"title":title,"launcher":c["launcher"],"iconPath":icon_path,"commandArgumentDefinitions":c.get("commandArgumentDefinitions").unwrap_or(&c["argumentDefinitions"])}),c["installedAt"].as_u64().unwrap_or(now_ms()));
@@ -344,29 +351,78 @@ pub fn extension_documents(commands: &[Value], config: &Value) -> Vec<Value> {
         Some(d)
     }).collect()
 }
+/// Build output, caches, VCS and dependency trees: thousands of files nobody opens
+/// from the launcher (a Python venv alone holds tens of thousands).
 const SKIP: &[&str] = &[
     "node_modules",
+    "bower_components",
     ".git",
     ".next",
+    ".nuxt",
+    ".svelte-kit",
+    ".turbo",
+    ".parcel-cache",
     ".cache",
+    ".yarn",
+    ".pnpm-store",
+    ".gradle",
+    ".terraform",
+    ".idea",
+    ".vscode",
+    ".Trash",
     "Library",
     "build",
     "coverage",
     "dist",
     "out",
     "target",
+    // Python environments and the packages inside any of them.
+    ".venv",
+    "venv",
+    "site-packages",
+    "__pycache__",
+    ".tox",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    // Xcode/CocoaPods.
+    "Pods",
+    "DerivedData",
 ];
 fn skipped(path: &Path) -> bool {
     path.components()
         .any(|c| SKIP.contains(&c.as_os_str().to_string_lossy().as_ref()))
 }
+/// File types worth finding from the launcher: documents, media, archives and disk
+/// images, and source/config files.
+const INDEXED: &[&str] = &[
+    "",
+    // Text and code.
+    "md", "txt", "rtf", "log", "csv", "tsv", "json", "yaml", "yml", "toml", "ini", "xml", "html",
+    "htm", "css", "scss", "sql", "sh", "zsh", "ps1", "bat", "ts", "tsx", "js", "jsx", "mjs",
+    "vue", "svelte", "go", "py", "ipynb", "rs", "swift", "kt", "java", "c", "h", "cpp", "hpp",
+    "cs", "rb", "php", "dart", "lua",
+    // Documents.
+    "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "pages", "numbers",
+    "key", "epub",
+    // Images and design.
+    "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "svg", "tif", "tiff", "bmp", "ico",
+    "icns", "psd", "ai", "sketch", "fig",
+    // Audio and video.
+    "mp3", "wav", "m4a", "aac", "flac", "ogg", "mp4", "mov", "m4v", "mkv", "avi", "webm",
+    // Archives, installers and disk images.
+    "zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "dmg", "pkg", "iso", "exe", "msi",
+    "apk", "torrent",
+    // Fonts.
+    "ttf", "otf", "woff", "woff2",
+];
 fn allowed(path: &Path) -> bool {
-    !skipped(path)
-        && [
-            "", "md", "txt", "json", "yaml", "yml", "ts", "tsx", "js", "jsx", "go", "py", "rs",
-            "swift", "pdf", "png", "jpg",
-        ]
-        .contains(
+    // Hidden files (.DS_Store, .env, …) are judged by their own name only.
+    !path
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+        && !skipped(path)
+        && INDEXED.contains(
             &path
                 .extension()
                 .unwrap_or_default()
@@ -394,6 +450,11 @@ fn file_mtime(path: &Path) -> Option<u64> {
 }
 pub fn file_document(path: &Path) -> Option<Value> {
     file_document_at(path, file_mtime(path)?)
+}
+/// A row as an older build (without today's exclusions) would have indexed it.
+#[cfg(test)]
+pub(super) fn file_document_unchecked(path: &Path) -> Value {
+    file_document_at(path, 1).unwrap()
 }
 fn file_document_at(path: &Path, mtime: u64) -> Option<Value> {
     let p = path.to_string_lossy();
@@ -486,8 +547,10 @@ pub async fn scan(ctx: CoreContext, db: Database, stop: Arc<AtomicBool>) -> Resu
             .filter_map(|v| {
                 let id = v[0].as_str()?;
                 let p = Path::new(v[1].as_str()?);
+                // Gone files, and files an older index kept that are now excluded
+                // (dependency trees, hidden files).
                 if managed.iter().any(|root| p.starts_with(root))
-                    && matches!(p.try_exists(), Ok(false))
+                    && (matches!(p.try_exists(), Ok(false)) || !allowed(p))
                 {
                     Some(id.to_owned())
                 } else {

@@ -341,6 +341,9 @@ impl Utilities {
                 }
             }
             Action::ReleaseVersion(v) => self.open_release(Some(v), cx),
+            Action::NoteActions(open) => {
+                self.note_actions = (open && self.surface == Surface::Notes).then_some(0);
+            }
             _ => self.dispatch(a, w, cx),
         }
         self.sync_selection_preview(cx);
@@ -464,6 +467,9 @@ impl Utilities {
     /// would paste or open the selected item).
     fn confirmation_key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         if self.confirmation.is_none() {
+            if self.surface == Surface::Notes {
+                self.note_actions_key(e, w, cx);
+            }
             return;
         }
         match e.keystroke.key.as_str() {
@@ -471,6 +477,66 @@ impl Utilities {
             "escape" => self.act(Action::Confirm(false), w, cx),
             _ => {}
         }
+        cx.stop_propagation();
+    }
+    /// Notes' ⌘K action list (Raycast-style): every note command, formatting included.
+    /// Only commands that apply right now are listed.
+    pub(super) fn note_action_items(&self) -> Vec<(&'static str, &'static str, Action)> {
+        let selected = self.notes.selected.is_some();
+        let mut items = Vec::new();
+        if selected {
+            if self.note_editing {
+                items.extend([
+                    ("Bold", "⌘ B", Action::NoteFormat(note_model::Style::Bold)),
+                    ("Italic", "⌘ I", Action::NoteFormat(note_model::Style::Italic)),
+                    ("Underline", "⌘ U", Action::NoteFormat(note_model::Style::Underline)),
+                    ("Bulleted list", "", Action::NoteList(false)),
+                    ("Numbered list", "", Action::NoteList(true)),
+                    ("Preview", "⌘ E", Action::EditNote(false)),
+                ]);
+            } else {
+                items.push(("Edit note", "⌘ E", Action::EditNote(true)));
+            }
+            items.push(("Copy note", "⌘ ↵", Action::Copy));
+        }
+        items.push(("New note", "⌘ N", Action::New));
+        if selected {
+            items.push(("Delete note", "⌘ D", Action::Delete));
+        }
+        items
+    }
+    fn run_note_action(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let action = self.note_action_items().get(index).map(|(_, _, a)| a.clone());
+        self.note_actions = None;
+        if let Some(action) = action {
+            self.act(action, w, cx);
+        }
+        cx.notify();
+    }
+    /// ⌘K toggles the action list; while it is open it owns the keyboard.
+    fn note_actions_key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+        if self.search.read(cx).marked_range.is_some() || self.editor.read(cx).composing(cx) {
+            return;
+        }
+        let key = e.keystroke.key.as_str();
+        if e.keystroke.modifiers.secondary(cx) && key == "k" {
+            let open = self.note_actions.is_none();
+            self.act(Action::NoteActions(open), w, cx);
+            cx.stop_propagation();
+            return;
+        }
+        let Some(selected) = self.note_actions else {
+            return;
+        };
+        let last = self.note_action_items().len().saturating_sub(1);
+        match key {
+            "escape" => self.note_actions = None,
+            "up" => self.note_actions = Some(selected.saturating_sub(1)),
+            "down" | "tab" => self.note_actions = Some((selected + 1).min(last)),
+            "enter" => self.run_note_action(selected, w, cx),
+            _ => {}
+        }
+        cx.notify();
         cx.stop_propagation();
     }
     pub(super) fn key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
@@ -503,9 +569,9 @@ impl Utilities {
                 self.search
                     .update(cx, |input, cx| input.clear_silently(w, cx));
                 self.search_changed(String::new(), cx);
-            } else if self.surface == Surface::Notes && self.note_editing {
-                // Esc leaves the editor for the rendered note first; a second Esc goes back.
-                self.act(Action::EditNote(false), w, cx);
+            } else if self.surface == Surface::Notes && !self.note_editing {
+                // Editing is the default: Esc from the ⌘E preview returns to the editor.
+                self.act(Action::EditNote(true), w, cx);
             } else {
                 cx.emit(UtilityEffect::Back);
             }
@@ -934,18 +1000,15 @@ impl Utilities {
             ],
             Surface::Notes if self.note_editing => &[
                 ("⌘ N", "Create"),
-                ("⌘ ↵", "Copy note"),
                 ("⌘ B", "Bold"),
                 ("⌘ I", "Italic"),
                 ("⌘ E", "Preview"),
-                ("Esc", "Done"),
+                ("Esc", "Back"),
             ],
             Surface::Notes => &[
                 ("⌘ N", "Create"),
-                ("↵", "Edit"),
-                ("⌘ ↵", "Copy note"),
                 ("⌘ D", "Delete"),
-                ("Esc", "Back"),
+                ("Esc", "Edit"),
             ],
             Surface::Emoji => &[
                 ("↑ ↓ ← →", "Navigate"),
@@ -1772,6 +1835,14 @@ fn vault_glyph(
 }
 impl Render for Utilities {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.focus_note_editor
+            && self.surface == Surface::Notes
+            && self.note_editing
+            && self.notes.selected.is_some()
+        {
+            self.focus_note_editor = false;
+            self.editor.focus_handle(cx).focus(w, cx);
+        }
         if self.surface == Surface::SystemMonitor {
             return self.render_monitor(w, cx);
         }
@@ -2823,8 +2894,8 @@ impl Render for Utilities {
                     .into_any_element()
                 },
             )
-            .child(
-                controls::footer(t)
+            .child({
+                let footer = controls::footer(t)
                     .id("utility-status")
                     .debug_selector(|| "utility-footer".into())
                     .absolute()
@@ -2832,24 +2903,127 @@ impl Render for Utilities {
                     .left_0()
                     .right_0()
                     .role(Role::Status)
-                    .aria_label("Utility status")
-                    .when(
-                        !matches!(self.surface, Surface::ReleaseNotes | Surface::Permissions),
-                        |d| d.child(title).child(status),
-                    )
-                    .child(div().flex_1())
-                    .children(self.footer_hints(t)),
-            );
-        if self.confirmation.is_some() {
-            root = root.child(self.confirmation_dialog(cx, t));
+                    .aria_label("Utility status");
+                if self.confirmation.is_some() {
+                    footer.child(self.confirmation_bar(cx, t))
+                } else {
+                    footer
+                        .when(
+                            !matches!(self.surface, Surface::ReleaseNotes | Surface::Permissions),
+                            |d| d.child(title).child(status),
+                        )
+                        .child(div().flex_1())
+                        .children(self.footer_hints(t))
+                        .when(self.surface == Surface::Notes, |d| {
+                            d.child(self.note_actions_hint(cx, t))
+                        })
+                }
+            });
+        if self.note_actions.is_some()
+            && self.surface == Surface::Notes
+            && self.confirmation.is_none()
+        {
+            root = root.child(self.note_actions_menu(cx, t));
         }
         root
     }
 }
 impl Utilities {
-    /// Delete / Clear confirmation: a modal card over a dimmed sheet (the AI Chat
-    /// delete dialog's look). Enter confirms and Esc cancels, see `confirmation_key`.
-    fn confirmation_dialog(&self, cx: &mut Context<Self>, t: tokens::Tokens) -> AnyElement {
+    /// Footer "⌘K Actions" hint; clicking it toggles the action list like the shortcut.
+    fn note_actions_hint(&self, cx: &mut Context<Self>, t: tokens::Tokens) -> Stateful<Div> {
+        let open = self.note_actions.is_some();
+        div()
+            .id("notes-actions-hint")
+            .debug_selector(|| "notes-actions-hint".into())
+            .role(Role::Button)
+            .aria_label("Actions")
+            .flex()
+            .items_center()
+            .gap(px(4. * t.zoom))
+            .px(px(4. * t.zoom))
+            .rounded(px(6. * t.zoom))
+            .cursor_pointer()
+            .when(open, |d| d.bg(t.selected).text_color(t.text1))
+            .hover(move |d| d.bg(t.hover).text_color(t.text1))
+            .child(controls::keycap(platform_keys("⌘ K"), t))
+            .child("Actions")
+            .on_click(cx.listener(move |this, _, w, cx| {
+                this.act(Action::NoteActions(!open), w, cx);
+            }))
+    }
+    /// The ⌘K action list: a popover above the footer's right edge. Clicking outside closes it.
+    fn note_actions_menu(&self, cx: &mut Context<Self>, t: tokens::Tokens) -> AnyElement {
+        let highlighted = self.note_actions.unwrap_or(0);
+        let mut list = div()
+            .id("notes-actions")
+            .debug_selector(|| "notes-actions".into())
+            .role(Role::Menu)
+            .aria_label("Note actions")
+            .occlude()
+            .absolute()
+            .right(px(8. * t.zoom))
+            .bottom(px(40. * t.zoom))
+            .w(px(260. * t.zoom))
+            .max_h(px(360. * t.zoom))
+            .overflow_y_scroll()
+            .p(px(4. * t.zoom))
+            .rounded(px(10. * t.zoom))
+            .border_1()
+            .border_color(t.rim)
+            .bg(t.popover_solid)
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        for (index, (label, keys, _)) in self.note_action_items().into_iter().enumerate() {
+            let active = index == highlighted;
+            list = list.child(
+                div()
+                    .id(SharedString::from(format!("notes-action-{index}")))
+                    .debug_selector(move || format!("notes-action-{label}"))
+                    .role(Role::MenuItem)
+                    .aria_label(label)
+                    .aria_selected(active)
+                    .flex()
+                    .items_center()
+                    .gap(px(8. * t.zoom))
+                    .h(px(30. * t.zoom))
+                    .px(px(8. * t.zoom))
+                    .rounded(px(6. * t.zoom))
+                    .cursor_pointer()
+                    .text_color(if active { t.text1 } else { t.text2 })
+                    .when(active, |d| d.bg(t.selected))
+                    .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+                        if this.note_actions.is_some() && this.note_actions != Some(index) {
+                            this.note_actions = Some(index);
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(cx.listener(move |this, _, w, cx| this.run_note_action(index, w, cx)))
+                    .child(div().flex_1().child(label))
+                    .when(!keys.is_empty(), |d| {
+                        d.child(controls::keycap(platform_keys(keys), t))
+                    }),
+            );
+        }
+        div()
+            .id("notes-actions-scrim")
+            .absolute()
+            .inset_0()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.note_actions = None;
+                    cx.notify();
+                }),
+            )
+            .child(list)
+            .into_any_element()
+    }
+    /// Delete / Clear confirmation: it takes over the footer, with the question on
+    /// the left and "Cancel esc" / "Delete ↵" shortcut buttons on the right, in the
+    /// footer's own hint style. Enter confirms and Esc cancels, see `confirmation_key`.
+    fn confirmation_bar(&self, cx: &mut Context<Self>, t: tokens::Tokens) -> AnyElement {
         let clear = matches!(self.confirmation, Some((Action::Clear, _)));
         let title = if clear {
             "Clear all clipboard history?"
@@ -2862,95 +3036,65 @@ impl Utilities {
                 _ => "Delete this item?",
             }
         };
-        let hinted = |label: &'static str, key: &'static str, button: Stateful<Div>| {
-            button
-                .gap(px(8. * t.zoom))
-                .child(controls::keycap(key, t).opacity(0.8))
-                .aria_label(label)
+        let accept = if clear { "Clear History" } else { "Delete" };
+        let mut hint = |id: &'static str, label: &'static str, key: &'static str, a: Action| {
+            let danger = matches!(a, Action::Confirm(true));
+            self.action_button_with_id(id, label, a, false, cx, t)
+                .debug_selector(move || id.to_owned())
+                .flex_shrink_0()
+                .gap(px(6. * t.zoom))
+                .h(px(24. * t.zoom))
+                .px(px(8. * t.zoom))
+                .py_0()
+                .rounded(px(6. * t.zoom))
+                .text_size(px(11.5 * t.zoom))
+                .line_height(px(16. * t.zoom))
+                .font_weight(FontWeight::MEDIUM)
+                .bg(transparent_black())
+                .text_color(if danger { t.danger } else { t.text2 })
+                .cursor_pointer()
+                .hover(move |d| d.bg(t.hover))
+                // The footer drags the window on press; a button press must not.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(controls::keycap(key, t))
         };
+        let cancel = hint("utility-confirm-cancel", "Cancel", "esc", Action::Confirm(false));
+        let delete = hint("utility-confirm-accept", accept, "↵", Action::Confirm(true));
         div()
-            .id("utility-confirmation-scrim")
-            .occlude()
-            .absolute()
-            .inset_0()
+            .id("utility-confirmation")
+            .debug_selector(|| "utility-confirmation".into())
+            .role(Role::AlertDialog)
+            .aria_label(title)
+            .flex_1()
+            .min_w_0()
+            .h_full()
             .flex()
             .items_center()
-            .justify_center()
-            .p(px(24. * t.zoom))
-            .bg(hsla(0., 0., 0., if t.light { 0.18 } else { 0.45 }))
+            .gap(px(6. * t.zoom))
             .child(
                 div()
-                    .id("utility-confirmation")
-                    .debug_selector(|| "utility-confirmation".into())
-                    .role(Role::AlertDialog)
-                    .aria_label(title)
-                    .w(px(340. * t.zoom))
-                    .max_w_full()
-                    .p(px(16. * t.zoom))
-                    .rounded(px(14. * t.zoom))
-                    .border_1()
-                    .border_color(t.rim)
-                    .bg(t.popover_solid)
-                    .shadow_lg()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6. * t.zoom))
-                    .child(
-                        div()
-                            .text_size(px(14. * t.zoom))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12. * t.zoom))
-                            .text_color(t.text3)
-                            .child(if clear {
-                                "Every saved clipboard item will be deleted. This can't be undone."
-                            } else {
-                                "This can't be undone."
-                            }),
-                    )
-                    .child(
-                        div()
-                            .mt(px(10. * t.zoom))
-                            .flex()
-                            .justify_end()
-                            .gap(px(8. * t.zoom))
-                            .child(hinted(
-                                "Cancel",
-                                "esc",
-                                self.action_button_with_id(
-                                    "utility-confirm-cancel",
-                                    "Cancel",
-                                    Action::Confirm(false),
-                                    false,
-                                    cx,
-                                    t,
-                                )
-                                .bg(t.pill)
-                                .text_color(t.text1)
-                                .cursor_pointer()
-                                .hover(move |d| d.bg(t.hover)),
-                            ))
-                            .child(hinted(
-                                if clear { "Clear History" } else { "Delete" },
-                                "↵",
-                                self.action_button_with_id(
-                                    "utility-confirm-accept",
-                                    if clear { "Clear History" } else { "Delete" },
-                                    Action::Confirm(true),
-                                    false,
-                                    cx,
-                                    t,
-                                )
-                                .bg(t.danger)
-                                .text_color(rgb(0xffffff))
-                                .cursor_pointer()
-                                .hover(|d| d.opacity(0.88)),
-                            )),
-                    ),
+                    .flex_shrink_0()
+                    .text_size(px(11.5 * t.zoom))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(t.text1)
+                    .child(title),
             )
+            .child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_color(t.text3)
+                    .child(if clear {
+                        "Every saved item will be deleted. This can't be undone."
+                    } else {
+                        "This can't be undone."
+                    }),
+            )
+            .child(div().flex_1())
+            .child(cancel)
+            .child(delete)
             .into_any_element()
     }
 }

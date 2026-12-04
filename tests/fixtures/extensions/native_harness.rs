@@ -78,6 +78,7 @@ impl CoreTransport {
             } else {
                 BTreeMap::new()
             },
+            launch_context: None,
         })
         .await
     }

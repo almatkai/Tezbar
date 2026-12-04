@@ -57,6 +57,10 @@ use tezbar_ui_model::{
     ui_state::{self, UiState},
 };
 static VIEW_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// Key context on the launcher root; a keystroke without it lost its focused element.
+pub(super) const LAUNCHER_KEY_CONTEXT: &str = "TezbarLauncher";
+/// Minimum gap between update checks started by typing "update" in the launcher.
+const AUTO_UPDATE_CHECK_COOLDOWN_MS: u64 = 60_000;
 struct Form {
     row: Row,
     args: Arguments,
@@ -160,6 +164,8 @@ pub struct Launcher {
     pub state: UiState,
     pub update_status: tezbar_update::AppUpdateStatus,
     checked_update: bool,
+    /// When typing "update" last started a check by itself (ms since epoch).
+    auto_update_check_at: Option<u64>,
     state_path: Option<PathBuf>,
     migration: Option<(PathBuf, crate::legacy_state::Source)>,
     recovery_confirm: bool,
@@ -199,6 +205,11 @@ pub struct Launcher {
     terminal_settings: bool,
     terminal_draft: ui_state::TerminalDefaults,
     model_config: Value,
+    /// When the launcher was last hidden (`now()` ms); drives idle return to the main search.
+    hidden_at: Option<u64>,
+    /// Last fetched config for idle-return timeouts, used until the settings store has one.
+    idle_config: Value,
+    idle_config_task: Option<Task<()>>,
     model_search: Entity<TextInput>,
     model_query: String,
     model_provider: String,
@@ -405,6 +416,33 @@ impl Launcher {
         let bounds = cx.observe_window_bounds(w, move |_, _, _| {
             let _ = queue.send(Event::Bounds);
         });
+        // Keys normally reach `key` through the root's capture listener, but only when
+        // the focused element was painted in the last frame. A clicked button that
+        // re-renders away (Store "Update extension"), or a screen opened while the
+        // window was hidden, leaves focus on a handle that no longer exists; GPUI then
+        // dispatches to the window root alone and Esc never reached any screen.
+        // Handle the keystroke here instead, and only in this launcher's window.
+        let orphan_keys = {
+            let window = w.window_handle();
+            let this = cx.weak_entity();
+            cx.intercept_keystrokes(move |event, w, cx| {
+                if w.window_handle() != window
+                    || event
+                        .context_stack
+                        .iter()
+                        .any(|context| context.contains(LAUNCHER_KEY_CONTEXT))
+                {
+                    return;
+                }
+                let Some(this) = this.upgrade() else { return };
+                let down = KeyDownEvent {
+                    keystroke: event.keystroke.clone(),
+                    is_held: false,
+                    prefer_character_input: false,
+                };
+                this.update(cx, |this, cx| this.orphan_key(&down, w, cx));
+            })
+        };
         let release = cx.on_release(|this, cx| {
             if let Some(store) = &this.settings_store {
                 store.retire(this.settings_owner);
@@ -505,6 +543,7 @@ impl Launcher {
             state: state.clone(),
             update_status: tezbar_update::AppUpdateStatus::Idle,
             checked_update: false,
+            auto_update_check_at: None,
             state_path,
             migration: None,
             recovery_confirm: false,
@@ -543,6 +582,9 @@ impl Launcher {
             terminal_settings: false,
             terminal_draft: state.terminal_defaults.clone(),
             model_config: json!({}),
+            hidden_at: None,
+            idle_config: json!({}),
+            idle_config_task: None,
             model_search,
             model_query: String::new(),
             model_provider: "ollama".into(),
@@ -588,8 +630,51 @@ impl Launcher {
                 appearance,
                 bounds,
                 release,
+                orphan_keys,
             ],
         }
+    }
+    /// Reopening after the configured idle time on a surface starts at the main search.
+    fn expire_idle_surface(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(hidden_at) = self.hidden_at.take() else {
+            return;
+        };
+        let Some(surface) = self.navigation.as_ref().map(|n| n.surface.clone()) else {
+            return;
+        };
+        let config = self
+            .settings_store
+            .as_ref()
+            .and_then(|store| store.canonical())
+            .unwrap_or_else(|| self.idle_config.clone());
+        let Some(limit) = navigation::idle_return_ms(&surface, &config) else {
+            return;
+        };
+        if self.now().saturating_sub(hidden_at) < limit {
+            return;
+        }
+        self.acknowledge_navigation(cx);
+        self.hide_chat(cx);
+        self.hide_terminal(w, cx);
+        self.hide_extensions(w, cx);
+        self.hide_utilities(w, cx);
+        self.navigation = None;
+        self.prefix = None;
+        self.history = false;
+        self.model.terminal_mode = false;
+        self.terminal_cwd = None;
+    }
+    fn refresh_idle_config(&mut self, cx: &mut Context<Self>) {
+        let adapter = self.adapter.clone();
+        self.idle_config_task = Some(cx.spawn(async move |this, cx| {
+            let result =
+                gpui_tokio::Tokio::spawn(cx, async move { adapter.send(Request::LlmConfig).await })
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()));
+            if let Ok(config) = result {
+                let _ = this.update(cx, |this, _| this.idle_config = config);
+            }
+        }));
     }
     fn now(&self) -> u64 {
         self.executor.now().duration_since(self.clock).as_millis() as u64
@@ -743,6 +828,7 @@ impl Launcher {
             self.show_onboarding(w, cx);
             return;
         }
+        self.expire_idle_surface(w, cx);
         let was_visible = self.visible;
         self.visible = true;
         let chat_active =
@@ -769,6 +855,12 @@ impl Launcher {
         cx.notify();
     }
     pub fn hide(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.visible {
+            self.hidden_at = Some(self.now());
+            if self.navigation.is_some() {
+                self.refresh_idle_config(cx);
+            }
+        }
         self.hide_onboarding(cx);
         self.hide_chat(cx);
         self.hide_terminal(w, cx);
@@ -897,7 +989,10 @@ impl Launcher {
                     });
                 }));
             }
-            Effect::Search { generation, query } => self.search(generation, query, 0, cx),
+            Effect::Search { generation, query } => {
+                self.auto_check_updates(&query, cx);
+                self.search(generation, query, 0, cx)
+            }
             Effect::CompletePath { generation, query } => self.search(generation, query, 1, cx),
             Effect::CompleteApplications { generation, query } => {
                 self.search(generation, query, 2, cx)
@@ -1852,6 +1947,29 @@ impl Launcher {
             self.home = self.model.session.rows.clone();
         }
         cx.notify();
+    }
+    /// Typing a query that shows the update row ("update", "обнова", …) starts a check
+    /// right away instead of showing a stale "up to date". Keystrokes and repeated
+    /// searches reuse a check started within the last minute.
+    fn auto_check_updates(&mut self, query: &str, cx: &mut Context<Self>) {
+        if query.trim().is_empty()
+            || !tezbar_ui_model::update_policy::matches(query, &self.update_status, self.checked_update)
+            || !matches!(
+                presentation::update_action(&self.update_status),
+                Some(UpdateAction::Check)
+            )
+        {
+            return;
+        }
+        let now = epoch_ms();
+        if self
+            .auto_update_check_at
+            .is_some_and(|at| now.saturating_sub(at) < AUTO_UPDATE_CHECK_COOLDOWN_MS)
+        {
+            return;
+        }
+        self.auto_update_check_at = Some(now);
+        self.update_action(cx);
     }
     fn update_action(&mut self, cx: &mut Context<Self>) {
         if let Some(action) = presentation::update_action(&self.update_status) {

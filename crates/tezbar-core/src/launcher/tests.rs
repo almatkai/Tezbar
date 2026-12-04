@@ -11,6 +11,96 @@ fn profile(root: &std::path::Path) -> CoreContext {
         home_dir: root.join("home"),
     })
 }
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn opening_launcher_refreshes_installed_applications_before_search() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = CoreContext::new(
+        profile(dir.path()).paths,
+        Some(Arc::new(crate::host::TestHost {
+            desktop: true,
+            ..Default::default()
+        })),
+    );
+    let applications = ctx.paths.home_dir.join("Applications");
+    std::fs::create_dir_all(&applications).unwrap();
+    let core = LauncherCore::new(ctx);
+    core.search("").await.unwrap();
+
+    let name = format!(
+        "Tezbar Reopened Search {}",
+        dir.path().file_name().unwrap().to_string_lossy()
+    );
+    let app = applications.join(format!("{name}.app"));
+    std::fs::create_dir(&app).unwrap();
+    // Every launcher show requests the home query, before any subsequent typing.
+    core.search("").await.unwrap();
+    let rows = core.search(&name).await.unwrap();
+    assert!(
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["action"]["appPath"] == app.to_string_lossy().as_ref()),
+        "new app is missing after reopening: {rows}"
+    );
+
+    std::fs::remove_dir(&app).unwrap();
+    core.search("").await.unwrap();
+    let rows = core.search(&name).await.unwrap();
+    assert!(
+        !rows.as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["action"]["appPath"] == app.to_string_lossy().as_ref()),
+        "removed app remains after reopening: {rows}"
+    );
+    core.shutdown().await.unwrap();
+}
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn launchpad_updates_after_application_installation_and_removal() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = profile(dir.path());
+    let applications = ctx.paths.home_dir.join("Applications");
+    std::fs::create_dir_all(&applications).unwrap();
+    std::fs::create_dir(applications.join("Tezbar Existing Test.app")).unwrap();
+    let core = LauncherCore::new(ctx);
+    let initial = core
+        .handle("path:complete", &[json!("`")])
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!initial.as_array().unwrap().is_empty());
+    let name = format!(
+        "Tezbar Newly Installed Search {}",
+        dir.path().file_name().unwrap().to_string_lossy()
+    );
+    let app = applications.join(format!("{name}.app"));
+    std::fs::create_dir(&app).unwrap();
+    let rows = core
+        .handle("path:complete", &[json!(format!("`{name}"))])
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["appPath"] == app.to_string_lossy().as_ref()),
+        "installed app is missing from launchpad: {rows}"
+    );
+    std::fs::remove_dir(&app).unwrap();
+    let rows = core
+        .handle("path:complete", &[json!(format!("`{name}"))])
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        rows.as_array().unwrap().is_empty(),
+        "removed app remains in launchpad: {rows}"
+    );
+    core.shutdown().await.unwrap();
+}
 #[tokio::test]
 async fn crowded_index_preserves_application_and_keyboard_layout_parity() {
     let dir = tempfile::tempdir().unwrap();
@@ -295,6 +385,66 @@ async fn file_scan_is_bounded_to_profile_roots_and_skip_directories() {
         root.join("")
     );
 }
+#[tokio::test]
+async fn file_scan_finds_downloads_and_drops_python_environments() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = profile(dir.path());
+    let home = &ctx.paths.home_dir;
+    let downloads = home.join("Downloads");
+    let venv = home.join("Desktop/project/.venv/lib/python3.12/site-packages/pygments/styles");
+    std::fs::create_dir_all(&downloads).unwrap();
+    std::fs::create_dir_all(&venv).unwrap();
+    std::fs::create_dir_all(home.join("Desktop/project/venv/lib")).unwrap();
+    for name in ["zen.macos-universal.dmg", "report.xlsx", "photo.jpeg", "demo.mp4", ".DS_Store"] {
+        std::fs::write(downloads.join(name), "x").unwrap();
+    }
+    std::fs::write(venv.join("zenburn.py"), "x").unwrap();
+    std::fs::write(home.join("Desktop/project/venv/lib/zen.py"), "x").unwrap();
+    std::fs::write(home.join("Desktop/project/zen_app.py"), "x").unwrap();
+    let db = db::Database::new(ctx.paths.data_dir.join("search/index.sqlite3"));
+    // An index from an older build still holds a venv file; the rescan drops it.
+    db.upsert(vec![providers::file_document_unchecked(&venv.join("zenburn.py"))], vec![])
+        .await
+        .unwrap();
+    providers::scan(ctx.clone(), db.clone(), Arc::new(AtomicBool::new(false)))
+        .await
+        .unwrap();
+    let paths = db
+        .call(|c| {
+            let mut stmt = c
+                .prepare("SELECT source_path FROM documents WHERE category='files' ORDER BY source_path")
+                .unwrap();
+            let rows: Vec<String> = stmt
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            Ok(json!(rows))
+        })
+        .await
+        .unwrap();
+    let names: Vec<String> = paths
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            std::path::Path::new(p.as_str().unwrap())
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    assert_eq!(
+        names,
+        ["zen_app.py", "demo.mp4", "photo.jpeg", "report.xlsx", "zen.macos-universal.dmg"],
+        "{paths}"
+    );
+    let rows = db.search("zen".into(), false).await.unwrap();
+    let titles: Vec<_> = rows.as_array().unwrap().iter().map(|r| &r["title"]).collect();
+    assert!(titles.iter().any(|t| *t == "zen.macos-universal.dmg"), "{titles:?}");
+    assert!(!titles.iter().any(|t| *t == "zenburn.py"));
+}
 #[test]
 fn extension_descriptor_contract_and_surface_catalog() {
     let docs = providers::extension_documents(
@@ -309,6 +459,14 @@ fn extension_descriptor_contract_and_surface_catalog() {
         "query"
     );
     assert_eq!(docs[0]["subtitle"], "Sample Extension");
+    // A command's own manifest subtitle (a usage hint) replaces the package name.
+    let docs = providers::extension_documents(
+        &[
+            json!({"extName":"sample","cmdName":"main","title":"Launch Sample","extensionTitle":"Sample Extension","commandSubtitle":"⌘-click opens it in the wheel"}),
+        ],
+        &json!({}),
+    );
+    assert_eq!(docs[0]["subtitle"], "⌘-click opens it in the wheel");
     let docs = providers::extension_documents(
         &[json!({"extName":"sample","cmdName":"main","title":"Launch Sample"})],
         &json!({"disabledCommands":{"extcmd:raycast.sample:main":true}}),

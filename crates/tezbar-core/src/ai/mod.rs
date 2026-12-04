@@ -591,10 +591,10 @@ impl AiCore {
                     .unwrap_or(false);
                 value["nativeProviderCredentials"] = json!({"opencode":{"hasValue":source!="none","source":source},"antigravity":{"hasValue":antigravity,"source":if antigravity{"accounts"}else{"none"}}});
                 for (k, default) in [
-                    ("uiStateRetentionMs", 60000),
-                    ("extensionRuntimeTimeoutMs", 300000),
-                    ("aiModeTimeoutMs", 300000),
-                    ("terminalModeTimeoutMs", 300000),
+                    ("uiStateRetentionMs", 120000),
+                    ("extensionRuntimeTimeoutMs", 120000),
+                    ("aiModeTimeoutMs", 120000),
+                    ("terminalModeTimeoutMs", 120000),
                 ] {
                     if !value[k].as_f64().is_some_and(|n| n >= 0.0) {
                         value[k] = json!(default);
