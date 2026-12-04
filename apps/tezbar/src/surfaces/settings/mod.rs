@@ -276,6 +276,10 @@ pub struct SettingsContent {
     pub provider: ProviderDraft,
     /// Scroll state of the provider's model list, nested inside the page scroller.
     model_list_scroll: ScrollHandle,
+    /// Scroll state of the page itself (the tab content).
+    page_scroll: ScrollHandle,
+    /// Which scroller the current trackpad gesture belongs to; see `panels::latch_scroll`.
+    scroll_latch: std::rc::Rc<std::cell::Cell<Option<panels::ScrollLatch>>>,
     pub knowledge: knowledge::KnowledgeSettings,
     pub contributions: Contributions,
     pub permissions: tezbar_ui_model::utilities::Permissions,
@@ -359,6 +363,8 @@ impl SettingsContent {
             local_switches: BTreeMap::new(),
             provider: ProviderDraft::default(),
             model_list_scroll: ScrollHandle::new(),
+            page_scroll: ScrollHandle::new(),
+            scroll_latch: Default::default(),
             knowledge: Default::default(),
             contributions: Default::default(),
             permissions: Default::default(),

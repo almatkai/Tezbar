@@ -11,9 +11,9 @@ pub(super) fn stack() -> Div {
 pub(super) fn line() -> Div {
     div().flex().items_center().flex_wrap().gap(px(8.))
 }
-/// Wheel listener for a scroll area nested in the page scroller: while the list can
-/// scroll, the wheel moves only the list under the pointer, and the page scrolls once the
-/// pointer leaves it. A list that fits passes the wheel on to the page.
+/// Scroll listener for a list nested in the page scroller, for touch pans: while the list
+/// can scroll, a pan over it moves only the list. Mouse and trackpad scrolling over the
+/// list is routed earlier by [`latch_scroll`].
 pub(super) fn contain_scroll(
     list: &ScrollHandle,
 ) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static {
@@ -23,6 +23,89 @@ pub(super) fn contain_scroll(
             cx.stop_propagation();
         }
     }
+}
+/// The scroller a trackpad gesture began on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ScrollLatch {
+    List,
+    Page,
+}
+/// Moves `handle` by `delta` within its range and returns the part it could not take.
+fn scroll_by(handle: &ScrollHandle, delta: Pixels) -> Pixels {
+    let offset = handle.offset();
+    let floor = -handle.max_offset().y;
+    let wanted = offset.y + delta;
+    let mut y = wanted;
+    if y < floor {
+        y = floor;
+    }
+    if y > Pixels::ZERO {
+        y = Pixels::ZERO;
+    }
+    if y != offset.y {
+        handle.set_offset(point(offset.x, y));
+    }
+    wanted - y
+}
+/// Routes scrolling between the model list and the page around it.
+///
+/// A trackpad gesture stays with the scroller it began on, momentum included. Begun on the
+/// list, it moves the list; once the list reaches its end, the rest of the movement scrolls
+/// the page instead of stopping. Begun elsewhere, it moves only the page, even when the
+/// list slides under the pointer. A wheel notch over the list follows the same list-first,
+/// then-page rule. Touch pans keep GPUI's own handling. The listener lives in an empty
+/// canvas painted with the list, so it only exists while the list is on screen.
+pub(super) fn latch_scroll(
+    list: &ScrollHandle,
+    page: &ScrollHandle,
+    latch: &std::rc::Rc<std::cell::Cell<Option<ScrollLatch>>>,
+) -> impl IntoElement {
+    let (list, page, latch) = (list.clone(), page.clone(), latch.clone());
+    canvas(
+        |_, _, _| {},
+        move |_, _, window, _| {
+            let (list, page, latch) = (list.clone(), page.clone(), latch.clone());
+            window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
+                if phase != DispatchPhase::Capture || e.source != ScrollSource::Pointer {
+                    return;
+                }
+                let over_list =
+                    list.bounds().contains(&e.position) && list.max_offset().y > Pixels::ZERO;
+                let route = if e.delta.precise() {
+                    if e.touch_phase == TouchPhase::Started {
+                        latch.set(Some(if over_list {
+                            ScrollLatch::List
+                        } else {
+                            ScrollLatch::Page
+                        }));
+                    }
+                    latch.get()
+                } else {
+                    // Wheel notches carry no gesture: decide per notch.
+                    latch.set(None);
+                    over_list.then_some(ScrollLatch::List)
+                };
+                let delta = e.delta.pixel_delta(window.line_height()).y;
+                match route {
+                    Some(ScrollLatch::List) => {
+                        let rest = scroll_by(&list, delta);
+                        if rest != Pixels::ZERO {
+                            scroll_by(&page, rest);
+                        }
+                    }
+                    Some(ScrollLatch::Page) if over_list => {
+                        scroll_by(&page, delta);
+                    }
+                    // Nothing nested under the pointer: the page's own scrolling applies.
+                    _ => return,
+                }
+                cx.stop_propagation();
+                window.refresh();
+            });
+        },
+    )
+    .absolute()
+    .size_0()
 }
 pub(super) fn note(copy: impl Into<SharedString>, t: Tokens) -> Div {
     div()
@@ -966,7 +1049,11 @@ impl SettingsContent {
         detail = detail.child(setting(
             "Models",
             "Add every model you want available for this provider, then choose the selected one.",
-            models.child(model_list),
+            models.child(model_list).child(latch_scroll(
+                &self.model_list_scroll,
+                &self.page_scroll,
+                &self.scroll_latch,
+            )),
             t,
         ));
         let config = div()
