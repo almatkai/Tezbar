@@ -258,6 +258,7 @@ impl NativeCore {
 
     /// Releases idle in-memory caches, SQLite buffers, and requests OS memory relief.
     pub async fn trim_idle_memory(&self) {
+        self.launcher.shrink_memory();
         let _ = self.knowledge.shrink_memory().await;
         trim_os_process_memory();
     }

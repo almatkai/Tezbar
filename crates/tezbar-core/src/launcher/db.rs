@@ -15,6 +15,7 @@ pub struct Database {
 }
 enum Message {
     Run(Job),
+    ShrinkMemory,
     Stop(tokio::sync::oneshot::Sender<()>),
 }
 type Job = Box<dyn FnOnce(Result<&mut Connection, String>) + Send>;
@@ -85,6 +86,12 @@ impl Database {
             })))
             .map_err(|_| "Launcher database stopped")?;
         rx.await.map_err(|e| e.to_string())?
+    }
+    pub(super) fn shrink_memory(&self) {
+        // Each connection owns a separate page cache on its worker thread.
+        for sender in [&self.reader_tx, &self.tx] {
+            let _ = sender.send(Message::ShrinkMemory);
+        }
     }
     pub async fn shutdown(&self) -> Result<(), String> {
         let mut replies = Vec::new();
@@ -171,6 +178,11 @@ fn run(
 ) {
     while let Ok(message) = rx.recv() {
         match message {
+            Message::ShrinkMemory => {
+                if let Ok(connection) = &db {
+                    let _ = connection.execute_batch("PRAGMA shrink_memory");
+                }
+            }
             Message::Run(job) => {
                 if db.is_err() {
                     db = reopen();

@@ -105,6 +105,10 @@ struct Inner {
     status: Mutex<Value>,
 }
 impl LauncherCore {
+    pub(crate) fn shrink_memory(&self) {
+        self.inner.db.shrink_memory();
+    }
+
     pub fn new(ctx: CoreContext) -> Self {
         Self {
             inner: Arc::new(Inner {
