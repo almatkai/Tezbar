@@ -107,6 +107,12 @@ pub enum Action {
     OpenTaskId(String),
     RetryNote,
     ReleaseVersion(String),
+    /// Notes: open (`true`) or close the ⌘K action list.
+    NoteActions(bool),
+    /// Notes: toggle an inline style over the editor selection.
+    NoteFormat(note_model::Style),
+    /// Notes: toggle a numbered (`true`) or bulleted list over the editor selection.
+    NoteList(bool),
 }
 #[derive(Clone)]
 enum Completion {
@@ -182,6 +188,8 @@ pub struct Utilities {
     focus: FocusHandle,
     scroll: UniformListScrollHandle,
     confirmation: Option<(Action, Vec<String>)>,
+    /// Notes ⌘K action list: `Some(highlighted row)` while it is open.
+    note_actions: Option<usize>,
     pub message: Option<String>,
     pub error: Option<String>,
     note_labels: BTreeMap<u64, NoteLabel>,
@@ -319,6 +327,7 @@ impl Utilities {
             focus: cx.focus_handle(),
             scroll: UniformListScrollHandle::new(),
             confirmation: None,
+            note_actions: None,
             message: None,
             error: None,
             note_labels: Default::default(),
@@ -357,6 +366,7 @@ impl Utilities {
         self.epoch += 1;
         self.clipboard_ui = Default::default();
         self.confirmation = None;
+        self.note_actions = None;
         self.fields.clear();
         self.field_subscriptions.clear();
         self.message = None;

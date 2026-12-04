@@ -1,9 +1,5 @@
 //! Notes' native editing projection. TextInput owns OS text/IME/selection, Document owns rich data.
-use crate::{
-    controls::{self, ButtonTone},
-    text_input::{ByteSelection, ExternalEdit, FieldOptions, StyledRange, TextInput},
-    tokens,
-};
+use crate::text_input::{ByteSelection, ExternalEdit, FieldOptions, StyledRange, TextInput};
 use gpui::{prelude::*, *};
 use tezbar_ui_model::notes::{Document, EditorSelection, Node, Style};
 #[derive(Clone, Debug)]
@@ -851,6 +847,22 @@ impl RichText {
         }
         w.focus(&self.input.focus_handle(cx), cx);
     }
+    /// Toggles a bulleted (`ordered == false`) or numbered list over the current selection.
+    pub fn list(&mut self, ordered: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.composing(cx) {
+            return;
+        }
+        let selection = model_selection(self.input.read(cx).selection_bytes());
+        cx.emit(Edit::List {
+            owner: self.owner,
+            ordered,
+            selection: SelectionChange {
+                before: selection,
+                after: selection,
+            },
+        });
+        w.focus(&self.input.focus_handle(cx), cx);
+    }
     fn key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         if self.composing(cx) {
             cx.propagate();
@@ -878,44 +890,13 @@ impl Focusable for RichText {
     }
 }
 impl Render for RichText {
-    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let t = tokens::tokens(w);
-        let mut bar = div().flex().gap(px(4.));
-        for (label, style) in [
-            ("Bold", Style::Bold),
-            ("Italic", Style::Italic),
-            ("Underline", Style::Underline),
-        ] {
-            bar = bar.child(
-                controls::button(label, label, ButtonTone::Ghost, false, t)
-                    .on_click(cx.listener(move |this, _, w, cx| this.format(style, w, cx))),
-            );
-        }
-        for (label, ordered) in [("Bulleted list", false), ("Numbered list", true)] {
-            bar = bar.child(
-                controls::button(label, label, ButtonTone::Ghost, false, t).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        if !this.composing(cx) {
-                            let selection = model_selection(this.input.read(cx).selection_bytes());
-                            cx.emit(Edit::List {
-                                owner: this.owner,
-                                ordered,
-                                selection: SelectionChange {
-                                    before: selection,
-                                    after: selection,
-                                },
-                            });
-                        }
-                    },
-                )),
-            );
-        }
+    fn render(&mut self, _w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Formatting commands live in the host's ⌘K action list, not an inline toolbar.
         div()
             .flex()
             .flex_col()
             .size_full()
             .on_key_down(cx.listener(Self::key))
-            .child(bar)
             .child(
                 div()
                     .id("rich-text-scroll")

@@ -261,6 +261,22 @@ impl Utilities {
                 self.notes.retry(self.now());
                 self.tick(cx);
             }
+            Action::NoteFormat(style) => {
+                if !self.note_editing {
+                    self.set_note_editing(true, w, cx);
+                }
+                if self.note_editing {
+                    self.editor.update(cx, |e, cx| e.format(style, w, cx));
+                }
+            }
+            Action::NoteList(ordered) => {
+                if !self.note_editing {
+                    self.set_note_editing(true, w, cx);
+                }
+                if self.note_editing {
+                    self.editor.update(cx, |e, cx| e.list(ordered, w, cx));
+                }
+            }
             _ => {}
         }
     }

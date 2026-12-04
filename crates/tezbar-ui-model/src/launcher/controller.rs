@@ -22,6 +22,8 @@ pub enum Input {
         rank: usize,
     },
     Move(isize),
+    /// ⌘N "Save note": store the typed query as a quick note, whatever row is selected.
+    SaveNote(String),
     ActivationComplete {
         ticket: u64,
         result: Result<(), String>,
@@ -189,7 +191,10 @@ impl Launcher {
     fn activation_for_row(&mut self, row: Arc<Row>, rank: usize) -> Vec<Effect> {
         self.ticket += 1;
         self.activation = Some((self.ticket, self.session.generation));
-        let mut out = if row.category == "quick-notes" {
+        // "Add quick note" rows share the quick-notes category but carry an AddNote action
+        // to execute; only saved-note rows open the Notes surface.
+        let mut out = if row.category == "quick-notes" && !matches!(row.action, Action::AddNote { .. })
+        {
             if let Some(id) = row.id.strip_prefix("note:").and_then(|id| id.parse().ok()) {
                 vec![Effect::OpenNote {
                     ticket: self.ticket,
@@ -356,6 +361,25 @@ impl Launcher {
                     self.session.cancel_enter();
                     self.session.activating = true;
                     out.extend(self.activation_for_row(Arc::new(row), rank));
+                }
+            }
+            Input::SaveNote(text) => {
+                let text = text.trim().to_owned();
+                if self.visible && !self.composing && !self.session.activating && !text.is_empty()
+                {
+                    self.session.cancel_enter();
+                    self.session.activating = true;
+                    let row = Row {
+                        id: format!("note-add:{text}"),
+                        title: format!("Add quick note: {text}"),
+                        subtitle: "Quick notes".into(),
+                        category: "quick-notes".into(),
+                        score: 0.,
+                        action: Action::AddNote { text },
+                        icon_data_url: None,
+                        ephemeral: true,
+                    };
+                    out.extend(self.activation_for_row(Arc::new(row), 0));
                 }
             }
             Input::Move(delta) => {
@@ -1080,6 +1104,43 @@ mod opus_repairs {
             l.update(Input::Enter { repeat: false }, 10)[0],
             Effect::OpenNote { note_id: 123, .. }
         ));
+    }
+    #[test]
+    fn add_quick_note_row_executes_instead_of_failing_note_identity() {
+        let mut l = Launcher::default();
+        l.update(Input::Show, 0);
+        l.update(Input::Edit("buy milk".into()), 0);
+        l.update(Input::Tick, 8);
+        let mut r = Row::command("x", "Add quick note: buy milk");
+        r.id = "note-add:buy milk".into();
+        r.category = "quick-notes".into();
+        r.action = Action::AddNote {
+            text: "buy milk".into(),
+        };
+        result(&mut l, vec![r], 9);
+        let out = l.update(Input::Enter { repeat: false }, 10);
+        assert!(l.error.is_none(), "{:?}", l.error);
+        assert!(out.iter().any(|e| matches!(
+            e,
+            Effect::Execute { action: Action::AddNote { text }, .. } if text == "buy milk"
+        )));
+    }
+    #[test]
+    fn save_note_shortcut_stores_typed_text_whatever_row_is_selected() {
+        let mut l = Launcher::default();
+        l.update(Input::Show, 0);
+        l.update(Input::Edit("ЗАМЕТКА".into()), 0);
+        l.update(Input::Tick, 8);
+        result(&mut l, vec![Row::command("x", "Deep Search")], 9);
+        let out = l.update(Input::SaveNote("  ЗАМЕТКА ".into()), 10);
+        assert!(out.iter().any(|e| matches!(
+            e,
+            Effect::Execute { action: Action::AddNote { text }, .. } if text == "ЗАМЕТКА"
+        )));
+        assert!(l
+            .update(Input::SaveNote("   ".into()), 11)
+            .iter()
+            .all(|e| !matches!(e, Effect::Execute { .. })));
     }
 }
 
