@@ -305,7 +305,7 @@ const SELECT:&str="SELECT d.id,d.category,d.title,d.subtitle,d.action_json,d.upd
 const FTS_SELECT_BUILTIN: &str = "WITH selected AS MATERIALIZED (SELECT rowid,bm25(documents_fts,5.0,2.0,1.0) AS score FROM documents_fts WHERE documents_fts MATCH ? ORDER BY score,rowid LIMIT 160) SELECT d.id,d.category,d.title,d.subtitle,d.action_json,d.updated_at,d.popularity,selected.score FROM selected JOIN documents d ON d.rowid=selected.rowid ORDER BY selected.score,selected.rowid";
 const FTS_SELECT: &str = "WITH selected AS MATERIALIZED (SELECT f.rowid,tezbar_bm25(documents_fts,sz.sz,5.0,2.0,1.0) AS score FROM documents_fts f LEFT JOIN documents_fts_docsize sz ON sz.id=f.rowid WHERE documents_fts MATCH ? ORDER BY score,f.rowid LIMIT 160) SELECT d.id,d.category,d.title,d.subtitle,d.action_json,d.updated_at,d.popularity,selected.score FROM selected JOIN documents d ON d.rowid=selected.rowid ORDER BY selected.score,selected.rowid";
 fn fts_select() -> &'static str {
-    if crate::fts_rank::supported() { FTS_SELECT } else { FTS_SELECT_BUILTIN }
+    if crate::fts_rank::launcher_supported() { FTS_SELECT } else { FTS_SELECT_BUILTIN }
 }
 // Candidate pages are internal, not IPC JSON. Keep them typed until the final
 // result cap: broad/fuzzy searches discard most rows before serialization.
@@ -902,7 +902,10 @@ mod reader_tests {
     fn production_search_selects_joined_rank_only_on_qualified_target() {
         // Bundled engine is 3.46.0; an upgrade must requalify (and update) this.
         assert_eq!(rusqlite::version_number(), 3_046_000);
-        let qualified = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+        let qualified = cfg!(any(
+            all(target_os = "macos", target_arch = "aarch64"),
+            all(target_os = "windows", target_arch = "x86_64", target_env = "msvc", not(debug_assertions))
+        ));
         assert_eq!(fts_select() == FTS_SELECT, qualified);
         assert_eq!(fts_select() == FTS_SELECT_BUILTIN, !qualified);
         // The function stays registered everywhere so these oracles run in CI.

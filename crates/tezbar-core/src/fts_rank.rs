@@ -20,15 +20,18 @@ fn engine_supported() -> bool {
     rusqlite::version_number() == 3_046_000
 }
 
-/// Bit-exact score/tie parity has only been executed for optimized builds on
-/// macOS arm64 (AppleClang). Other targets compile and register the function so
-/// the strict oracle tests run there, but production queries keep built-in BM25
-/// until that target's shipping profile is requalified.
+/// Both knowledge and launcher ranking are qualified on macOS arm64.
 const QUALIFIED_TARGET: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
 
 /// Whether production queries use the joined document-size rank.
 pub(super) fn supported() -> bool {
     QUALIFIED_TARGET && engine_supported()
+}
+
+/// Windows qualification covers the launcher's weights and ordered result oracle.
+pub(super) fn launcher_supported() -> bool {
+    let windows_release = cfg!(all(target_os = "windows", target_arch = "x86_64", target_env = "msvc", not(debug_assertions)));
+    (QUALIFIED_TARGET || windows_release) && engine_supported()
 }
 
 /// Registers `tezbar_bm25` for the qualified engine on every target.
