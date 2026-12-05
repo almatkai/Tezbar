@@ -2572,3 +2572,29 @@ fn scrolling_past_the_end_of_the_model_list_moves_the_page(cx: &mut TestAppConte
         "a gesture past the list's end scrolls the page"
     );
 }
+#[gpui::test]
+fn escape_closes_settings_when_nothing_was_focused(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let store = SettingsStore::new(fixture());
+    let closes = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = closes.clone();
+    let (view, cx) = cx.add_window_view(|w, cx| {
+        let v = SettingsContent::new(store, &UiState::default(), w, cx);
+        let sub = cx.subscribe(&cx.entity(), move |_, _, e: &SettingsEffect, _| {
+            if matches!(e, SettingsEffect::Close) {
+                count.set(count.get() + 1)
+            }
+        });
+        std::mem::forget(sub);
+        v
+    });
+    cx.update(|w, cx| view.update(cx, |v, cx| v.activate(w, cx)));
+    settle(&rt, cx);
+    // A freshly opened window, or one whose focused field went away, has no
+    // focused element inside Settings.
+    cx.update(|w, cx| w.blur(cx));
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    settle(&rt, cx);
+    assert_eq!(closes.get(), 1, "Escape did not close Settings");
+}

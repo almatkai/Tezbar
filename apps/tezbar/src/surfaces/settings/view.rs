@@ -311,6 +311,19 @@ impl Render for SettingsContent {
                 })
                 .into_any_element();
         }
+        // Keys reach only the focused element's ancestors. With no focus, or a
+        // focused field that is no longer drawn, Escape and Tab went nowhere.
+        // Focus that changed since the last frame gets one frame to appear.
+        let focused = w.focused(cx);
+        let lost = focused.as_ref().map_or(true, |f| {
+            self.last_focus.as_ref() == Some(f) && !self.focus.contains_focused(w, cx)
+        });
+        self.last_focus = if lost {
+            w.focus(&self.focus, cx);
+            Some(self.focus.clone())
+        } else {
+            focused
+        };
         let mut tabs = div()
             .id("settings-tabs")
             .role(Role::TabList)

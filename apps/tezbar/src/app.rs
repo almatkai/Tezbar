@@ -399,7 +399,12 @@ impl Owner {
         match cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(settings_bounds)),
-                titlebar: None,
+                // macOS keeps its close/minimise/zoom buttons over our own heading.
+                titlebar: cfg!(target_os = "macos").then(|| TitlebarOptions {
+                    title: Some("Tezbar Settings".into()),
+                    appears_transparent: true,
+                    traffic_light_position: Some(point(px(14.), px(14.))),
+                }),
                 window_background: if cfg!(target_os = "macos") {
                     WindowBackgroundAppearance::Blurred
                 } else {
