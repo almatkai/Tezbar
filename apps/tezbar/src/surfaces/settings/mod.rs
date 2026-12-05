@@ -327,6 +327,8 @@ pub struct SettingsContent {
     menu: Option<String>,
     dialog_restore: Option<FocusHandle>,
     dialog_focus: FocusHandle,
+    /// Focus seen by the previous render, to spot focus left on a vanished element.
+    last_focus: Option<FocusHandle>,
     secret_slots: BTreeMap<String, Vec<settings::contributions::SecretDescriptor>>,
     oauth_sessions: BTreeMap<(String, String), u64>,
     review: Option<Value>,
@@ -412,6 +414,7 @@ impl SettingsContent {
             menu: None,
             dialog_restore: None,
             dialog_focus: cx.focus_handle(),
+            last_focus: None,
             secret_slots: BTreeMap::new(),
             oauth_sessions: BTreeMap::new(),
             review: None,
