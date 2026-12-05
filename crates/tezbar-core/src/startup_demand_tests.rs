@@ -225,6 +225,8 @@ async fn first_js_use_starts_one_worker_and_live_sessions_reuse_it() {
     let session = reply["sessionId"].as_str().unwrap();
     assert_eq!(attempts(&events), 1);
     assert!(core.extensions.worker_running().await);
+    // A live view must keep working after the worker's idle grace period.
+    tokio::time::sleep(Duration::from_secs(3)).await;
     for channel in [
         "extension:refresh-session",
         "extension:search-text-changed",
@@ -255,7 +257,8 @@ async fn first_js_use_starts_one_worker_and_live_sessions_reuse_it() {
         while core.extensions.worker_running().await {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
-    }).await;
+    })
+    .await;
     stale_controls(&core, &events, 1).await;
     let reply = bounded(core.request("extension:run-command", &run))
         .await

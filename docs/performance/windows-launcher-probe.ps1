@@ -1,6 +1,8 @@
+[CmdletBinding(DefaultParameterSetName="FreshIdle")]
 param(
     [Parameter(Mandatory)][string]$InstallDirectory,
-    [switch]$Idle
+    [Parameter(ParameterSetName="FreshIdle")][switch]$Idle,
+    [Parameter(ParameterSetName="ExtensionIdle")][switch]$ExtensionIdle
 )
 
 $ErrorActionPreference = 'Stop'
@@ -66,6 +68,13 @@ $profileRoot = Join-Path ([IO.Path]::GetTempPath()) ('tezbar-probe-' + [guid]::N
 [void][IO.Directory]::CreateDirectory((Join-Path $profileRoot 'config'))
 [IO.File]::WriteAllText((Join-Path $profileRoot '.tezbar-native-preview'), "com.tezbar.preview.native`n")
 [IO.File]::WriteAllText((Join-Path $profileRoot 'config/config.json'), '{"hasCompletedOnboarding":true}')
+if ($ExtensionIdle) {
+    $fixture = Join-Path $PSScriptRoot '..\..\tests\fixtures\extensions'
+    $extension = Join-Path $profileRoot 'data\extensions\m09-native-fixtures'
+    [void][IO.Directory]::CreateDirectory($extension)
+    Copy-Item -LiteralPath (Join-Path $fixture 'src') -Destination $extension -Recurse
+    Copy-Item -LiteralPath (Join-Path $fixture 'package.json') -Destination $extension
+}
 $launch = [Diagnostics.ProcessStartInfo]::new()
 $launch.FileName = $exe
 $launch.UseShellExecute = $false
@@ -103,6 +112,65 @@ try {
     }
     $result.searchFieldReadyMs = $clock.Elapsed.TotalMilliseconds
     $listItem = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
+    if ($ExtensionIdle) {
+        foreach ($char in 'Fixture List'.ToCharArray()) {
+            if (![TezbarProbeWindow]::PostMessage($window, 0x102, [IntPtr][int]$char, [IntPtr]1)) { throw 'Character input failed' }
+        }
+        $clock.Restart()
+        do {
+            $rows = $root.FindAll($tree, $listItem)
+            if ($rows.Count -and $rows[0].Current.Name -eq 'Fixture List') { break }
+            if ($clock.Elapsed.TotalSeconds -gt 15) { throw 'Extension fixture missing from launcher results' }
+            Start-Sleep -Milliseconds 50
+        } while ($true)
+        Send-Key $window 13
+        $clock.Restart()
+        $item = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Item 0')
+        while (!$root.FindFirst($tree, $item)) {
+            if ($clock.Elapsed.TotalSeconds -gt 120) { throw 'Extension did not render its list' }
+            Start-Sleep -Milliseconds 50
+        }
+        $result.extensionReadyMs = $clock.Elapsed.TotalMilliseconds
+        Send-Key $window 27
+        $clock.Restart()
+        while (!$root.FindFirst($tree, $edit)) {
+            if ($clock.Elapsed.TotalSeconds -gt 15) { throw 'Extension did not return to the launcher' }
+            Start-Sleep -Milliseconds 25
+        }
+        if (![TezbarProbeWindow]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)) { throw 'Close-to-hide failed' }
+        $clock.Restart()
+        while ([TezbarProbeWindow]::Find($app.Id, [IntPtr]::Zero) -ne [IntPtr]::Zero) {
+            if ($clock.Elapsed.TotalSeconds -gt 10) { throw 'Launcher remained visible' }
+            Start-Sleep -Milliseconds 10
+        }
+        Start-Sleep -Seconds 60
+        $app.Refresh()
+        $result.appWorkingSetBytes = $app.WorkingSet64
+        $result.appPrivateBytes = $app.PrivateMemorySize64
+        $result.treeWorkingSetBytes = $result.appWorkingSetBytes
+        $result.treePrivateBytes = $result.appPrivateBytes
+        $result.descendants = @()
+        $processes = Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name
+        $parents = @($app.Id)
+        while ($parents.Count) {
+            $children = @($processes | Where-Object { $parents -contains $_.ParentProcessId })
+            $parents = @($children | ForEach-Object ProcessId)
+            foreach ($child in $children) {
+                $process = Get-Process -Id $child.ProcessId -ErrorAction SilentlyContinue
+                if (!$process) { continue }
+                $result.descendants += [pscustomobject]@{
+                    name = $child.Name
+                    workingSetBytes = $process.WorkingSet64
+                    privateBytes = $process.PrivateMemorySize64
+                }
+                $result.treeWorkingSetBytes += $process.WorkingSet64
+                $result.treePrivateBytes += $process.PrivateMemorySize64
+                $process.Dispose()
+            }
+        }
+        [pscustomobject]$result | ConvertTo-Json -Depth 4
+        return
+    }
     $queries = [ordered]@{ clipboard = 'Clipboard History'; snippets = 'Snippets'; vault = 'Open Vault'; disk = 'Show Disk Usage'; settings = 'Open Settings' }
     $samples = @()
     $previous = ''
@@ -125,7 +193,7 @@ try {
     }
     $ordered = @($samples | Sort-Object)
     $result.querySamplesMs = $samples
-    $result.queryP50Ms = $ordered[9]
+    $result.queryP50Ms = ($ordered[9] + $ordered[10]) / 2
     $result.queryP95Ms = $ordered[18]
     if ($rows[0] -ne 'Open Settings') { throw 'Unexpected first Settings result' }
     $clock.Restart()

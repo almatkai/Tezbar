@@ -1175,6 +1175,30 @@ async fn read_frame<R: AsyncBufRead + Unpin>(reader: &mut R) -> Result<Option<Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cancelled_request_keeps_sent_work_busy_until_reply() {
+        let activity = Arc::new(Activity::default());
+        let pending = Pending::default();
+        let sessions = Sessions::default();
+        for sent in [false, true] {
+            let lease = activity.enter();
+            let (reply, _receiver) = oneshot::channel();
+            pending.lock().unwrap().insert("install".into(), reply);
+            drop(PendingRequest {
+                id: "install".into(),
+                pending: pending.clone(),
+                runs: Default::default(),
+                sent,
+            });
+            assert!(!activity.unused(&pending, &sessions));
+            drop(lease);
+            assert_eq!(activity.unused(&pending, &sessions), !sent);
+            pending.lock().unwrap().remove("install");
+            assert!(activity.unused(&pending, &sessions));
+        }
+    }
+
     #[tokio::test]
     async fn framing_preserves_unicode_and_rejects_truncation() {
         let payload = "{\"text\":\"Қазақша\u{2028}日本語\"}\n";
