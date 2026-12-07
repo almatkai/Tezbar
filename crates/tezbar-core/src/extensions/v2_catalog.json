@@ -1863,7 +1863,7 @@
     "id": "com.tezbar.native.google-calendar",
     "slug": "google-calendar",
     "name": "Google Calendar",
-    "version": "1.4.5",
+    "version": "1.4.6",
     "description": "Manage your Google calendar easily. Create events, search contacts, and check out your upcoming schedule.",
     "author": "thomas",
     "icon": "resources/icon.png",
@@ -2062,16 +2062,16 @@
     ],
     "artifacts": {
       "aarch64-apple-darwin": {
-        "url": "https://github.com/almatkai/google-calendar/releases/download/v1.4.5/google-calendar-aarch64-apple-darwin.zip",
-        "sha256": "e8702e1d8ad5622530cc4b68c196defb3231aee87cf730c1b7b0794d43fb7315",
+        "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.28/google-calendar-aarch64-apple-darwin.zip",
+        "sha256": "990d5c51367aa430456c782d50c381811dc96e0f971d192791aadd03396aef7e",
         "executable": "bin/tezbar-google-calendar",
-        "executableSha256": "c396ea0e931a428256014a45097d850b1329c618f4674d64259d24632c30f7c0"
+        "executableSha256": "5dd4df9842f07a88a6226e3dce9f83117d32195c995f835187b1b58edfa88e4c"
       },
       "x86_64-pc-windows-msvc": {
-        "url": "https://github.com/almatkai/google-calendar/releases/download/v1.4.5/google-calendar-x86_64-pc-windows-msvc.zip",
-        "sha256": "0b28afc642361a10c3c7e2eaedb587118578fe5976e1581ef4f572c416931a94",
+        "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.28/google-calendar-x86_64-pc-windows-msvc.zip",
+        "sha256": "3bf7848014cbb2442a23a56b1dac33ebd7bdbd1c328b903c6c3bc71268113d38",
         "executable": "bin/tezbar-google-calendar.exe",
-        "executableSha256": "f8e67e45a159cf14a8adb8314ffad762f91912491961def9c64a76779a36c071"
+        "executableSha256": "79d18fd097025f0d95850832dc287f1da821b9f4536fd655008a5d73deaf1f4d"
       }
     },
     "migrationPaths": {
@@ -22647,5 +22647,570 @@
     ],
     "minHostVersion": "0.3.0-beta.12",
     "repository": "https://github.com/almatkai/apple-reminders"
+  },
+  {
+    "schemaVersion": 3,
+    "id": "com.tezbar.native.gmail",
+    "slug": "gmail",
+    "name": "Gmail",
+    "description": "Read, search and manage your Gmail inbox, drafts, archive, spam and trash, and see unread emails in the menu bar.",
+    "version": "0.1.1",
+    "runtime": "rust",
+    "execution": "process",
+    "protocolVersion": 1,
+    "icon": "resources/gmail.png",
+    "platforms": [
+      "macOS",
+      "Windows"
+    ],
+    "replaces": [
+      "raycast.gmail",
+      "com.tezbar.gmail"
+    ],
+    "commands": [
+      {
+        "name": "mails",
+        "title": "List Mails",
+        "description": "Get the inbox",
+        "subtitle": "Gmail",
+        "mode": "view",
+        "arguments": [
+          {
+            "name": "query",
+            "placeholder": "Query",
+            "type": "text",
+            "required": false
+          }
+        ],
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 60000,
+        "refreshMs": null
+      },
+      {
+        "name": "unread",
+        "title": "List Unread",
+        "subtitle": "Gmail",
+        "description": "Get unread Mails",
+        "mode": "view",
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 60000,
+        "refreshMs": null
+      },
+      {
+        "name": "drafts",
+        "title": "List Drafts",
+        "subtitle": "Gmail",
+        "description": "Get unread Mails",
+        "mode": "view",
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 60000,
+        "refreshMs": null
+      },
+      {
+        "name": "trash",
+        "title": "List Trash",
+        "subtitle": "Gmail",
+        "description": "Get Mails from Trash",
+        "mode": "view",
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 60000,
+        "refreshMs": null
+      },
+      {
+        "name": "archive",
+        "title": "List Archive",
+        "subtitle": "Gmail",
+        "description": "Get Mails from Archive",
+        "mode": "view",
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 60000,
+        "refreshMs": null
+      },
+      {
+        "name": "spam",
+        "title": "List Spam",
+        "subtitle": "Gmail",
+        "description": "Get Mails from Spam Folder",
+        "mode": "view",
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 60000,
+        "refreshMs": null
+      },
+      {
+        "name": "newwebmail",
+        "title": "New Web Mail",
+        "subtitle": "Gmail",
+        "description": "Open a new EMail in the Browser",
+        "mode": "no-view",
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 60000,
+        "refreshMs": null
+      },
+      {
+        "name": "openinbrowser",
+        "title": "Open in Browser",
+        "subtitle": "Gmail",
+        "description": "Open your account in the Browser",
+        "mode": "no-view",
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 60000,
+        "refreshMs": null
+      },
+      {
+        "name": "unreadmailsmenu",
+        "title": "Unread Menu",
+        "subtitle": "Gmail",
+        "description": "Show unread Mails in the Menubar",
+        "mode": "menu-bar",
+        "preferences": [
+          {
+            "name": "showAlways",
+            "description": "Always show the menu, regardless of the number of unread emails",
+            "type": "checkbox",
+            "required": false,
+            "title": "Appearance",
+            "label": "Show Always",
+            "default": true
+          }
+        ],
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 60000,
+        "refreshMs": 600000
+      }
+    ],
+    "preferences": [],
+    "capabilities": [
+      "shell.open",
+      "window.suppressBlur",
+      "window.launchCommand",
+      "clipboard.write",
+      "tray.set",
+      "tray.remove",
+      "background.retain",
+      "background.release",
+      "dialog.confirm",
+      "settings.open"
+    ],
+    "repository": "https://github.com/raycast/extensions",
+    "artifacts": {
+      "aarch64-apple-darwin": {
+        "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.28/gmail-aarch64-apple-darwin.zip",
+        "sha256": "b234b735133b220ca46f612c91801ea043f809a2036564f80b101a4343a8a97b",
+        "executable": "bin/gmail",
+        "executableSha256": "be47a9d8086f0ec2059ad754403a5102b12a0b5b7a9917e50ca4a67e59582206"
+      },
+      "x86_64-pc-windows-msvc": {
+        "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.28/gmail-x86_64-pc-windows-msvc.zip",
+        "sha256": "f145c2fd4c925ab6783e658dd656e166c3ae7d252cd6e251533d5f68880b16b0",
+        "executable": "bin/gmail.exe",
+        "executableSha256": "a1f6cff6c85146b9fb251aa5ab6ab656d64913a8392db410c5a5e334e407cf8b"
+      }
+    },
+    "files": {}
+  },
+  {
+    "schemaVersion": 3,
+    "id": "com.tezbar.native.google-workspace",
+    "slug": "google-workspace",
+    "name": "Google Workspace",
+    "description": "Search and download Google Drive files, create Google Docs, Sheets, Slides and Forms, and see starred files in the menu bar.",
+    "version": "0.1.1",
+    "runtime": "rust",
+    "execution": "process",
+    "protocolVersion": 1,
+    "icon": "resources/google-logo.png",
+    "platforms": [
+      "macOS",
+      "Windows"
+    ],
+    "replaces": [
+      "raycast.google-workspace",
+      "com.tezbar.google-workspace"
+    ],
+    "commands": [
+      {
+        "name": "create-google-document",
+        "title": "Create Google Document",
+        "description": "Create a new Google document",
+        "icon": "resources/google-docs.png",
+        "mode": "no-view",
+        "arguments": [
+          {
+            "name": "title",
+            "placeholder": "Title",
+            "type": "text",
+            "required": false
+          }
+        ],
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 60000,
+        "refreshMs": null
+      },
+      {
+        "name": "create-google-spreadsheet",
+        "title": "Create Google Spreadsheet",
+        "description": "Create a new Google spreadsheet",
+        "icon": "resources/google-sheets.png",
+        "mode": "no-view",
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 60000,
+        "refreshMs": null
+      },
+      {
+        "name": "create-google-presentation",
+        "title": "Create Google Presentation",
+        "description": "Create a new Google presentation",
+        "icon": "resources/google-slides.png",
+        "mode": "no-view",
+        "arguments": [
+          {
+            "name": "title",
+            "placeholder": "Title",
+            "type": "text",
+            "required": false
+          }
+        ],
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 60000,
+        "refreshMs": null
+      },
+      {
+        "name": "create-google-form",
+        "title": "Create Google Form",
+        "description": "Create a new Google form",
+        "icon": "resources/google-forms.png",
+        "mode": "no-view",
+        "arguments": [
+          {
+            "name": "title",
+            "placeholder": "Title",
+            "type": "text",
+            "required": false
+          }
+        ],
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 60000,
+        "refreshMs": null
+      },
+      {
+        "name": "open-google-drive-home",
+        "title": "Open Google Drive Home",
+        "description": "Open Google Drive in your default browser",
+        "icon": "resources/google-drive.png",
+        "mode": "no-view",
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 60000,
+        "refreshMs": null
+      },
+      {
+        "name": "search-google-drive-files",
+        "title": "Search Google Drive",
+        "description": "Search files in your Google Drive",
+        "icon": "resources/google-drive.png",
+        "mode": "view",
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 120000,
+        "refreshMs": null
+      },
+      {
+        "name": "download-google-drive-file",
+        "title": "Download Google Drive File",
+        "description": "Download a file or folder from your Google Drive by searching for it or pasting its link",
+        "icon": "resources/google-drive.png",
+        "mode": "view",
+        "arguments": [
+          {
+            "name": "link",
+            "placeholder": "Link",
+            "type": "text",
+            "required": false
+          }
+        ],
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 120000,
+        "refreshMs": null
+      },
+      {
+        "name": "starred-google-drive-files-menubar",
+        "title": "Starred Google Drive Files",
+        "description": "List your starred Google Drive files in the Menu Bar",
+        "icon": "resources/google-drive.png",
+        "mode": "menu-bar",
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 60000,
+        "refreshMs": 900000
+      }
+    ],
+    "preferences": [
+      {
+        "name": "displayFilePath",
+        "type": "checkbox",
+        "required": false,
+        "default": false,
+        "description": "This may slow down your search results.",
+        "label": "Display file path in search results"
+      },
+      {
+        "name": "preferredBrowser",
+        "type": "dropdown",
+        "required": false,
+        "title": "Preferred Browser",
+        "description": "Select the browser to open Google Drive files in. Note: Login will always use the default browser.",
+        "default": "",
+        "data": [
+          {
+            "title": "Default",
+            "value": ""
+          },
+          {
+            "title": "Google Chrome",
+            "value": "Google Chrome"
+          },
+          {
+            "title": "Safari",
+            "value": "Safari"
+          },
+          {
+            "title": "Firefox",
+            "value": "Firefox"
+          },
+          {
+            "title": "Microsoft Edge",
+            "value": "Microsoft Edge"
+          },
+          {
+            "title": "Arc",
+            "value": "Arc"
+          },
+          {
+            "title": "Brave Browser",
+            "value": "Brave Browser"
+          }
+        ]
+      }
+    ],
+    "capabilities": [
+      "shell.open",
+      "window.suppressBlur",
+      "window.launchCommand",
+      "clipboard.write",
+      "tray.set",
+      "tray.remove",
+      "background.retain",
+      "background.release",
+      "shell.openWithApp",
+      "shell.reveal",
+      "apps.list"
+    ],
+    "repository": "https://github.com/raycast/extensions",
+    "artifacts": {
+      "aarch64-apple-darwin": {
+        "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.28/google-workspace-aarch64-apple-darwin.zip",
+        "sha256": "d4ec946e736d8039d0adf460cb3e851ab6eb44a712f029f41c5c377eb69d1cc8",
+        "executable": "bin/google-workspace",
+        "executableSha256": "489a002a5bb397b74e3009535ae7c1ef022042c3587efe3adaf68a9a474a0fa1"
+      },
+      "x86_64-pc-windows-msvc": {
+        "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.28/google-workspace-x86_64-pc-windows-msvc.zip",
+        "sha256": "9669f66da84897e5fe19098ec14cf56448e20381e188793c41cfa774e9b4503a",
+        "executable": "bin/google-workspace.exe",
+        "executableSha256": "65d9362679a8988b7a0c263665133fadf56b45935c67fc1cd89a160309cf39c2"
+      }
+    },
+    "files": {}
+  },
+  {
+    "schemaVersion": 3,
+    "id": "com.tezbar.native.google-meet",
+    "slug": "google-meet",
+    "name": "Google Meet",
+    "description": "Create a Google Meet room, copy its link, and optionally open it.",
+    "version": "0.1.1",
+    "runtime": "rust",
+    "execution": "process",
+    "protocolVersion": 1,
+    "platforms": [
+      "macOS",
+      "Windows"
+    ],
+    "replaces": [
+      "raycast.google-meet",
+      "com.tezbar.google-meet"
+    ],
+    "commands": [
+      {
+        "name": "default-profile",
+        "title": "Create Meet",
+        "subtitle": "Google Meet",
+        "description": "Create and open a meeting using your default Google account.",
+        "mode": "no-view",
+        "platforms": [
+          "macOS",
+          "Windows"
+        ],
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 60000,
+        "refreshMs": null
+      },
+      {
+        "name": "default-profile-and-refocus",
+        "title": "Create Meet and Refocus",
+        "subtitle": "Google Meet",
+        "description": "Create a meeting, copy its link, and return to your previous app.",
+        "mode": "no-view",
+        "platforms": [
+          "macOS",
+          "Windows"
+        ],
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 60000,
+        "refreshMs": null
+      },
+      {
+        "name": "manual-profile",
+        "title": "Create Meet with Specified Profile",
+        "subtitle": "Google Meet",
+        "description": "Choose a connected Google account, then create and open a meeting.",
+        "mode": "view",
+        "platforms": [
+          "macOS",
+          "Windows"
+        ],
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 60000,
+        "refreshMs": null
+      },
+      {
+        "name": "manual-profile-and-refocus",
+        "title": "Create Meet and Refocus with Specified Profile",
+        "subtitle": "Google Meet",
+        "description": "Choose a connected Google account, copy a new meeting link, and return to your previous app.",
+        "mode": "view",
+        "platforms": [
+          "macOS",
+          "Windows"
+        ],
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 60000,
+        "refreshMs": null
+      }
+    ],
+    "preferences": [
+      {
+        "name": "preferredBrowser",
+        "title": "Preferred Browser",
+        "description": "Optional browser to open after creating a Meet room.",
+        "type": "appPicker",
+        "required": false
+      }
+    ],
+    "capabilities": [
+      "clipboard.write",
+      "shell.open",
+      "shell.openWithApp",
+      "window.visibility",
+      "window.suppressBlur"
+    ],
+    "repository": "https://github.com/raycast/extensions",
+    "artifacts": {
+      "aarch64-apple-darwin": {
+        "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.28/google-meet-aarch64-apple-darwin.zip",
+        "sha256": "34ec56d96bbd2ff331063e02766001373ab250f912e605cdc9c0f52036190c3c",
+        "executable": "bin/google-meet",
+        "executableSha256": "ed4a2a9d72013a2a59dcd8c5ad2efb4f591c7e2caef80865e56ae3b29070fbda"
+      },
+      "x86_64-pc-windows-msvc": {
+        "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.28/google-meet-x86_64-pc-windows-msvc.zip",
+        "sha256": "8799ed1021ac4a0d1d039fa25afebe427d1ee6eab78ec141b04393210b3996f2",
+        "executable": "bin/google-meet.exe",
+        "executableSha256": "8aecc314f2387eb08b02b96dff5e45956529304d8a9a36c14238332f6da96fde"
+      }
+    },
+    "files": {}
+  },
+  {
+    "schemaVersion": 3,
+    "id": "com.tezbar.native.google-tasks",
+    "slug": "google-tasks",
+    "name": "Google Tasks",
+    "description": "View, create, edit and complete tasks across your Google Task lists.",
+    "version": "0.1.1",
+    "runtime": "rust",
+    "execution": "process",
+    "protocolVersion": 1,
+    "icon": "resources/google-tasks.png",
+    "platforms": [
+      "macOS",
+      "Windows"
+    ],
+    "replaces": [
+      "raycast.google-tasks",
+      "com.tezbar.google-tasks"
+    ],
+    "commands": [
+      {
+        "name": "view-lists",
+        "title": "View Tasks",
+        "description": "View tasks across your Google Task lists",
+        "mode": "view",
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 120000,
+        "refreshMs": null
+      },
+      {
+        "name": "create-task",
+        "title": "Create Task",
+        "description": "Quickly create a new task",
+        "mode": "view",
+        "runtime": "rust",
+        "concurrency": "serialize",
+        "timeoutMs": 120000,
+        "refreshMs": null
+      }
+    ],
+    "capabilities": [
+      "shell.open",
+      "window.suppressBlur",
+      "clipboard.write",
+      "dialog.confirm"
+    ],
+    "repository": "https://github.com/raycast/extensions",
+    "artifacts": {
+      "aarch64-apple-darwin": {
+        "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.28/google-tasks-aarch64-apple-darwin.zip",
+        "sha256": "51e379c5d5ea624c309c4e096e1af81ea1aa98e9e58c2d38575443e6d017946c",
+        "executable": "bin/google-tasks",
+        "executableSha256": "0d6731b9b5bd5e5cb3efdd2bd9caa56093a55997e16ee881eb74f3dcbc7648d2"
+      },
+      "x86_64-pc-windows-msvc": {
+        "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.28/google-tasks-x86_64-pc-windows-msvc.zip",
+        "sha256": "87ccc0fe1bf438a5392215bc4dbee04941c590a066cf1b53719ed9e8a11ac21e",
+        "executable": "bin/google-tasks.exe",
+        "executableSha256": "23fa887d2d469c52c28910061ad03ca43025254d39973fab9eb710ce0a8e95ea"
+      }
+    },
+    "files": {}
   }
 ]

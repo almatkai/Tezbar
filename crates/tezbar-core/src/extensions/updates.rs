@@ -279,18 +279,18 @@ mod tests {
     }
 
     #[test]
-    fn bundled_catalog_offers_google_calendar_1_4_5_to_older_installs() {
-        // 1.4.5 replaces the environment-variable dead end with in-app OAuth client setup.
+    fn bundled_catalog_offers_shared_oauth_google_calendar_to_older_installs() {
+        // 1.4.6 connects Google Calendar to the shared Tezbar OAuth client.
         let installed = vec![json!({"id":"com.tezbar.native.google-calendar","slug":"google-calendar",
-            "version":"1.4.4","installedAt":1})];
+            "version":"1.4.5","installedAt":1})];
         let found = detect(&installed, &HashMap::new(), &v2_catalog::source());
         assert_eq!(
             found["com.tezbar.native.google-calendar"],
-            json!({"kind":"version","latestVersion":"1.4.5"}),
+            json!({"kind":"version","latestVersion":"1.4.6"}),
             "{found:?}"
         );
         let current = vec![json!({"id":"com.tezbar.native.google-calendar","slug":"google-calendar",
-            "version":"1.4.5","installedAt":1})];
+            "version":"1.4.6","installedAt":1})];
         assert!(detect(&current, &HashMap::new(), &v2_catalog::source()).is_empty());
     }
 
