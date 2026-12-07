@@ -1,21 +1,21 @@
 {
-  "version": "0.3.0-beta.27",
+  "version": "0.3.0-beta.28",
   "channel": "beta",
   "appIdentifier": "com.tezbar.app",
-  "notes": "# Tezbar 0.3.0-beta.27\n\nEscape closes Settings again. Settings could open with nothing focused, or keep focus on a field that had disappeared, and then Escape and Tab did nothing. Settings now takes focus back whenever nothing inside it has it.\n\nOn macOS the Settings window has its close, minimise and zoom buttons again, in the top-left corner over the existing heading.\n\nThe beta.26 model picker and Settings → AI scrolling changes carry forward unchanged.\n",
-  "pub_date": "2026-12-05T05:53:55.213Z",
+  "notes": "# Tezbar 0.3.0-beta.28\r\n\r\nConfigure a shared Google Desktop OAuth client under Settings > Extensions. Compatible Google extensions can use the same client and request their own account permissions.\r\n\r\nGoogle Calendar 1.4.6, Gmail, Google Workspace, Google Meet, and Google Tasks are available through the Tezbar Store for this setup.\r\n",
+  "pub_date": "2026-12-07T06:09:50.941Z",
   "platforms": {
     "darwin-aarch64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.27/Tezbar_0.3.0-beta.27_aarch64.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEREOXlxOTNsSnEvVWtjZ0VZeEticC9vVEpKejZFamVBVUg1c1JwaW5VTWd2d09LLytTWFlwV2Y4b1IyZWltbStONHBYSWNMQW5wQWk4V29RRG9LM1FNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NDQ5NjAwCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjdfYWFyY2g2NC5hcHAudGFyLmd6CjVLNENXNC9aL3ZKR1VacWRqcEg2eHN1TURuTlozcnpONThNZXVDR21NcjlDU1RPaEhPdzg0VG9uZjFwdzRlUWJuemMzRGttNitCVDdncnphTzRWWURRPT0K"
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.28/Tezbar_0.3.0-beta.28_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEdLWWwySzFYMEZtTkNtRGt0YzRNZ0s0K0FuWmtWeGVOeEIrL1l5MG0wN2tOaXRld3J0NHN3WkVyUnNPOE0zdzlsZTJ1MW9WWllvZEkveHBJQWZZcXdnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjIzNjc4CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjhfYWFyY2g2NC5hcHAudGFyLmd6Cmo2M290bXRDTU5OLzRwZ2I5NFIyS1JMd25HdktrdDVuVFJROGtLVzVWS0F6bVN2WkZkZEpBcUZSM0h0REwwZTBwRDBpNmo5OTFNYWtwbElzK29jbkN3PT0K"
     },
     "windows-x86_64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.27/Tezbar_0.3.0-beta.27_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNFAxbTN3M1g5VGZUQndlM1AwZm1GUnE1SVU3R0tXYlVVWHNYRXRwL2NKRUM1MzNsTlg2cVB2dnRqZkpxNUNWcjU4dUhXdVZHajgrU1hsY0R4aVZsR1F3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NDQ5ODY2CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjdfeDY0LXNldHVwLmV4ZQpDNlk1MzFTL0t6c2hWcndZR3ZDMXBMcHpTa2E4S2g4SktoMXZtYUlDcXRSUmNCUjg4L3lpci9zYzhaWnA2NGY1Zmd4RkxDQldLY09HQUFGR0ErVXFCdz09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.28/Tezbar_0.3.0-beta.28_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEEzU3NCR2xEbjYyYWxlOFM4SW1GTDZmQXYwaXFjRFA5bHBPVTRkdnhJajdrMU1SWnVoZFZIckNmNE1YWlBHNFQ5QzZlWUtzdlhPWVg1RCt5SWVUd2c4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjIzNjM1CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjhfeDY0LXNldHVwLmV4ZQpsbGE3YWFtSm11cFhxaEhMdER1ZE9kQVVISmFpOExodmlkMHNvNDhjU29YOFZaeWFva3lRWVJKZUFwalpvL1F2ejhyOG5SWm5aTk9VWTZXQkxMM2tDUT09Cg=="
     },
     "windows-x86_64-nsis": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.27/Tezbar_0.3.0-beta.27_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNFAxbTN3M1g5VGZUQndlM1AwZm1GUnE1SVU3R0tXYlVVWHNYRXRwL2NKRUM1MzNsTlg2cVB2dnRqZkpxNUNWcjU4dUhXdVZHajgrU1hsY0R4aVZsR1F3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NDQ5ODY2CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjdfeDY0LXNldHVwLmV4ZQpDNlk1MzFTL0t6c2hWcndZR3ZDMXBMcHpTa2E4S2g4SktoMXZtYUlDcXRSUmNCUjg4L3lpci9zYzhaWnA2NGY1Zmd4RkxDQldLY09HQUFGR0ErVXFCdz09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.28/Tezbar_0.3.0-beta.28_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEEzU3NCR2xEbjYyYWxlOFM4SW1GTDZmQXYwaXFjRFA5bHBPVTRkdnhJajdrMU1SWnVoZFZIckNmNE1YWlBHNFQ5QzZlWUtzdlhPWVg1RCt5SWVUd2c4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjIzNjM1CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjhfeDY0LXNldHVwLmV4ZQpsbGE3YWFtSm11cFhxaEhMdER1ZE9kQVVISmFpOExodmlkMHNvNDhjU29YOFZaeWFva3lRWVJKZUFwalpvL1F2ejhyOG5SWm5aTk9VWTZXQkxMM2tDUT09Cg=="
     }
   }
 }
