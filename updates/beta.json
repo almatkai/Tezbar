@@ -1,21 +1,21 @@
 {
-  "version": "0.3.0-beta.28",
+  "version": "0.3.0-beta.29",
   "channel": "beta",
   "appIdentifier": "com.tezbar.app",
-  "notes": "# Tezbar 0.3.0-beta.28\r\n\r\nConfigure a shared Google Desktop OAuth client under Settings > Extensions. Compatible Google extensions can use the same client and request their own account permissions.\r\n\r\nGoogle Calendar 1.4.6, Gmail, Google Workspace, Google Meet, and Google Tasks are available through the Tezbar Store for this setup.\r\n",
-  "pub_date": "2026-12-07T06:09:50.941Z",
+  "notes": "# Tezbar 0.3.0-beta.29\n\nMove the Shared Google OAuth client configuration out of the top of every extension detail pane into its own dialog in Settings > Extensions, with a direct Configure button on compatible Google extensions.\n",
+  "pub_date": "2026-12-07T08:06:56.573Z",
   "platforms": {
     "darwin-aarch64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.28/Tezbar_0.3.0-beta.28_aarch64.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEdLWWwySzFYMEZtTkNtRGt0YzRNZ0s0K0FuWmtWeGVOeEIrL1l5MG0wN2tOaXRld3J0NHN3WkVyUnNPOE0zdzlsZTJ1MW9WWllvZEkveHBJQWZZcXdnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjIzNjc4CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjhfYWFyY2g2NC5hcHAudGFyLmd6Cmo2M290bXRDTU5OLzRwZ2I5NFIyS1JMd25HdktrdDVuVFJROGtLVzVWS0F6bVN2WkZkZEpBcUZSM0h0REwwZTBwRDBpNmo5OTFNYWtwbElzK29jbkN3PT0K"
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.29/Tezbar_0.3.0-beta.29_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEErcTM0L2YwaVlTSE5GRzJkNkNOTXhzT3A5T2dMSEdINDB2eGlIZlo2WDludWlneGU4NUVyczR0am1tV2FGMjI4T3FRRFJ0V1VFZEcrUmovQ0h2VHdNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjI5Nzc0CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjlfYWFyY2g2NC5hcHAudGFyLmd6CkZ1bjlGYzBwZStCRXZBcXRJRFN6b1l0K1R2UEVNUXNaLzB0MXJQcG9zMk02dksyMnJmRG5JL3MyRFhIbXhVVEk4eFBXdWg3SkgxdzJaeGlWT2ZBTUF3PT0K"
     },
     "windows-x86_64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.28/Tezbar_0.3.0-beta.28_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEEzU3NCR2xEbjYyYWxlOFM4SW1GTDZmQXYwaXFjRFA5bHBPVTRkdnhJajdrMU1SWnVoZFZIckNmNE1YWlBHNFQ5QzZlWUtzdlhPWVg1RCt5SWVUd2c4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjIzNjM1CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjhfeDY0LXNldHVwLmV4ZQpsbGE3YWFtSm11cFhxaEhMdER1ZE9kQVVISmFpOExodmlkMHNvNDhjU29YOFZaeWFva3lRWVJKZUFwalpvL1F2ejhyOG5SWm5aTk9VWTZXQkxMM2tDUT09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.29/Tezbar_0.3.0-beta.29_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEhLVTM0TDY4dE1Gei9hQ2VGZUtOZ2hLVGVUL1Bzc2RuZ25Ubk5FKzBLNGRSWWhyeG9jVVMyclRCQldDMGRkSW5yRWJnNTBGdi9HZHdBRmxYQXlyaFFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjMwNjg3CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjlfeDY0LXNldHVwLmV4ZQo4dC9iZ2hZV25pdG92Z0Y5RzBBNzNjTjFQeG5JTjNyTVBVL1ZmV2tNdVcxUzg0eXJya3R1Z0FXQ2txalk5K2svRDZoMXhjbmR4YUxOMjJRWklFczBEZz09Cg=="
     },
     "windows-x86_64-nsis": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.28/Tezbar_0.3.0-beta.28_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEEzU3NCR2xEbjYyYWxlOFM4SW1GTDZmQXYwaXFjRFA5bHBPVTRkdnhJajdrMU1SWnVoZFZIckNmNE1YWlBHNFQ5QzZlWUtzdlhPWVg1RCt5SWVUd2c4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjIzNjM1CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjhfeDY0LXNldHVwLmV4ZQpsbGE3YWFtSm11cFhxaEhMdER1ZE9kQVVISmFpOExodmlkMHNvNDhjU29YOFZaeWFva3lRWVJKZUFwalpvL1F2ejhyOG5SWm5aTk9VWTZXQkxMM2tDUT09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.29/Tezbar_0.3.0-beta.29_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEhLVTM0TDY4dE1Gei9hQ2VGZUtOZ2hLVGVUL1Bzc2RuZ25Ubk5FKzBLNGRSWWhyeG9jVVMyclRCQldDMGRkSW5yRWJnNTBGdi9HZHdBRmxYQXlyaFFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjMwNjg3CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjlfeDY0LXNldHVwLmV4ZQo4dC9iZ2hZV25pdG92Z0Y5RzBBNzNjTjFQeG5JTjNyTVBVL1ZmV2tNdVcxUzg0eXJya3R1Z0FXQ2txalk5K2svRDZoMXhjbmR4YUxOMjJRWklFczBEZz09Cg=="
     }
   }
 }
