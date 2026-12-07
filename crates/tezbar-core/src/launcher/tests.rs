@@ -1035,3 +1035,32 @@ async fn names_typed_by_ear_in_cyrillic_find_latin_vault_items() {
     assert!(rows.as_array().unwrap().iter().any(|r| r["id"] == "vault:cf"));
     core.shutdown().await.unwrap();
 }
+#[tokio::test]
+async fn latin_query_finds_cyrillic_vault_title_above_path_only_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let ctx = profile(dir.path());
+    std::fs::create_dir_all(&ctx.paths.data_dir).unwrap();
+    write_json_atomic(
+        &ctx.paths.data_dir.join("vault.enc"),
+        &json!({"version":2,"nonce":"00","ciphertext":"opaque","updatedAt":5,
+                "index":[{"id":"srv","name":"Сервак Алихан Дроны","kind":"note","updatedAt":5}]}),
+    )
+    .unwrap();
+    let core = LauncherCore::new(ctx.clone());
+    core.local_refresh().await.unwrap();
+    // Fresh files whose path, not name, holds both query words.
+    let now = now_ms();
+    let files = (0..40)
+        .map(|n| {
+            let path = format!("/Users/me/code/Alikhan/idfl-platform/server/data/file-{n}.json");
+            stores::document(&format!("file:{n}"), "files", &format!("file-{n}.json"), &path, &path, json!({"type":"open-file","path":path}), now)
+        })
+        .collect();
+    core.inner.db.upsert(files, vec![]).await.unwrap();
+    for query in ["alikhan server", "alikhan", "alixan", "server alikhan"] {
+        let rows = core.search(query).await.unwrap();
+        let position = rows.as_array().unwrap().iter().position(|r| r["id"] == "vault:srv");
+        assert_eq!(position, Some(0), "{query}: {:#}", &rows[0]);
+    }
+    core.shutdown().await.unwrap();
+}

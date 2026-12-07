@@ -383,6 +383,15 @@ fn stat(db: &Connection, id: &str, q: &str) -> Result<(f64, f64, u64), String> {
         Ok((0., 0., 0))
     }
 }
+/// Every query word found in the title, typed by ear in the other script, is a
+/// title match: it outranks files that hold the same words only in their path
+/// ("alikhan server" → "Сервак Алихан Дроны" over …/Alikhan/…/server/…).
+fn phonetic_title_boost(phonetic: Option<&text::PhoneticQuery>, title: &str) -> f64 {
+    match phonetic.and_then(|p| p.matches(title)) {
+        Some(m) if m.title_match => 420.,
+        _ => 0.,
+    }
+}
 pub fn search(db: &Connection, q: &str, candidates: bool) -> CoreResult {
     search_at(db, q, candidates, now_ms(), fts_select())
 }
@@ -392,6 +401,7 @@ fn search_at(db: &Connection, q: &str, candidates: bool, now: u64, fts_sql: &str
     let mut scratch = text::DistanceScratch::default();
     let normalized = text::normalize(q);
     let home = normalized.is_empty();
+    let phonetic = if home { None } else { text::PhoneticQuery::new(&normalized) };
     let mut docs = HashMap::new();
     if home {
         let sql=format!("{SELECT} LEFT JOIN action_stats a ON a.action_id=d.id WHERE d.category<>'files' ORDER BY coalesce(a.last_used_at,0) DESC,updated_at DESC LIMIT 1200");
@@ -503,7 +513,7 @@ fn search_at(db: &Connection, q: &str, candidates: bool, now: u64, fts_sql: &str
             }
         }
         // Names typed by ear in the other script: "клауд" finds "CloudFlare".
-        if let Some(phonetic) = text::PhoneticQuery::new(&normalized) {
+        if let Some(phonetic) = &phonetic {
             let mut matches = vec![];
             let mut statement = db
                 .prepare_cached("SELECT id,title FROM documents WHERE category<>'files' LIMIT 4000")
@@ -612,6 +622,7 @@ fn search_at(db: &Connection, q: &str, candidates: bool, now: u64, fts_sql: &str
                             * if i == 0 { 1. } else { 0.9 }
                     })
                     .fold(0., f64::max)
+                    .max(phonetic_title_boost(phonetic.as_ref(), title))
                 + text::note_recency(category, age)
                 + if note_query { 780. } else { 120. };
         }

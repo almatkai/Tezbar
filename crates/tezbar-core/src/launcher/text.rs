@@ -59,6 +59,9 @@ pub fn variants(s: &str) -> Vec<String> {
 fn is_cyrillic(c: char) -> bool {
     matches!(c, '\u{0400}'..='\u{04FF}')
 }
+/// Script-neutral spelling of one Cyrillic letter. Sounds that Latin writes
+/// with a digraph use one placeholder on both sides: ж/zh/j → ž, ч/ch → č,
+/// ш/щ/sh → š; х and the Latin "kh" both become h.
 fn translit(c: char) -> &'static str {
     match c {
         'а' | 'ә' => "a",
@@ -67,7 +70,7 @@ fn translit(c: char) -> &'static str {
         'г' | 'ғ' => "g",
         'д' => "d",
         'е' | 'ё' | 'э' => "e",
-        'ж' => "zh",
+        'ж' => "ž",
         'з' => "z",
         'и' | 'і' => "i",
         'й' | 'ы' => "y",
@@ -84,89 +87,258 @@ fn translit(c: char) -> &'static str {
         'ф' => "f",
         'х' | 'һ' => "h",
         'ц' => "ts",
-        'ч' => "ch",
-        'ш' => "sh",
-        'щ' => "sch",
+        'ч' => "č",
+        'ш' | 'щ' => "š",
         'ю' => "yu",
         'я' => "ya",
         _ => "",
     }
 }
-/// Consonant skeleton of a word after Cyrillic→Latin transliteration, so a
-/// name typed by ear in the other script still matches: "клауд" and
-/// "cloudflare" give "kld" and "kldflr".
-pub fn phonetic_key(word: &str) -> String {
-    let mut latin = String::with_capacity(word.len());
-    for c in word.chars().flat_map(char::to_lowercase) {
-        if is_cyrillic(c) {
-            latin.push_str(translit(c));
-        } else if c.is_ascii_alphanumeric() {
-            latin.push(c);
-        }
-    }
-    let chars: Vec<char> = latin.chars().collect();
-    let mut key = String::with_capacity(chars.len());
-    for (i, &c) in chars.iter().enumerate() {
-        let next = chars.get(i + 1).copied();
-        let mapped = match c {
-            'a' | 'e' | 'i' | 'o' | 'u' | 'y' => continue,
-            'c' if matches!(next, Some('e' | 'i' | 'y')) => 's',
-            'c' | 'q' => 'k',
-            'w' => 'v',
-            'x' => {
-                key.push('k');
-                's'
-            }
-            other => other,
+/// At most this many spellings per Latin word; extra ambiguity keeps the
+/// first reading.
+const MAX_SPELLINGS: usize = 8;
+/// Every plausible reading of a Latin word in the placeholder alphabet:
+/// "alikhan" → "alihan" | "alikhan"; "chrome" → "črome" | "hrome" | "krome" (хром);
+/// "alixan" → "aliksan" | "alihan"; "jandos" → "žandos" | "yandos".
+fn latin_spellings(word: &str) -> Vec<String> {
+    let chars: Vec<char> = word.chars().collect();
+    let mut out = vec![String::with_capacity(chars.len())];
+    let mut i = 0;
+    while i < chars.len() {
+        let at = |n: usize| chars.get(i + n).copied();
+        let (step, options): (usize, &[&str]) = match (chars[i], at(1), at(2), at(3)) {
+            ('s', Some('h'), Some('c'), Some('h')) => (4, &["š"]),
+            ('d', Some('z'), Some('h'), _) => (3, &["ž"]),
+            ('d', Some('j'), _, _) => (2, &["ž"]),
+            ('z' | 'j', Some('h'), _, _) => (2, &["ž"]),
+            ('s', Some('h'), _, _) => (2, &["š"]),
+            ('k', Some('h'), _, _) => (2, &["h", "kh"]),
+            ('c', Some('h'), _, _) => (2, &["č", "h", "k"]),
+            ('c', Some('k'), _, _) => (2, &["k"]),
+            ('p', Some('h'), _, _) => (2, &["f", "ph"]),
+            ('t', Some('h'), _, _) => (2, &["t", "th"]),
+            ('t', Some('z'), _, _) => (2, &["ts"]),
+            ('c', Some('e' | 'i' | 'y'), _, _) => (1, &["s"]),
+            ('c' | 'q', _, _, _) => (1, &["k"]),
+            ('w', _, _, _) => (1, &["v"]),
+            ('x', _, _, _) => (1, &["ks", "h"]),
+            ('j', _, _, _) => (1, &["ž", "y"]),
+            _ => (1, &[]),
         };
-        if !key.ends_with(mapped) {
-            key.push(mapped);
+        if options.is_empty() {
+            for s in &mut out {
+                s.push(chars[i]);
+            }
+        } else if out.len() * options.len() > MAX_SPELLINGS {
+            for s in &mut out {
+                s.push_str(options[0]);
+            }
+        } else {
+            out = out
+                .iter()
+                .flat_map(|s| options.iter().map(move |o| format!("{s}{o}")))
+                .collect();
+        }
+        i += step;
+    }
+    out
+}
+/// Consonant skeleton: vowels dropped, repeated consonants collapsed.
+fn skeleton(spelling: &str) -> String {
+    let mut key = String::with_capacity(spelling.len());
+    for c in spelling.chars() {
+        if matches!(c, 'a' | 'e' | 'i' | 'o' | 'u' | 'y') {
+            continue;
+        }
+        if !key.ends_with(c) {
+            key.push(c);
         }
     }
     key
 }
-/// Query typed in one script against a title in the other one. Same-script
-/// matching is already covered by the lexical and fuzzy passes.
-pub struct PhoneticQuery {
+/// Consonant skeletons of every reading of a word, so a name typed by ear in
+/// the other script still matches: "клауд" and "cloudflare" give "kld" and
+/// "kldflr"; "alikhan" and "алихан" both give "lhn".
+pub fn phonetic_keys(word: &str) -> Vec<String> {
+    let lower: String = word.chars().flat_map(char::to_lowercase).collect();
+    let mut keys: Vec<String> = if lower.chars().any(is_cyrillic) {
+        // "дж" is the Latin "j" of "джарвис"/"jarvis".
+        let spelling: String = lower
+            .replace("дж", "ж")
+            .chars()
+            .map(|c| {
+                if is_cyrillic(c) {
+                    translit(c).to_owned()
+                } else if c.is_ascii_alphanumeric() {
+                    c.to_string()
+                } else {
+                    String::new()
+                }
+            })
+            .collect();
+        vec![skeleton(&spelling)]
+    } else {
+        let latin: String = lower.chars().filter(char::is_ascii_alphanumeric).collect();
+        latin_spellings(&latin)
+            .iter()
+            .map(|s| skeleton(s))
+            .collect()
+    };
+    keys.dedup();
+    let mut seen = Vec::with_capacity(keys.len());
+    keys.retain(|k| {
+        let fresh = !seen.contains(k);
+        if fresh {
+            seen.push(k.clone());
+        }
+        fresh
+    });
+    keys
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Script {
+    Cyrillic,
+    Latin,
+    Other,
+}
+struct PhoneticWord {
+    text: String,
+    script: Script,
     keys: Vec<String>,
-    cyrillic: bool,
+}
+impl PhoneticWord {
+    fn new(text: String) -> Self {
+        let script = if text.chars().any(is_cyrillic) {
+            Script::Cyrillic
+        } else if text.chars().any(|c| c.is_ascii_alphabetic()) {
+            Script::Latin
+        } else {
+            Script::Other
+        };
+        let keys = if script == Script::Other {
+            vec![]
+        } else {
+            phonetic_keys(&text)
+        };
+        Self { text, script, keys }
+    }
+    fn cross_script(&self, other: &Self) -> bool {
+        self.script != other.script && self.script != Script::Other && other.script != Script::Other
+    }
+    /// Query word against one title word: (similarity, matched across scripts).
+    fn similarity(&self, title: &Self) -> (f64, bool) {
+        if !self.cross_script(title) {
+            let s = if title.text == self.text {
+                1.
+            } else if title.text.starts_with(&self.text) {
+                0.92
+            } else {
+                0.
+            };
+            return (s, false);
+        }
+        let best = self
+            .keys
+            .iter()
+            .flat_map(|q| title.keys.iter().map(move |t| key_similarity(q, t)))
+            .fold(0., f64::max);
+        (best, best > 0.)
+    }
+}
+/// Exact skeleton, a skeleton still being typed, or the same stem with a
+/// different ending: "server" (srvr) and slang "сервак" (srvk).
+fn key_similarity(query: &str, title: &str) -> f64 {
+    let q = query.chars().count();
+    if q < 2 {
+        return 0.;
+    }
+    if title == query {
+        return 1.;
+    }
+    if title.starts_with(query) {
+        return 0.92;
+    }
+    let t = title.chars().count();
+    let common = query
+        .chars()
+        .zip(title.chars())
+        .take_while(|(a, b)| a == b)
+        .count();
+    if q.min(t) >= 4 && common >= 3 && common + 1 >= q.min(t) {
+        0.8
+    } else {
+        0.
+    }
+}
+pub struct PhoneticMatch {
+    pub lex: f64,
+    /// Every query word was found in the title.
+    pub complete: bool,
+    /// Complete, and every cross-script word has at least three consonants,
+    /// so a half-typed "clo" (kl) does not count as naming "Клавиатура".
+    pub title_match: bool,
+}
+/// Query words typed by ear in the other script than the title, possibly
+/// mixed with same-script words: "alikhan server" and "сервак alikhan" find
+/// "Сервак Алихан Дроны". At least one word must cross scripts; purely
+/// same-script matching belongs to the lexical and fuzzy passes.
+pub struct PhoneticQuery {
+    words: Vec<PhoneticWord>,
 }
 impl PhoneticQuery {
     pub fn new(query: &str) -> Option<Self> {
         let letters = query.chars().filter(|c| c.is_alphabetic()).count();
-        let cyrillic = query.chars().any(is_cyrillic);
-        let latin = query.chars().any(|c| c.is_ascii_alphabetic());
-        if letters < 3 || cyrillic == latin {
+        if letters < 3 {
             return None;
         }
-        let keys: Vec<String> = query.split_whitespace().map(phonetic_key).collect();
-        if keys.iter().any(|k| k.len() < 2) {
-            return None;
-        }
-        Some(Self { keys, cyrillic })
+        let words: Vec<_> = tokens(query).into_iter().map(PhoneticWord::new).collect();
+        let usable = words
+            .iter()
+            .any(|w| w.keys.iter().any(|k| k.chars().count() >= 2));
+        usable.then_some(Self { words })
     }
     pub fn score(&self, title: &str) -> f64 {
-        let other_script = if self.cyrillic {
-            title.chars().any(|c| c.is_ascii_alphabetic())
-        } else {
-            title.chars().any(is_cyrillic)
-        };
-        if !other_script {
-            return 0.;
+        self.matches(title).map_or(0., |m| m.lex)
+    }
+    pub fn matches(&self, title: &str) -> Option<PhoneticMatch> {
+        let scripts = (
+            title.chars().any(is_cyrillic),
+            title.chars().any(|c| c.is_ascii_alphabetic()),
+        );
+        let crossable = self.words.iter().any(|w| match w.script {
+            Script::Cyrillic => scripts.1,
+            Script::Latin => scripts.0,
+            Script::Other => false,
+        });
+        if !crossable {
+            return None;
         }
-        let words: Vec<String> = tokens(title).iter().map(|t| phonetic_key(t)).collect();
-        let mut exact = true;
-        for key in &self.keys {
-            match words.iter().find(|w| w.starts_with(key.as_str())) {
-                Some(word) => exact &= word == key,
-                None => return 0.,
+        let title: Vec<_> = tokens(title).into_iter().map(PhoneticWord::new).collect();
+        let (mut sum, mut missing, mut crossed, mut short) = (0., 0, false, false);
+        for word in &self.words {
+            let (best, cross) = title
+                .iter()
+                .map(|t| word.similarity(t))
+                .fold((0., false), |a, b| if b.0 > a.0 { b } else { a });
+            if best == 0. {
+                missing += 1;
             }
+            crossed |= cross;
+            short |= cross && word.keys.iter().all(|k| k.chars().count() < 3);
+            sum += best;
         }
-        if exact {
-            0.7
-        } else {
-            0.62
+        let n = self.words.len();
+        // One unmatched word is tolerated only in longer queries, so a
+        // two-word query cannot match on a single short skeleton.
+        if !crossed || missing > 1 || (missing == 1 && n < 3) {
+            return None;
         }
+        let average = sum / n as f64;
+        Some(PhoneticMatch {
+            lex: average * if missing == 0 { 0.95 } else { 0.75 },
+            complete: missing == 0,
+            title_match: missing == 0 && !short,
+        })
     }
 }
 #[cfg(test)]
@@ -553,12 +725,38 @@ mod tests {
     use super::*;
     #[test]
     fn phonetic_keys_bridge_cyrillic_and_latin_spelling() {
-        assert_eq!(phonetic_key("клауд"), "kld");
-        assert_eq!(phonetic_key("CloudFlare"), "kldflr");
-        assert_eq!(phonetic_key("гитхаб"), phonetic_key("github"));
-        assert_eq!(phonetic_key("докер"), phonetic_key("docker"));
-        assert_eq!(phonetic_key("телеграм"), phonetic_key("telegram"));
-        assert_eq!(phonetic_key("офис"), phonetic_key("office"));
+        fn same(cyrillic: &str, latin: &str) -> bool {
+            let c = phonetic_keys(cyrillic);
+            phonetic_keys(latin).iter().any(|k| c.contains(k))
+        }
+        assert_eq!(phonetic_keys("клауд"), ["kld"]);
+        assert_eq!(phonetic_keys("CloudFlare"), ["kldflr"]);
+        for (cyrillic, latin) in [
+            ("гитхаб", "github"),
+            ("докер", "docker"),
+            ("телеграм", "telegram"),
+            ("офис", "office"),
+            // Latin digraphs for one Cyrillic letter.
+            ("алихан", "alikhan"),
+            ("алихан", "alixan"),
+            ("жандос", "zhandos"),
+            ("жандос", "jandos"),
+            ("джарвис", "jarvis"),
+            ("ержан", "yerzhan"),
+            ("шымкент", "shymkent"),
+            ("щука", "shchuka"),
+            ("чат", "chat"),
+            ("хром", "chrome"),
+            ("схема", "schema"),
+            ("фото", "photo"),
+            ("алексей", "alexey"),
+            ("цой", "tsoi"),
+            ("михаил", "mikhail"),
+            ("бэкхенд", "backhand"),
+        ] {
+            assert!(same(cyrillic, latin), "{cyrillic} ~ {latin}");
+        }
+        assert!(!same("сервер", "cloud"));
     }
     #[test]
     fn phonetic_query_matches_only_across_scripts() {
@@ -569,8 +767,67 @@ mod tests {
         let latin = PhoneticQuery::new("osnovnoy server").unwrap();
         assert!(latin.score("Основной сервер") > 0.);
         assert_eq!(PhoneticQuery::new("cloud").unwrap().score("CloudFlare"), 0.);
-        assert!(PhoneticQuery::new("клауд cloud").is_none());
         assert!(PhoneticQuery::new("кл").is_none());
+    }
+    #[test]
+    fn phonetic_query_tolerates_digraphs_slang_and_mixed_scripts() {
+        let title = "Сервак Алихан Дроны";
+        for query in [
+            "alikhan",
+            "alixan",
+            "alikhan server",
+            "server alikhan",
+            "alikhan droni",
+        ] {
+            let m = PhoneticQuery::new(query).unwrap().matches(title);
+            assert!(m.is_some_and(|m| m.complete), "{query}");
+        }
+        // Mixed-script query: the Cyrillic word matches as text.
+        assert!(PhoneticQuery::new("сервак alikhan")
+            .unwrap()
+            .matches(title)
+            .is_some_and(|m| m.complete));
+        assert!(
+            PhoneticQuery::new("клауд cloud")
+                .unwrap()
+                .score("CloudFlare")
+                > 0.
+        );
+        // A different stem stays unmatched, and two-word queries need both words.
+        assert_eq!(
+            PhoneticQuery::new("alikhan cloud").unwrap().score(title),
+            0.
+        );
+        assert_eq!(
+            PhoneticQuery::new("server").unwrap().score("Сертификат"),
+            0.
+        );
+        // Longer queries tolerate one unmatched word at a lower score.
+        let partial = PhoneticQuery::new("alikhan server password")
+            .unwrap()
+            .matches(title)
+            .unwrap();
+        assert!(!partial.complete);
+        let full = PhoneticQuery::new("alikhan server").unwrap().score(title);
+        assert!(partial.lex < full);
+        // Half-typed words still match but are not a full title match.
+        let typing = PhoneticQuery::new("clo")
+            .unwrap()
+            .matches("Клавиатура")
+            .unwrap();
+        assert!(typing.complete && !typing.title_match);
+        assert!(
+            PhoneticQuery::new("alikhan server")
+                .unwrap()
+                .matches(title)
+                .unwrap()
+                .title_match
+        );
+        // Exact skeletons outrank a stem with a different ending.
+        let exact = PhoneticQuery::new("osnovnoy server")
+            .unwrap()
+            .score("Основной сервер");
+        assert!(exact > full);
     }
     #[test]
     fn distance_matches_reference() {

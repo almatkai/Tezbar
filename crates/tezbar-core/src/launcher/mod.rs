@@ -1104,8 +1104,17 @@ fn percent(s: &str) -> String {
 }
 fn good_match(q: &str, rows: &[Value]) -> bool {
     let variants = text::variants(q);
+    let phonetic = text::PhoneticQuery::new(&text::normalize(q));
     rows.iter().take(10).any(|r| {
         let title = r["title"].as_str().unwrap_or("");
+        // "alixan" fully matching "Алихан" is as strong as a lexical hit.
+        if phonetic
+            .as_ref()
+            .and_then(|p| p.matches(title))
+            .is_some_and(|m| m.title_match)
+        {
+            return true;
+        }
         let metadata = format!("{title} {}", r["subtitle"].as_str().unwrap_or("")).to_lowercase();
         variants.iter().any(|v| {
             if r["category"] == "applications" && text::app_match(title, v) > 0. {
