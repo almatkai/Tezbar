@@ -131,6 +131,8 @@ enum Completion {
     Installed,
     Schema,
     ExtensionSettings,
+    GoogleOAuthStatus,
+    GoogleOAuthSaved,
     ExtensionsMutation,
     Contribution(u64, ContributionAction),
     KnowledgeRead(u64),
@@ -229,6 +231,8 @@ pub enum Action {
     OpenPermissions,
     ShowPermissions,
     BrowseStore,
+    SaveGoogleOAuth,
+    ClearGoogleOAuth,
     InstalledSelect(String),
     CommandEnabled(String, bool),
     CommandHotkey(String),
@@ -315,6 +319,7 @@ pub struct SettingsContent {
     installed: Value,
     schema: Value,
     extension_settings: Value,
+    google_oauth_configured: bool,
     accounts: Value,
     account_status: String,
     account_generation: u64,
@@ -402,6 +407,7 @@ impl SettingsContent {
             installed: Value::Null,
             schema: Value::Null,
             extension_settings: Value::Null,
+            google_oauth_configured: false,
             accounts: Value::Null,
             account_status: String::new(),
             account_generation: 0,
@@ -747,6 +753,7 @@ impl SettingsContent {
             }
             Tab::Advanced => self.request(SettingsRequest::DryRun, Completion::DryRun, cx),
             Tab::Extensions => {
+                self.request(SettingsRequest::GoogleOAuthStatus, Completion::GoogleOAuthStatus, cx);
                 self.request(SettingsRequest::Installed, Completion::Installed, cx);
                 self.request(SettingsRequest::ExtensionSchema, Completion::Schema, cx);
                 self.request(
@@ -900,6 +907,23 @@ impl SettingsContent {
             }
         });
         match c {
+            Completion::GoogleOAuthStatus | Completion::GoogleOAuthSaved => match r {
+                Ok(v) => {
+                    self.google_oauth_configured = v["configured"] == true;
+                    if matches!(c, Completion::GoogleOAuthSaved) {
+                        self.action(Action::SetField("google.oauth.secret".into(), String::new()), w, cx);
+                    }
+                    if matches!(c, Completion::GoogleOAuthSaved)
+                        || !self.fields.get("google.oauth.id").is_some_and(|field| field.dirty)
+                    {
+                        self.action(Action::SetField("google.oauth.id".into(), text(&v["clientId"])), w, cx);
+                        if let Some(field) = self.fields.get_mut("google.oauth.id") {
+                            field.dirty = false;
+                        }
+                    }
+                }
+                Err(error) => self.error = Some(error),
+            },
             Completion::ExtensionsMutation => {
                 if r.is_err() {
                     self.error = Some(
@@ -1547,6 +1571,8 @@ impl SettingsContent {
             ("instructions", "Custom instructions", true, false),
             ("secret.value", "New secret value", false, true),
             ("secret.key", "Secret name", false, false),
+            ("google.oauth.id", "Desktop OAuth client ID", false, false),
+            ("google.oauth.secret", "Desktop OAuth client secret", false, true),
             (
                 "extensions.filter",
                 "Filter installed extensions",
@@ -2217,6 +2243,15 @@ impl SettingsContent {
             Action::OpenPermissions => self.flush(Some(Action::ShowPermissions), cx),
             Action::ShowPermissions => cx.emit(SettingsEffect::OpenPermissions),
             Action::BrowseStore => cx.emit(SettingsEffect::BrowseStore),
+            Action::SaveGoogleOAuth | Action::ClearGoogleOAuth => {
+                let values = if matches!(a, Action::ClearGoogleOAuth) {
+                    json!({"clear":true})
+                } else {
+                    json!({"clientId": self.value("google.oauth.id"),
+                           "clientSecret": self.value("google.oauth.secret")})
+                };
+                self.request(SettingsRequest::SaveGoogleOAuth(values), Completion::GoogleOAuthSaved, cx);
+            }
             Action::InstalledSelect(id) => {
                 self.selected_installed = Some(id);
                 self.selected_command = None;
@@ -2494,6 +2529,7 @@ impl Completion {
             Self::Installed => Some("installed"),
             Self::Schema => Some("schema"),
             Self::ExtensionSettings => Some("extension-settings"),
+            Self::GoogleOAuthStatus | Self::GoogleOAuthSaved => Some("google-oauth"),
             Self::Statuses => Some("statuses"),
             Self::Pi => Some("pi"),
             Self::Permissions => Some("permissions"),

@@ -5,6 +5,7 @@ mod canonical_tests;
 mod chat;
 mod config;
 mod ext;
+pub(crate) use ext::secrets::Secrets;
 mod legacy;
 pub(crate) use legacy::ocr_images_local;
 mod memory;

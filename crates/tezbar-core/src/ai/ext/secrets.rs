@@ -25,15 +25,21 @@ impl Secrets {
         }
     }
     pub fn new(config: &std::path::Path) -> Self {
+        Self::with_namespace(config, "ai-extension", "com.tezbar.app.ai-extensions")
+    }
+
+    pub(crate) fn with_namespace(config: &std::path::Path, name: &str, _service: &'static str) -> Self {
         #[cfg(test)]
         let key: Arc<dyn KeyStore> = Arc::new(MemoryKey(Mutex::new(None)));
         #[cfg(not(test))]
         let key: Arc<dyn KeyStore> = Arc::new(OsKey {
-            path: config.join("ai-extension-key.bin"),
+            path: config.join(format!("{name}-key.bin")),
+            #[cfg(target_os = "macos")]
+            service: _service,
         });
         Self {
             lock: Mutex::new(()),
-            path: config.join("ai-extension-secrets.bin"),
+            path: config.join(format!("{name}-secrets.bin")),
             key,
         }
     }
@@ -204,13 +210,15 @@ impl Secrets {
 #[cfg(any(not(test), windows))]
 struct OsKey {
     path: PathBuf,
+    #[cfg(all(not(test), target_os = "macos"))]
+    service: &'static str,
 }
 #[cfg(all(not(test), target_os = "macos"))]
 impl KeyStore for OsKey {
     fn load(&self) -> Result<Option<VaultKey>, String> {
         let _ = &self.path;
         match security_framework::passwords::get_generic_password(
-            "com.tezbar.app.ai-extensions",
+            self.service,
             "connection-key",
         ) {
             Ok(mut bytes) => {
@@ -228,7 +236,7 @@ impl KeyStore for OsKey {
     }
     fn save(&self, key: &VaultKey) -> Result<(), String> {
         security_framework::passwords::set_generic_password(
-            "com.tezbar.app.ai-extensions",
+            self.service,
             "connection-key",
             key,
         )
@@ -236,7 +244,7 @@ impl KeyStore for OsKey {
     }
     fn delete(&self) -> Result<(), String> {
         security_framework::passwords::delete_generic_password(
-            "com.tezbar.app.ai-extensions",
+            self.service,
             "connection-key",
         )
         .map_err(|_| "Couldn't remove connection secret key".into())

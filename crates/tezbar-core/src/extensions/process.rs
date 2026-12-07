@@ -91,9 +91,20 @@ impl Process {
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .kill_on_drop(true);
-        // Do not leak application/provider credentials to publisher code through
-        // inherited environment. Use only the explicit allowlist; no shell.
+        // Start with the generic environment allowlist. The shared Google client
+        // is passed only to the supported native Google OAuth packages.
         child_environment(&mut command, |key| std::env::var_os(key));
+        let id = package.manifest["id"].as_str().unwrap_or_default();
+        if super::google_oauth::EXTENSIONS.contains(&id) {
+            let store = ctx.google_oauth.clone();
+            let id = id.to_owned();
+            command = tokio::task::spawn_blocking(move || {
+                store.configure_worker(&id, &mut command)?;
+                Ok::<_, String>(command)
+            })
+            .await
+            .map_err(|_| "Could not load the shared Google OAuth client".to_string())??;
+        }
         #[cfg(unix)]
         command.process_group(0);
         #[cfg(windows)]
@@ -673,6 +684,8 @@ mod environment_tests {
                 "TEZBAR_GOOGLE_OAUTH_CLIENT_SECRET",
                 "synthetic-not-a-secret",
             ),
+            ("TEZBAR_SHARED_GOOGLE_OAUTH_CLIENT_ID", "untrusted-client"),
+            ("TEZBAR_SHARED_GOOGLE_OAUTH_CLIENT_SECRET", "untrusted-secret"),
             ("OPENAI_API_KEY", "synthetic-not-a-key"),
             ("GITHUB_TOKEN", "synthetic-not-a-token"),
         ]);

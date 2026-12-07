@@ -1810,6 +1810,32 @@ impl SettingsContent {
         div().child(setting("Safety Dry-Run","Preview safety-aware shell, extension-install, and native system actions without executing them.",line().child(self.b(if self.dry_run{"Dry-run is ON"}else{"Turn dry-run ON"},Action::DryRun(!self.dry_run),t,cx)).child(note(if self.dry_run{"Safety-aware actions are previewed and logged."}else{"Safety-aware actions execute after any required confirmation."},t)),t))
             .child(setting("Danger Zone","Quit the application and terminate all background processes.",line().child(self.b("Quit Tezbar",Action::Quit,t,cx).text_color(t.danger)),t))
     }
+    fn google_oauth_panel(&self, t: Tokens, cx: &mut Context<Self>) -> Stateful<Div> {
+        let secret_label = if self.google_oauth_configured {
+            "Desktop OAuth client secret (saved)"
+        } else {
+            "Desktop OAuth client secret"
+        };
+        setting(
+            "Shared Google OAuth client",
+            "Compatible extensions use this Google Desktop app client and ask for their own permissions. Saving or removing it restarts those extensions.",
+            stack()
+                .gap(px(8.))
+                .child(note("Desktop OAuth client ID", t))
+                .child(self.field_view("google.oauth.id"))
+                .child(note(secret_label, t))
+                .child(self.field_view("google.oauth.secret"))
+                .child(
+                    line()
+                        .child(self.b("Save shared client", Action::SaveGoogleOAuth, t, cx))
+                        .when(self.google_oauth_configured, |d| {
+                            d.child(self.b("Remove shared client", Action::ClearGoogleOAuth, t, cx))
+                        }),
+                ),
+            t,
+        )
+    }
+
     pub(super) fn render_extensions(&self, t: Tokens, cx: &mut Context<Self>) -> Div {
         let schema = view::merge_installed(&self.schema, &self.installed);
         let rows = schema.as_array().cloned().unwrap_or_default();
@@ -1822,16 +1848,20 @@ impl SettingsContent {
                 .child(note("Loading extensions…", t));
         }
         if rows.is_empty() {
-            return stack()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .child(note("No extensions installed.", t))
-                .child(note(
-                    "Browse the store to find extensions for your workflow.",
-                    t,
-                ))
-                .child(self.b("Browse Store", Action::BrowseStore, t, cx));
+            return div().size_full().child(
+                stack()
+                    .id("empty-extension-settings")
+                    .size_full()
+                    .p(px(20.))
+                    .overflow_y_scroll()
+                    .child(self.google_oauth_panel(t, cx))
+                    .child(note("No extensions installed.", t))
+                    .child(note(
+                        "Browse the store to find extensions for your workflow.",
+                        t,
+                    ))
+                    .child(self.b("Browse Store", Action::BrowseStore, t, cx)),
+            );
         }
         let selected = self
             .selected_installed
@@ -1904,7 +1934,8 @@ impl SettingsContent {
             .min_w(px(0.))
             .p(px(20.))
             .id("extension-settings-detail")
-            .overflow_y_scroll();
+            .overflow_y_scroll()
+            .child(self.google_oauth_panel(t, cx));
         if let Some(e) = rows
             .iter()
             .find(|e| selected.as_deref() == e["extName"].as_str())

@@ -47,6 +47,8 @@ pub enum SettingsRequest {
     Installed,
     ExtensionSchema,
     ExtensionSettings,
+    GoogleOAuthStatus,
+    SaveGoogleOAuth(Value),
     CommandEnabled(String, bool),
     CommandHotkey(String, String),
     Preferences {
@@ -97,6 +99,7 @@ impl SettingsRequest {
                 format!("clipboard:{:?}", v.as_object()?.keys().collect::<Vec<_>>())
             }
             Self::SetDryRun(_) => "dry-run".into(),
+            Self::SaveGoogleOAuth(_) => "google-oauth".into(),
             Self::CommandEnabled(id, _) => format!("command-enabled:{id}"),
             Self::CommandHotkey(id, _) => format!("command-hotkey:{id}"),
             Self::SavePreferences {
@@ -137,7 +140,7 @@ impl SettingsRequest {
         self.recoverable_write()
             || matches!(
                 self,
-                Self::Contribution {
+                Self::SaveGoogleOAuth(_) | Self::Contribution {
                     action: Action::ReviewProject,
                     ..
                 }
@@ -204,6 +207,7 @@ impl SettingsRequest {
                 | Self::Installed
                 | Self::ExtensionSchema
                 | Self::ExtensionSettings
+                | Self::GoogleOAuthStatus
                 | Self::Preferences { .. }
                 | Self::Permissions
                 | Self::Account(AccountAction::List | AccountAction::Status)
@@ -268,6 +272,8 @@ impl SettingsRequest {
             Self::Installed => ("extension:list", vec![]),
             Self::ExtensionSchema => ("get-installed-extensions-settings-schema", vec![]),
             Self::ExtensionSettings => ("get-settings", vec![]),
+            Self::GoogleOAuthStatus => ("extensions:google-oauth:status", vec![]),
+            Self::SaveGoogleOAuth(v) => ("extensions:google-oauth:save", vec![v]),
             Self::CommandEnabled(id, v) => ("toggle-command-enabled", vec![json!(id), json!(v)]),
             Self::CommandHotkey(id, v) => ("update-command-hotkey", vec![json!(id), json!(v)]),
             Self::Preferences { extension, command } => (

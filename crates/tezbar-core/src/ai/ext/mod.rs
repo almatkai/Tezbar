@@ -5,7 +5,7 @@ mod manifest;
 mod mcp;
 mod project;
 mod resources;
-mod secrets;
+pub(crate) mod secrets;
 use super::*;
 use mcp::client::Client;
 use std::collections::{BTreeMap, HashSet};

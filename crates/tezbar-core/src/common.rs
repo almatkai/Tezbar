@@ -28,6 +28,7 @@ pub struct CorePaths {
 pub struct CoreContext {
     pub paths: CorePaths,
     pub config: Arc<ConfigStore>,
+    pub(crate) google_oauth: Arc<crate::extensions::google_oauth::GoogleOAuth>,
     pub host: Arc<dyn Host>,
     pub terminal: Arc<crate::terminal::pty::NativeTerminalState>,
     pub legacy_data_dir: Option<PathBuf>,
@@ -46,6 +47,7 @@ impl CoreContext {
         let event_host = host.clone();
         Self {
             config: Arc::new(ConfigStore::new(paths.config_dir.join("config.json"))),
+            google_oauth: Arc::new(crate::extensions::google_oauth::GoogleOAuth::new(&paths.config_dir)),
             paths,
             shortcuts: Default::default(),
             shortcut_updates: Default::default(),

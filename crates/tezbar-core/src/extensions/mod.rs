@@ -1,6 +1,7 @@
 mod acquisition;
 mod catalog;
 mod command_list;
+pub(crate) mod google_oauth;
 #[cfg(test)]
 mod command_list_tests;
 mod launcher;
@@ -91,6 +92,8 @@ pub const CHANNELS: &[&str] = &[
     "preferences:set",
     "get-installed-extensions-settings-schema",
     "core:extensions:commands",
+    "extensions:google-oauth:status",
+    "extensions:google-oauth:save",
     "extensions:updates",
     "extensions:check-updates",
 ];
@@ -160,6 +163,36 @@ impl ExtensionsCore {
     }
 
     pub async fn handle(&self, channel: &str, args: &[Value]) -> HandlerResult {
+        if matches!(
+            channel,
+            "extensions:google-oauth:status" | "extensions:google-oauth:save"
+        ) {
+            let store = self.ctx.google_oauth.clone();
+            let change = (channel == "extensions:google-oauth:save")
+                .then(|| args.first().cloned().unwrap_or(Value::Null));
+            let write = change.is_some();
+            let _install_guard = if write { Some(self.installs.lock().await) } else { None };
+            let result = tokio::task::spawn_blocking(move || match change {
+                Some(values) => store.save(&values),
+                None => store.status(),
+            })
+            .await
+            .map_err(|_| "Google OAuth settings operation failed".to_string())
+            .and_then(|result| result);
+            if write && result.is_ok() {
+                for id in google_oauth::EXTENSIONS {
+                    if let Some(slug) = id.strip_prefix("com.tezbar.native.") {
+                        self.native.clear_slug(slug).await;
+                    }
+                }
+                for id in google_oauth::EXTENSIONS {
+                    if let Err(error) = self.native.restore_id(&self.ctx, id) {
+                        log::warn!("Google extension restoration failed: {error}");
+                    }
+                }
+            }
+            return Some(result);
+        }
         if channel == "core:extensions:commands" {
             return Some(
                 self.commands
