@@ -1,21 +1,21 @@
 {
-  "version": "0.3.0-beta.29",
+  "version": "0.3.0-beta.30",
   "channel": "beta",
   "appIdentifier": "com.tezbar.app",
-  "notes": "# Tezbar 0.3.0-beta.29\n\nMove the Shared Google OAuth client configuration out of the top of every extension detail pane into its own dialog in Settings > Extensions, with a direct Configure button on compatible Google extensions.\n",
-  "pub_date": "2026-12-07T08:06:56.573Z",
+  "notes": "# Tezbar 0.3.0-beta.30\n\nSearch finds names typed in the other alphabet more reliably. \"alikhan server\" now finds the Vault note \"Сервак Алихан Дроны\": Latin spellings such as kh, zh, j, sh, ch, x and ph match their Cyrillic letters, a word with the same stem but a different ending still matches (server and сервак), and queries can mix Latin and Cyrillic words. A title that matches every word this way now ranks above files that contain the words only in their folder path.\n",
+  "pub_date": "2026-12-07T13:19:10.475Z",
   "platforms": {
     "darwin-aarch64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.29/Tezbar_0.3.0-beta.29_aarch64.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEErcTM0L2YwaVlTSE5GRzJkNkNOTXhzT3A5T2dMSEdINDB2eGlIZlo2WDludWlneGU4NUVyczR0am1tV2FGMjI4T3FRRFJ0V1VFZEcrUmovQ0h2VHdNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjI5Nzc0CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjlfYWFyY2g2NC5hcHAudGFyLmd6CkZ1bjlGYzBwZStCRXZBcXRJRFN6b1l0K1R2UEVNUXNaLzB0MXJQcG9zMk02dksyMnJmRG5JL3MyRFhIbXhVVEk4eFBXdWg3SkgxdzJaeGlWT2ZBTUF3PT0K"
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.30/Tezbar_0.3.0-beta.30_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNE5Gb1BJZ0RUbkNRblRTQVd5YlJ0b0s0UXp3RzYveFU5R3NTQ2F1aDhOQjlDYlVOTHNoUzBMNjhrVUhzaHJxYk95aWhISTl5Rndud1V3NTQ3SU00TEFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjQ3OTYzCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzBfYWFyY2g2NC5hcHAudGFyLmd6CmN6MFY3c1ZFRlE2N2F6b0h1MURSMEkveE53MmNWd1F1OXo2Z1lqZVA0eXh6NWJxUGhYYmF1MVFwR0RvdVdTTmFZdU1zYTVHS3VwVzBWMHo0YytiTERBPT0K"
     },
     "windows-x86_64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.29/Tezbar_0.3.0-beta.29_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEhLVTM0TDY4dE1Gei9hQ2VGZUtOZ2hLVGVUL1Bzc2RuZ25Ubk5FKzBLNGRSWWhyeG9jVVMyclRCQldDMGRkSW5yRWJnNTBGdi9HZHdBRmxYQXlyaFFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjMwNjg3CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjlfeDY0LXNldHVwLmV4ZQo4dC9iZ2hZV25pdG92Z0Y5RzBBNzNjTjFQeG5JTjNyTVBVL1ZmV2tNdVcxUzg0eXJya3R1Z0FXQ2txalk5K2svRDZoMXhjbmR4YUxOMjJRWklFczBEZz09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.30/Tezbar_0.3.0-beta.30_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNE1xalhoSTV6NG9BWExTdy90T25GMmV6Q28rTGxuWWNaczF5dHlXN0N5OGNpNWRsR2lOSDBWNHpFYjYzNHZieDVKSVYrRzlNamsrbmtwb3A0WVVyVUE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjQ5NDIyCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzBfeDY0LXNldHVwLmV4ZQprTEtFRGFWcWwxanJNUzVyU0psV3A3YlcrQ1VZcXBxQ2NaWVFqNkRCbHZrSjNQL1ZKMHQ4NzlZUHRXRVlvR3J2REFtTkw3RjdLeUFXeENOWWo4MkREZz09Cg=="
     },
     "windows-x86_64-nsis": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.29/Tezbar_0.3.0-beta.29_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEhLVTM0TDY4dE1Gei9hQ2VGZUtOZ2hLVGVUL1Bzc2RuZ25Ubk5FKzBLNGRSWWhyeG9jVVMyclRCQldDMGRkSW5yRWJnNTBGdi9HZHdBRmxYQXlyaFFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjMwNjg3CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMjlfeDY0LXNldHVwLmV4ZQo4dC9iZ2hZV25pdG92Z0Y5RzBBNzNjTjFQeG5JTjNyTVBVL1ZmV2tNdVcxUzg0eXJya3R1Z0FXQ2txalk5K2svRDZoMXhjbmR4YUxOMjJRWklFczBEZz09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.30/Tezbar_0.3.0-beta.30_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNE1xalhoSTV6NG9BWExTdy90T25GMmV6Q28rTGxuWWNaczF5dHlXN0N5OGNpNWRsR2lOSDBWNHpFYjYzNHZieDVKSVYrRzlNamsrbmtwb3A0WVVyVUE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2NjQ5NDIyCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzBfeDY0LXNldHVwLmV4ZQprTEtFRGFWcWwxanJNUzVyU0psV3A3YlcrQ1VZcXBxQ2NaWVFqNkRCbHZrSjNQL1ZKMHQ4NzlZUHRXRVlvR3J2REFtTkw3RjdLeUFXeENOWWo4MkREZz09Cg=="
     }
   }
 }
