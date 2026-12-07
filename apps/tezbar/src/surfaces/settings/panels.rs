@@ -1810,30 +1810,40 @@ impl SettingsContent {
         div().child(setting("Safety Dry-Run","Preview safety-aware shell, extension-install, and native system actions without executing them.",line().child(self.b(if self.dry_run{"Dry-run is ON"}else{"Turn dry-run ON"},Action::DryRun(!self.dry_run),t,cx)).child(note(if self.dry_run{"Safety-aware actions are previewed and logged."}else{"Safety-aware actions execute after any required confirmation."},t)),t))
             .child(setting("Danger Zone","Quit the application and terminate all background processes.",line().child(self.b("Quit Tezbar",Action::Quit,t,cx).text_color(t.danger)),t))
     }
-    fn google_oauth_panel(&self, t: Tokens, cx: &mut Context<Self>) -> Stateful<Div> {
-        let secret_label = if self.google_oauth_configured {
-            "Desktop OAuth client secret (saved)"
-        } else {
-            "Desktop OAuth client secret"
-        };
-        setting(
-            "Shared Google OAuth client",
-            "Compatible extensions use this Google Desktop app client and ask for their own permissions. Saving or removing it restarts those extensions.",
-            stack()
-                .gap(px(8.))
-                .child(note("Desktop OAuth client ID", t))
-                .child(self.field_view("google.oauth.id"))
-                .child(note(secret_label, t))
-                .child(self.field_view("google.oauth.secret"))
-                .child(
-                    line()
-                        .child(self.b("Save shared client", Action::SaveGoogleOAuth, t, cx))
-                        .when(self.google_oauth_configured, |d| {
-                            d.child(self.b("Remove shared client", Action::ClearGoogleOAuth, t, cx))
-                        }),
-                ),
-            t,
+    fn uses_shared_google_oauth(extension_id: &str) -> bool {
+        matches!(
+            extension_id,
+            "com.tezbar.native.google-calendar"
+                | "com.tezbar.native.gmail"
+                | "com.tezbar.native.google-workspace"
+                | "com.tezbar.native.google-meet"
+                | "com.tezbar.native.google-tasks"
         )
+    }
+
+    fn google_oauth_sidebar_footer(&self, t: Tokens, cx: &mut Context<Self>) -> Div {
+        let status = if self.google_oauth_configured {
+            "Configured"
+        } else {
+            "Not set"
+        };
+        div()
+            .flex_shrink_0()
+            .border_t_1()
+            .border_color(t.hairline)
+            .p(px(6.))
+            .child(
+                self.row_button(
+                    "extensions-google-oauth".into(),
+                    "Google OAuth client",
+                    Some(status.into()),
+                    Action::Dialog(Some(SettingsDialog::GoogleOAuth)),
+                    t,
+                    cx,
+                )
+                .text_size(px(12.))
+                .font_weight(FontWeight::MEDIUM),
+            )
     }
 
     pub(super) fn render_extensions(&self, t: Tokens, cx: &mut Context<Self>) -> Div {
@@ -1848,20 +1858,27 @@ impl SettingsContent {
                 .child(note("Loading extensions…", t));
         }
         if rows.is_empty() {
-            return div().size_full().child(
-                stack()
-                    .id("empty-extension-settings")
-                    .size_full()
-                    .p(px(20.))
-                    .overflow_y_scroll()
-                    .child(self.google_oauth_panel(t, cx))
-                    .child(note("No extensions installed.", t))
-                    .child(note(
-                        "Browse the store to find extensions for your workflow.",
-                        t,
-                    ))
-                    .child(self.b("Browse Store", Action::BrowseStore, t, cx)),
-            );
+            return stack()
+                .size_full()
+                .items_center()
+                .justify_center()
+                .child(note("No extensions installed.", t))
+                .child(note(
+                    "Browse the store to find extensions for your workflow.",
+                    t,
+                ))
+                .child(self.b("Browse Store", Action::BrowseStore, t, cx))
+                .child(self.button(
+                    "extensions-google-oauth".into(),
+                    if self.google_oauth_configured {
+                        "Google OAuth client (Configured)"
+                    } else {
+                        "Google OAuth client"
+                    },
+                    Action::Dialog(Some(SettingsDialog::GoogleOAuth)),
+                    t,
+                    cx,
+                ));
         }
         let selected = self
             .selected_installed
@@ -1914,7 +1931,7 @@ impl SettingsContent {
             }
         }
         let sidebar = stack()
-            .gap(px(8.))
+            .gap(px(0.))
             .w(px(320.))
             .min_w(px(280.))
             .flex_shrink_0()
@@ -1928,14 +1945,14 @@ impl SettingsContent {
                     .child(div().flex_1().child(self.field_view("extensions.filter")))
                     .child(self.b("+", Action::BrowseStore, t, cx)),
             )
-            .child(list);
+            .child(list)
+            .child(self.google_oauth_sidebar_footer(t, cx));
         let mut detail = stack()
             .flex_1()
             .min_w(px(0.))
             .p(px(20.))
             .id("extension-settings-detail")
-            .overflow_y_scroll()
-            .child(self.google_oauth_panel(t, cx));
+            .overflow_y_scroll();
         if let Some(e) = rows
             .iter()
             .find(|e| selected.as_deref() == e["extName"].as_str())
@@ -2069,8 +2086,43 @@ impl SettingsContent {
                             )),
                     );
                 }
+                let shared_google_oauth = Self::uses_shared_google_oauth(&ext);
                 detail = detail
                     .child(commands)
+                    .when(shared_google_oauth, |d| {
+                        d.child(
+                            card(t).child(
+                                line()
+                                    .justify_between()
+                                    .child(
+                                        stack()
+                                            .gap(px(3.))
+                                            .flex_1()
+                                            .min_w(px(0.))
+                                            .child("Shared Google OAuth client")
+                                            .child(note(
+                                                if self.google_oauth_configured {
+                                                    "Configured — shared across compatible Google extensions."
+                                                } else {
+                                                    "Not configured — add a Desktop OAuth client ID and secret to sign in."
+                                                },
+                                                t,
+                                            )),
+                                    )
+                                    .child(self.button(
+                                        "extension-google-oauth-configure".into(),
+                                        if self.google_oauth_configured {
+                                            "Edit"
+                                        } else {
+                                            "Configure"
+                                        },
+                                        Action::Dialog(Some(SettingsDialog::GoogleOAuth)),
+                                        t,
+                                        cx,
+                                    )),
+                            ),
+                        )
+                    })
                     .child(self.b(
                         "Preferences",
                         Action::Dialog(Some(SettingsDialog::Preferences(ext, None))),

@@ -540,6 +540,36 @@ impl SettingsContent {
                 }
                 (title, d)
             }
+            SettingsDialog::GoogleOAuth => {
+                let secret_label = if self.google_oauth_configured {
+                    "Desktop OAuth client secret (saved)"
+                } else {
+                    "Desktop OAuth client secret"
+                };
+                let mut actions = line().child(self.primary(
+                    "Save shared client",
+                    Action::SaveGoogleOAuth,
+                    t,
+                    cx,
+                ));
+                if self.google_oauth_configured {
+                    actions = actions.child(
+                        self.b("Remove shared client", Action::ClearGoogleOAuth, t, cx)
+                            .text_color(t.danger),
+                    );
+                }
+                (
+                    "Shared Google OAuth client".into(),
+                    stack()
+                        .child(note(
+                            "Compatible extensions (Google Calendar, Gmail, Workspace, Meet, Tasks) use this Google Desktop app client and ask for their own permissions. Saving or removing it restarts those extensions.",
+                            t,
+                        ))
+                        .child(self.labeled("google.oauth.id", "Desktop OAuth client ID"))
+                        .child(self.labeled("google.oauth.secret", secret_label))
+                        .child(actions),
+                )
+            }
         };
         let weak = cx.entity().downgrade();
         Some(

@@ -160,6 +160,7 @@ pub enum SettingsDialog {
     Connection,
     Preferences(String, Option<String>),
     Permissions,
+    GoogleOAuth,
 }
 #[derive(Clone)]
 pub enum Action {
@@ -911,7 +912,11 @@ impl SettingsContent {
                 Ok(v) => {
                     self.google_oauth_configured = v["configured"] == true;
                     if matches!(c, Completion::GoogleOAuthSaved) {
+                        self.error = None;
                         self.action(Action::SetField("google.oauth.secret".into(), String::new()), w, cx);
+                        if matches!(self.dialog, Some(SettingsDialog::GoogleOAuth)) {
+                            self.action(Action::Dialog(None), w, cx);
+                        }
                     }
                     if matches!(c, Completion::GoogleOAuthSaved)
                         || !self.fields.get("google.oauth.id").is_some_and(|field| field.dirty)
@@ -1733,6 +1738,14 @@ impl SettingsContent {
                 }
                 if let Some(SettingsDialog::Preferences(id, command)) = &dialog {
                     self.action(Action::Preferences(id.clone(), command.clone()), w, cx);
+                }
+                if matches!(&dialog, Some(SettingsDialog::GoogleOAuth)) {
+                    self.error = None;
+                    self.request(
+                        SettingsRequest::GoogleOAuthStatus,
+                        Completion::GoogleOAuthStatus,
+                        cx,
+                    );
                 }
                 self.dialog = dialog;
             }

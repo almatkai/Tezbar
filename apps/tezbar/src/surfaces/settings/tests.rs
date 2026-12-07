@@ -2598,3 +2598,108 @@ fn escape_closes_settings_when_nothing_was_focused(cx: &mut TestAppContext) {
     settle(&rt, cx);
     assert_eq!(closes.get(), 1, "Escape did not close Settings");
 }
+
+#[gpui::test]
+fn google_oauth_settings_live_in_dialog_and_compatible_extensions(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let backend = fixture();
+    backend.responses.lock().unwrap().insert(
+        "extension:list",
+        json!([
+            {
+                "id": "com.tezbar.native.color-picker",
+                "slug": "color-picker",
+                "name": "color-picker",
+                "description": "Pick colors",
+                "commands": [{"name": "pick-color", "title": "Pick Color"}]
+            },
+            {
+                "id": "com.tezbar.native.google-calendar",
+                "slug": "google-calendar",
+                "name": "google-calendar",
+                "description": "Google Calendar",
+                "commands": [{"name": "upcoming", "title": "Upcoming Events"}]
+            }
+        ]),
+    );
+    backend.responses.lock().unwrap().insert(
+        "extensions:google-oauth:status",
+        json!({"configured": false, "clientId": null}),
+    );
+    backend.responses.lock().unwrap().insert(
+        "extensions:google-oauth:save",
+        json!({"configured": true, "clientId": "123-fixture.apps.googleusercontent.com"}),
+    );
+    let store = SettingsStore::new(backend.clone());
+    let (view, window_cx) = cx.add_window_view(|window, cx| {
+        SettingsContent::new(store, &UiState::default(), window, cx)
+    });
+    let window = window_cx.update(|window, _| window.window_handle());
+    window_cx.simulate_window_resize(window, size(px(1200.), px(900.)));
+    window_cx.update(|window, cx| {
+        view.update(cx, |view, cx| view.activate_tab(Tab::Extensions, window, cx));
+    });
+    settle(&rt, window_cx);
+
+    assert!(window_cx.debug_bounds("extensions-google-oauth").is_some());
+    assert!(window_cx.debug_bounds("extension-google-oauth-configure").is_none());
+    assert!(window_cx.debug_bounds("settings-Save shared client").is_none());
+
+    let calendar_row = window_cx
+        .debug_bounds("installed-google-calendar")
+        .expect("google-calendar sidebar row");
+    window_cx.simulate_click(calendar_row.center(), Modifiers::default());
+    settle(&rt, window_cx);
+
+    let configure_btn = window_cx
+        .debug_bounds("extension-google-oauth-configure")
+        .expect("Google OAuth configure card on compatible Google extension");
+    window_cx.simulate_click(configure_btn.center(), Modifiers::default());
+    settle(&rt, window_cx);
+
+    assert!(window_cx.debug_bounds("settings-Save shared client").is_some());
+    assert_eq!(
+        view.read_with(window_cx, |view, _| view.dialog.clone()),
+        Some(SettingsDialog::GoogleOAuth)
+    );
+
+    window_cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.action(
+                Action::SetField(
+                    "google.oauth.id".into(),
+                    "123-fixture.apps.googleusercontent.com".into(),
+                ),
+                window,
+                cx,
+            );
+            view.action(
+                Action::SetField("google.oauth.secret".into(), "fixture-secret".into()),
+                window,
+                cx,
+            );
+        });
+    });
+    settle(&rt, window_cx);
+    let save_btn = window_cx
+        .debug_bounds("settings-Save shared client")
+        .expect("Save shared client button inside modal");
+    window_cx.simulate_click(save_btn.center(), Modifiers::default());
+    settle(&rt, window_cx);
+
+    assert!(view.read_with(window_cx, |view, _| view.google_oauth_configured));
+    assert!(view.read_with(window_cx, |view, _| view.dialog.is_none()));
+    assert!(window_cx.debug_bounds("settings-Save shared client").is_none());
+    assert!(
+        backend
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(channel, args)| {
+                *channel == "extensions:google-oauth:save"
+                    && args[0]["clientId"] == "123-fixture.apps.googleusercontent.com"
+                    && args[0]["clientSecret"] == "fixture-secret"
+            })
+    );
+}
