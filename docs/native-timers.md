@@ -3,6 +3,18 @@
 English phrases are parsed locally and conservatively. Enter activates the preview;
 relative durations begin at activation, not while typing. No recurrence is supported.
 
+`Timers` (`open-timers`) is a built-in native command, available in search and
+command hotkey settings without installing an extension. Its standard utility list
+has a filter and nonempty Running, Paused, Scheduled and Finished sections. Running
+relative timers (including “remind me in …”) support Pause/Resume and Delete;
+clock-time alarms/reminders support Delete; finished entries support Dismiss.
+Enter performs the selected row's primary action, Cmd/Ctrl+Backspace deletes or
+dismisses immediately, Cmd/Ctrl+K opens actions, and Escape returns to search.
+Countdown rendering ticks once a second only while the screen is visible. The
+footer's native rows open this screen; their quiet Pause/Resume and Delete controls
+act in place without closing the popover. The `timers` query still lists native
+entries before ordinary search results. Store/legacy timer extensions remain separate.
+
 - Wall-clock alarms/reminders resolve in the current local timezone at activation
   and store a fixed UTC deadline. Packaged macOS uses a one-shot calendar trigger,
   with Gregorian UTC components, for that instant. Changing timezone afterwards
@@ -26,6 +38,20 @@ for OS authorization/submission, then acknowledges OS ownership. Recovery querie
 pending and delivered native notification identities after a failed acknowledgement.
 Duplicate creation identities do not resubmit. An in-flight submission owns its
 expiry decision until it completes, so other due timers and management remain live.
+
+Pause first durably stores the frozen remaining milliseconds, `state=paused` and
+`pause_cleanup=true`, then removes the OS request. Paused entries never expire or
+fall back, including after restart and failed removal. Reconciliation retries the
+pending removal at the existing bounded cadence; cleanup failures are reported to
+the caller and logged, and the entry remains paused, not silently resumed. As with
+cancellation, cleanup is intentionally retained until the host confirms removal
+(rather than abandoning an outstanding notification after a retry count). Pause
+cannot retract a notification already presented by the OS. Resume is blocked until
+cleanup and any in-flight submission finish; it durably sets a new deadline from
+the frozen duration and uses the same unlocked OS submission/acknowledgement path
+as creation. Re-pausing or deleting during that submission fences its acknowledgement
+and removes its newly accepted request. New pause fields default when loading old
+v1 stores; the existing 64-pending/256-total/512 KiB bounds and 12-hour history apply.
 
 Cancellation first commits `cancel_requested` before removing an OS request. The
 intent survives a failed final deletion or process exit and suppresses fallback

@@ -205,6 +205,14 @@ impl Launcher {
             }
             RowAction::Open => self.click(self.model.session.generation, row.id, cx),
             RowAction::Pin => self.toggle_pin(row, cx),
+            RowAction::DeleteTimer => {
+                if let Action::PauseTimer { id } | Action::ResumeTimer { id } = row.action {
+                    if let Some(r) = self.model.session.rows.iter_mut().find(|r| r.id == row.id) {
+                        Arc::make_mut(r).action = Action::CancelTimer { id };
+                        self.click(self.model.session.generation, row.id, cx);
+                    }
+                }
+            },
             RowAction::QuickLook => {
                 let selected = self
                     .model

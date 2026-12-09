@@ -330,6 +330,7 @@ impl Utilities {
                     }
                 }
             }
+            Action::Delete if self.surface == Surface::Timers => self.timers_action(a, cx),
             Action::Delete | Action::Clear => {
                 self.confirmation = Some((a, self.confirmation_keys()))
             }
@@ -352,6 +353,7 @@ impl Utilities {
     fn dispatch(&mut self, a: Action, w: &mut Window, cx: &mut Context<Self>) {
         match self.surface {
             Surface::Clipboard => self.clipboard_action(a, cx),
+            Surface::Timers => self.timers_action(a, cx),
             Surface::Snippets => self.snippet_action(a, w, cx),
             Surface::Notes => self.note_action(a, w, cx),
             Surface::Vault => self.vault_action(a, w, cx),
@@ -374,6 +376,7 @@ impl Utilities {
     pub(super) fn rows(&self) -> Vec<(String, String)> {
         match self.surface {
             Surface::Clipboard => self.clipboard_rows(),
+            Surface::Timers => self.timers_rows(),
             Surface::Snippets => self
                 .snippets
                 .visible()
@@ -435,6 +438,7 @@ impl Utilities {
     fn selected(&self) -> usize {
         match self.surface {
             Surface::Clipboard => self.clipboard.selected,
+            Surface::Timers => self.timers.selected,
             Surface::Snippets => self.snippets.selected,
             Surface::Notes => self
                 .notes
@@ -448,7 +452,7 @@ impl Utilities {
             _ => 0,
         }
     }
-    fn hover(
+    pub(super) fn hover(
         &mut self,
         index: usize,
         event: &MouseMoveEvent,
@@ -549,6 +553,10 @@ impl Utilities {
             return;
         }
         let key = e.keystroke.key.as_str();
+        if self.surface == Surface::Timers && self.timers_key(e, w, cx) {
+            cx.stop_propagation();
+            return;
+        }
         // Cmd on macOS, Ctrl on Windows/Linux (where `platform` is the OS-reserved Win key).
         let command = e.keystroke.modifiers.secondary(cx);
         if self.surface == Surface::Permissions && key == "r" {
@@ -707,6 +715,8 @@ impl Utilities {
                 self.scroll.scroll_to_item(
                     if self.surface == Surface::Emoji {
                         selected / 8
+                    } else if self.surface == Surface::Timers {
+                        self.timers_scroll_index(selected)
                     } else {
                         selected
                     },
@@ -734,7 +744,7 @@ impl Utilities {
         let label = label.into();
         self.action_button_with_id(label.clone(), label, action, disabled, cx, t)
     }
-    fn action_button_with_id(
+    pub(super) fn action_button_with_id(
         &self,
         id: impl Into<ElementId>,
         label: impl Into<SharedString>,
@@ -982,6 +992,8 @@ impl Utilities {
     }
     fn footer_hints(&self, t: tokens::Tokens) -> Vec<Div> {
         let hints: &[(&str, &str)] = match self.surface {
+            Surface::Timers if self.rows().is_empty() => &[("Esc", "Back")],
+            Surface::Timers => &[("↵", self.timers_action_label(true)), ("⌘ ⌫", self.timers_action_label(false)), ("⌘ K", "Actions"), ("Esc", "Back")],
             Surface::Clipboard => &[
                 ("↵", "Copy"),
                 ("P", "Pin"),
@@ -2472,11 +2484,12 @@ impl Render for Utilities {
                             )),
                     );
                 } else {
-                    split = split.child(div().p(px(16.)).text_color(t.text3).child(
+                    split = split.child(div().id("utility-empty").debug_selector(|| "utility-empty".into()).p(px(16.)).text_color(t.text3).child(
                     if self.status().0 {
                         "Loading…"
                     } else {
                         match self.surface {
+                            Surface::Timers=>timers::EMPTY,
                             Surface::Clipboard=>"Clipboard is empty",
                             Surface::Snippets=>"No snippets match your search.",
                             Surface::Notes=>"No notes found",
@@ -2490,6 +2503,8 @@ impl Render for Utilities {
                     },
                 ));
                 }
+            } else if self.surface == Surface::Timers {
+                split = split.child(self.timers_list(cx, t));
             } else if self.surface == Surface::Emoji {
                 let visible = self.emoji.visible();
                 let mut sections: Vec<(String, Vec<(usize, String)>)> = Vec::new();
@@ -2722,6 +2737,8 @@ impl Render for Utilities {
             } else {
                 "Locked".into()
             }
+        } else if self.surface == Surface::Timers {
+            String::new()
         } else {
             format!("{} items", self.rows().len())
         };
@@ -2736,7 +2753,22 @@ impl Render for Utilities {
             .track_focus(&self.focus)
             .key_context("Utilities")
             .capture_key_down(cx.listener(Self::confirmation_key))
+            .capture_key_down(cx.listener(|this, e, w, cx| {
+                if this.surface == Surface::Timers { this.key(e, w, cx); }
+            }))
             .on_key_down(cx.listener(Self::key))
+            .capture_action(cx.listener(|this, _: &tezbar_ui::text_input::DeleteLineStart, w, cx| {
+                if cfg!(target_os = "macos") && this.visible && this.surface == Surface::Timers && this.search.read(cx).marked_range.is_none() {
+                    this.act(Action::Delete, w, cx);
+                    cx.stop_propagation();
+                } else { cx.propagate(); }
+            }))
+            .capture_action(cx.listener(|this, _: &tezbar_ui::text_input::DeleteWord, w, cx| {
+                if !cfg!(target_os = "macos") && this.visible && this.surface == Surface::Timers && this.search.read(cx).marked_range.is_none() {
+                    this.act(Action::Delete, w, cx);
+                    cx.stop_propagation();
+                } else { cx.propagate(); }
+            }))
             .when(self.surface == Surface::Vault, |d| {
                 d.text_size(px(12.5 * t.zoom))
             })
@@ -2781,6 +2813,7 @@ impl Render for Utilities {
                         matches!(
                             self.surface,
                             Surface::Clipboard
+                                | Surface::Timers
                                 | Surface::Notes
                                 | Surface::Emoji
                                 | Surface::Indexing
@@ -2914,6 +2947,15 @@ impl Render for Utilities {
                         )
                         .child(div().flex_1())
                         .children(self.footer_hints(t))
+                        .when(self.surface == Surface::Timers, |d| {
+                            d.child(self.action_button(
+                                "Actions",
+                                Action::TimerMenu,
+                                self.rows().is_empty(),
+                                cx,
+                                t,
+                            ))
+                        })
                         .when(self.surface == Surface::Notes, |d| {
                             d.child(self.note_actions_hint(cx, t))
                         })
@@ -2925,6 +2967,7 @@ impl Render for Utilities {
         {
             root = root.child(self.note_actions_menu(cx, t));
         }
+        if self.surface == Surface::Timers { root = root.child(self.timers_menu(cx, t)); }
         root
     }
 }

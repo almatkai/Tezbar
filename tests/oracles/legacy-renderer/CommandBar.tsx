@@ -751,6 +751,7 @@ const NATIVE_COMMAND_ICON_BY_ID: Record<NativeCommandId, CommandIconKind> = {
   'brew-outdated': 'brew',
   'brew-update': 'brew',
   'open-clipboard-history': 'clipboard',
+  'open-timers': 'timers',
   'open-snippets': 'snippets',
   'open-vault': 'key',
   'open-quick-notes': 'notes',

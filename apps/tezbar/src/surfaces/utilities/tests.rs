@@ -17,6 +17,7 @@ struct Fixture {
     vault_cancel: std::sync::atomic::AtomicBool,
     vault_copy_error: std::sync::atomic::AtomicBool,
     vault_rows: std::sync::Mutex<Option<Value>>,
+    timers: std::sync::Mutex<Vec<Value>>,
 }
 impl UtilityTransport for Fixture {
     fn send(
@@ -57,6 +58,18 @@ impl UtilityTransport for Fixture {
                 Ok(json!({"cpu":{"usagePercent":25},"processes":{"total":8,"running":2}}))
             }
             "background-tasks:list" => Ok(json!([])),
+            "timers:list" => Ok(json!(self.timers.lock().unwrap().clone())),
+            "timers:pause" | "timers:resume" => {
+                if let Some(e) = self.timers.lock().unwrap().iter_mut().find(|e| e["id"] == args[0]) {
+                    e["state"] = json!(if channel == "timers:pause" { "paused" } else { "pending" });
+                    e["paused_remaining_ms"] = if channel == "timers:pause" { json!(60_000) } else { Value::Null };
+                }
+                Ok(json!({"ok":true}))
+            }
+            "timers:cancel" | "timers:dismiss" => {
+                self.timers.lock().unwrap().retain(|e| e["id"] != args[0]);
+                Ok(json!({"ok":true}))
+            }
             "vault:status" => Ok(
                 json!({"supported":true,"unlocked":self.vault_unlocked.load(std::sync::atomic::Ordering::SeqCst)}),
             ),
@@ -2427,4 +2440,73 @@ fn notes_open_in_editor_preview_on_demand_and_clipboard_saves_text_to_notes(cx: 
         view.read_with(cx, |v, _| v.message.clone()).as_deref(),
         Some("Only text can be saved to Notes")
     );
+}
+fn native_timer_fixture(id: &str, state: &str, relative: bool) -> Value {
+    json!({"id":id,"kind":if relative { "timer" } else { "alarm" },"label":id,"created_ms":1,"due_ms":4102444800000i64,"duration_ms":if relative { json!(60_000) } else { Value::Null },"state":state,"fired_ms":if state == "fired" { json!(100) } else { Value::Null },"scheduled":false,"paused_remaining_ms":if state == "paused" { json!(60_000) } else { Value::Null }})
+}
+#[gpui::test]
+fn timers_native_sections_keyboard_actions_and_filter(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let fixture = Arc::new(Fixture::default());
+    *fixture.timers.lock().unwrap() = vec![native_timer_fixture("finished", "fired", true), native_timer_fixture("alarm", "pending", false), native_timer_fixture("paused", "paused", true), native_timer_fixture("running", "pending", true)];
+    let (view, cx) = cx.add_window_view(|w, cx| Utilities::new(fixture.clone(), &UiState::default(), w, cx));
+    cx.update(|w, cx| view.update(cx, |v, cx| v.navigate(nav(Surface::Timers, 1), w, cx)));
+    settle(&rt, cx);
+    assert_eq!(view.read_with(cx, |v, _| v.rows().into_iter().map(|r|r.0).collect::<Vec<_>>()), ["running", "paused", "alarm", "finished"]);
+    assert!(cx.debug_bounds("utility-search").is_some());
+    for (first, next) in [("timer-section-0", "timer-section-1"), ("timer-section-1", "timer-section-2"), ("timer-section-2", "timer-section-3")] {
+        assert!(cx.debug_bounds(first).unwrap().origin.y < cx.debug_bounds(next).unwrap().origin.y);
+    }
+    cx.simulate_keystrokes("enter");
+    settle(&rt, cx);
+    assert!(fixture.calls.lock().unwrap().iter().any(|(ch,args)| ch == "timers:pause" && args == &[json!("running")]));
+    cx.simulate_keystrokes("enter");
+    settle(&rt, cx);
+    assert!(fixture.calls.lock().unwrap().iter().any(|(ch,args)| ch == "timers:resume" && args == &[json!("running")]));
+    let primary = if cfg!(target_os="macos") { "cmd" } else { "ctrl" };
+    cx.simulate_keystrokes(&format!("{primary}-k"));
+    settle(&rt, cx);
+    assert!(view.read_with(cx, |v,_| v.timers.menu == Some(0)));
+    cx.simulate_keystrokes("down");
+    assert!(view.read_with(cx, |v,_| v.timers.menu == Some(1)));
+    cx.simulate_keystrokes("up");
+    assert!(view.read_with(cx, |v,_| v.timers.menu == Some(0)));
+    cx.simulate_keystrokes("escape");
+    cx.simulate_keystrokes(&format!("{primary}-backspace"));
+    settle(&rt, cx);
+    assert!(fixture.calls.lock().unwrap().iter().any(|(ch,args)| ch == "timers:cancel" && args == &[json!("running")]), "calls={:?}, state={:?}", fixture.calls.lock().unwrap(), view.read_with(cx,|v,_|(v.timers.selected,v.timers.busy,v.timers.menu,v.visible)));
+    assert!(view.read_with(cx, |v,_| v.confirmation.is_none() && v.rows().len() == 3 && v.timers.selected == 0));
+    // Scheduled's primary is Delete, finished's primary is Dismiss.
+    cx.update(|w,cx|view.update(cx, |v,cx| v.act(Action::Select(1),w,cx)));
+    cx.simulate_keystrokes("enter");
+    settle(&rt,cx);
+    assert!(fixture.calls.lock().unwrap().iter().any(|(ch,args)| ch == "timers:cancel" && args == &[json!("alarm")]));
+    cx.simulate_keystrokes("enter");
+    settle(&rt,cx);
+    assert!(fixture.calls.lock().unwrap().iter().any(|(ch,args)| ch == "timers:dismiss" && args == &[json!("finished")]));
+    cx.simulate_input("paused");
+    settle(&rt,cx);
+    assert_eq!(view.read_with(cx, |v,_|v.rows().len()), 1);
+    assert!(cx.debug_bounds("timer-section-0").is_none());
+    assert!(cx.debug_bounds("timer-section-1").is_some());
+}
+#[gpui::test]
+fn timers_empty_state_and_hidden_owner_has_no_ticking_or_reads(cx: &mut TestAppContext) {
+    let rt=runtime(cx);
+    let fixture=Arc::new(Fixture::default());
+    let (view,cx)=cx.add_window_view(|w,cx|Utilities::new(fixture.clone(),&UiState::default(),w,cx));
+    cx.update(|w,cx|view.update(cx,|v,cx|v.navigate(nav(Surface::Timers,1),w,cx)));
+    settle(&rt,cx);
+    assert_eq!(timers::EMPTY, "No timers. Type \"timer 10 min\" in search to start one.");
+    assert!(cx.debug_bounds("utility-empty").is_some());
+    assert!(view.read_with(cx,|v,_|v.timer.is_some()));
+    let count=fixture.calls.lock().unwrap().len();
+    cx.executor().advance_clock(Duration::from_secs(3));
+    settle(&rt,cx);
+    assert_eq!(fixture.calls.lock().unwrap().len(),count,"Countdown rendering never polls core");
+    cx.update(|w,cx|view.update(cx,|v,cx|v.set_visible(false,w,cx)));
+    assert!(view.read_with(cx,|v,_|v.timer.is_none()));
+    cx.executor().advance_clock(Duration::from_secs(60));
+    settle(&rt,cx);
+    assert_eq!(fixture.calls.lock().unwrap().len(),count);
 }

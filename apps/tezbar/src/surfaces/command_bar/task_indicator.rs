@@ -1,8 +1,8 @@
 //! One footer owner shared by launcher and chat. Rendering never starts work.
 use super::*;
 use crate::surfaces::utilities::{
-    UtilityRequest,
     background_tasks::{Background, TaskStatus},
+    UtilityRequest,
 };
 
 #[derive(Clone)]
@@ -18,6 +18,8 @@ pub(super) struct TaskIndicator {
     dirty: bool,
     request: Option<Task<()>>,
     timer: Option<Task<()>>,
+    mutation: Option<Task<()>>,
+    error: Option<String>,
     _events: Option<EventSubscription>,
 }
 impl EventEmitter<OpenTask> for TaskIndicator {}
@@ -43,6 +45,9 @@ impl TaskIndicator {
                 remaining_seconds: None,
                 extension_id: None,
                 command_name: None,
+                pausable: false,
+                paused: false,
+                due_ms: None,
             })
             .collect();
         if self.all().is_empty() {
@@ -71,6 +76,8 @@ impl TaskIndicator {
             dirty: false,
             request: None,
             timer: None,
+            mutation: None,
+            error: None,
             _events: events,
         }
     }
@@ -141,9 +148,6 @@ impl TaskIndicator {
                     tasks.truncate(128);
                     this.state.tasks = tasks;
                 }
-                if this.all().is_empty() {
-                    this.open = false;
-                }
                 if this.dirty {
                     this.refresh(cx);
                 } else {
@@ -160,6 +164,32 @@ impl TaskIndicator {
                 .timer(Duration::from_secs(delay))
                 .await;
             let _ = this.update(cx, |this, cx| this.refresh(cx));
+        }));
+    }
+    fn mutate(&mut self, request: UtilityRequest, cx: &mut Context<Self>) {
+        if !self.visible || self.mutation.is_some() {
+            return;
+        }
+        let adapter = self.adapter.clone();
+        self.error = None;
+        self.mutation = Some(cx.spawn(async move |this, cx| {
+            let result = gpui_tokio::Tokio::spawn(cx, async move {
+                adapter.send(Request::Utility(request)).await
+            })
+            .await
+            .unwrap_or_else(|e| Err(e.to_string()));
+            let _ = this.update(cx, |this, cx| {
+                this.mutation = None;
+                this.error = match result {
+                    Err(error) => Some(error),
+                    Ok(v) if v["ok"] == false => {
+                        Some(v["error"].as_str().unwrap_or("Timer action failed").into())
+                    }
+                    Ok(v) => v["message"].as_str().map(str::to_owned),
+                };
+                this.refresh(cx);
+                cx.notify();
+            });
         }));
     }
     fn open_task(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -206,10 +236,12 @@ impl Render for TaskIndicator {
             .find(|t| t.kind == "update")
             .or_else(|| tasks.iter().find(|t| t.kind == "indexing"))
             .or_else(|| tasks.first());
-        let Some(primary) = primary.filter(|_| self.visible) else {
+        if !self.visible || (primary.is_none() && !self.open) {
             return div().into_any_element();
-        };
-        let label = format!("{} {}", primary.title, value(primary));
+        }
+        let label = primary
+            .map(|primary| format!("{} {}", primary.title, value(primary)))
+            .unwrap_or_else(|| "Background tasks".into());
         let mut root = div().id("task-indicator").relative().flex_shrink_0().child(
             controls::button(
                 "background-task-toggle",
@@ -235,18 +267,94 @@ impl Render for TaskIndicator {
                 .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                     this.dismiss(cx);
                 }));
+            if tasks.is_empty() {
+                menu = menu.child(div().text_color(t.text3).child("No active tasks"));
+            }
             for task in tasks {
                 let id = task.id.clone();
-                menu = menu.child(
+                let mut row = div().flex().items_center().gap(px(4. * t.zoom)).child(
                     controls::button(
                         SharedString::from(format!("background-task-{}", task.id)),
-                        format!("{} {} · {}", task.title, value(&task), task.detail),
+                        format!(
+                            "{} {} · {}",
+                            task.title,
+                            value(&task),
+                            task.display_detail()
+                        ),
                         controls::ButtonTone::Ghost,
                         false,
                         t,
                     )
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .debug_selector({
+                        let id = id.clone();
+                        move || format!("background-task-{id}")
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| this.open_task(&id, cx))),
                 );
+                if let Some(id) = task.id.strip_prefix("native-timer:") {
+                    if task.pausable {
+                        let (label, glyph, request) = if task.paused {
+                            ("Resume timer", "▷", UtilityRequest::ResumeTimer(id.into()))
+                        } else {
+                            ("Pause timer", "Ⅱ", UtilityRequest::PauseTimer(id.into()))
+                        };
+                        row = row.child(
+                            controls::button(
+                                SharedString::from(format!("task-toggle-{id}")),
+                                glyph,
+                                controls::ButtonTone::Quiet,
+                                self.mutation.is_some(),
+                                t,
+                            )
+                            .size(px(24. * t.zoom))
+                            .p_0()
+                            .flex_shrink_0()
+                            .bg(transparent_black())
+                            .text_color(t.text3)
+                            .hover(move |d| d.bg(t.hover))
+                            .aria_label(label)
+                            .debug_selector(move || label.into())
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.mutate(request.clone(), cx);
+                                },
+                            )),
+                        );
+                    }
+                    let request = UtilityRequest::DeleteTimer {
+                        id: id.into(),
+                        fired: false,
+                    };
+                    row = row.child(
+                        controls::button(
+                            SharedString::from(format!("task-delete-{id}")),
+                            "×",
+                            controls::ButtonTone::Quiet,
+                            self.mutation.is_some(),
+                            t,
+                        )
+                        .size(px(24. * t.zoom))
+                        .p_0()
+                        .flex_shrink_0()
+                        .bg(transparent_black())
+                        .text_color(t.text3)
+                        .hover(move |d| d.bg(t.hover))
+                        .aria_label("Delete timer")
+                        .debug_selector(|| "Delete timer".into())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.mutate(request.clone(), cx);
+                        })),
+                    );
+                }
+                menu = menu.child(row);
+            }
+            if let Some(error) = &self.error {
+                menu = menu.child(div().text_color(t.text3).child(error.clone()));
             }
             root = root.child(menu);
         }
@@ -258,28 +366,36 @@ impl Launcher {
         let visible = self.ready
             && self.visible
             && !self.onboarding_active
-            && self.navigation.as_ref().is_none_or(|_| self.chat_mounted() || self.terminal_mounted());
+            && self
+                .navigation
+                .as_ref()
+                .is_none_or(|_| self.chat_mounted() || self.terminal_mounted());
         self.task_indicator
             .update(cx, |indicator, cx| indicator.set_visible(visible, cx));
     }
-    pub(super) fn open_timers(&mut self, message:Option<String>, cx:&mut Context<Self>) {
-        let entity=cx.entity();let window=self.window;
+    pub(super) fn open_timers(&mut self, message: Option<String>, cx: &mut Context<Self>) {
+        let entity = cx.entity();
+        let window = self.window;
         cx.defer(move |cx| {
-            let _=window.update(cx,|_,w,cx|entity.update(cx,|this,cx|{
-                if this.navigation.is_some(){this.return_home(w,cx);}
-                this.edit("timers",w,cx);
-                this.dispatch(Input::Invalidate{text:None},cx);
-                this.error=None;
-                this.notice=message;
-                this.input.focus_handle(cx).focus(w,cx);
-                cx.notify();
-            }));
+            let _ = window.update(cx, |_, w, cx| {
+                entity.update(cx, |this, cx| {
+                    if this.navigation.is_some() {
+                        this.return_home(w, cx);
+                    }
+                    this.edit("timers", w, cx);
+                    this.dispatch(Input::Invalidate { text: None }, cx);
+                    this.error = None;
+                    this.notice = message;
+                    this.input.focus_handle(cx).focus(w, cx);
+                    cx.notify();
+                })
+            });
         });
     }
     pub(super) fn open_background_task(&mut self, task: &TaskStatus, cx: &mut Context<Self>) {
         use crate::surfaces::utilities::UtilityEffect;
         if task.id.starts_with("native-timer:") {
-            self.open_timers(None,cx);
+            self.navigate(Surface::Timers, Payload::None, cx);
             return;
         }
         if task.kind == "chat" {
@@ -439,5 +555,95 @@ mod tests {
         settle(&rt, cx);
         assert!(!view.read_with(cx, |v, cx| v.task_indicator.read(cx).visible));
         assert!(cx.debug_bounds("background-task-toggle").is_none());
+    }
+    #[derive(Default)]
+    struct NativeTimers {
+        calls: std::sync::Mutex<Vec<String>>,
+        paused: AtomicBool,
+        deleted: AtomicBool,
+    }
+    impl RequestAdapter for NativeTimers {
+        fn send(
+            &self,
+            request: Request,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, String>> + Send>>
+        {
+            let (channel, _) = request.wire();
+            self.calls.lock().unwrap().push(channel.into());
+            let value = match channel {
+                "timers:pause" => {
+                    self.paused.store(true, Ordering::SeqCst);
+                    json!({"ok":true})
+                }
+                "timers:resume" => {
+                    self.paused.store(false, Ordering::SeqCst);
+                    json!({"ok":true})
+                }
+                "timers:cancel" => {
+                    self.deleted.store(true, Ordering::SeqCst);
+                    json!({"ok":true})
+                }
+                "background-tasks:list" if !self.deleted.load(Ordering::SeqCst) => {
+                    json!([{"id":"native-timer:synthetic","kind":"timer","title":"Timer","detail":if self.paused.load(Ordering::SeqCst) {"Paused"} else {"Running"},"remainingSeconds":90,"pausable":true,"paused":self.paused.load(Ordering::SeqCst)}])
+                }
+                _ => json!([]),
+            };
+            Box::pin(async move { Ok(value) })
+        }
+    }
+    #[gpui::test]
+    fn native_timer_popover_buttons_act_in_place_and_keep_menu_open(cx: &mut TestAppContext) {
+        let rt = runtime(cx);
+        let fixture = Arc::new(NativeTimers::default());
+        let (view, cx) = cx.add_window_view(|_, cx| TaskIndicator::new(fixture.clone(), cx));
+        view.update(cx, |v, cx| v.set_visible(true, cx));
+        settle(&rt, cx);
+        let bounds = cx.debug_bounds("background-task-toggle").unwrap();
+        cx.simulate_click(bounds.center(), Modifiers::default());
+        settle(&rt, cx);
+        assert!(cx.debug_bounds("Pause timer").is_some());
+        assert!(cx.debug_bounds("Delete timer").is_some());
+        let bounds = cx.debug_bounds("Pause timer").unwrap();
+        cx.simulate_click(bounds.center(), Modifiers::default());
+        settle(&rt, cx);
+        assert!(view.read_with(cx, |v, _| v.open && v.state.tasks[0].paused));
+        assert!(cx.debug_bounds("Resume timer").is_some());
+        let bounds = cx.debug_bounds("Resume timer").unwrap();
+        cx.simulate_click(bounds.center(), Modifiers::default());
+        settle(&rt, cx);
+        assert!(view.read_with(cx, |v, _| v.open && !v.state.tasks[0].paused));
+        let bounds = cx.debug_bounds("Delete timer").unwrap();
+        cx.simulate_click(bounds.center(), Modifiers::default());
+        settle(&rt, cx);
+        assert!(view.read_with(cx, |v, _| v.open && v.state.tasks.is_empty()));
+        for channel in ["timers:pause", "timers:resume", "timers:cancel"] {
+            assert!(fixture.calls.lock().unwrap().iter().any(|c| c == channel));
+        }
+    }
+    #[gpui::test]
+    fn native_timer_footer_row_navigates_to_builtin_timers(cx: &mut TestAppContext) {
+        let rt = runtime(cx);
+        let fixture = Arc::new(NativeTimers::default());
+        let (relay, _rx) = Relay::new();
+        let (view, cx) =
+            cx.add_window_view(|w, cx| Launcher::with_adapter(fixture, relay, None, w, cx));
+        view.update(cx, |v, cx| {
+            v.ready = true;
+            v.visible = true;
+            v.sync_task_indicator(cx);
+        });
+        settle(&rt, cx);
+        let bounds = cx.debug_bounds("background-task-toggle").unwrap();
+        cx.simulate_click(bounds.center(), Modifiers::default());
+        settle(&rt, cx);
+        let bounds = cx
+            .debug_bounds("background-task-native-timer:synthetic")
+            .unwrap();
+        cx.simulate_click(bounds.center(), Modifiers::default());
+        settle(&rt, cx);
+        assert_eq!(
+            view.read_with(cx, |v, _| v.navigation.as_ref().map(|n| n.surface.clone())),
+            Some(Surface::Timers)
+        );
     }
 }

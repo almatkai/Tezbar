@@ -21,6 +21,20 @@ async fn windows_powershell_output_is_utf8_for_non_ascii_text() {
     assert_eq!(text, "· При ×");
 }
 #[test]
+fn timers_is_shipped_on_both_platforms_as_a_native_surface() {
+    for raw in [include_str!("native-macos.json"), include_str!("native-windows.json")] {
+        let catalog: Vec<Value> = serde_json::from_str(raw).unwrap();
+        let command = catalog.iter().find(|v| v["id"] == "open-timers").unwrap();
+        assert_eq!(command["macOnly"], false);
+        assert_eq!(command["title"], "Timers");
+        assert_eq!(command["strategy"], "native-helper");
+        for keyword in ["timer", "timers", "alarm", "alarms", "reminder", "reminders", "countdown", "stop", "pause"] {
+            assert!(command["keywords"].as_array().unwrap().contains(&json!(keyword)));
+        }
+    }
+    assert_eq!(crate::native_command_surface("open-timers"), Some("timers"));
+}
+#[test]
 fn catalogs_match_all_ids() {
     let list = commands::descriptors();
     let ids: std::collections::HashSet<_> = list
@@ -30,7 +44,7 @@ fn catalogs_match_all_ids() {
         .map(|d| d["id"].as_str().unwrap())
         .collect();
     // Open ports is owned by the external Port Manager package.
-    assert_eq!(ids.len(), 43);
+    assert_eq!(ids.len(), 44);
     assert!(!ids.contains("list-listening-ports"));
     for id in [
         "brew-update",
@@ -38,6 +52,7 @@ fn catalogs_match_all_ids() {
         "generate-password",
         "show-system-monitor",
         "open-vault",
+        "open-timers",
     ] {
         assert!(ids.contains(id));
     }

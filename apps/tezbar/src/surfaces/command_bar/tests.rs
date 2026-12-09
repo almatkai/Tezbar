@@ -1730,6 +1730,7 @@ fn native_command_ids_route_and_record_usage_once(cx: &mut TestAppContext) {
         ("show-disk-usage", Surface::SystemMonitor),
         ("show-battery-status", Surface::SystemMonitor),
         ("open-clipboard-history", Surface::Clipboard),
+        ("open-timers", Surface::Timers),
     ] {
         cx.update(|w, cx| {
             view.update(cx, |v, cx| {
@@ -2638,7 +2639,7 @@ fn timer_rows_are_typed_ephemeral_and_never_pinnable() {
     assert!(matches!(&row.action,Action::CreateTimer{query,..} if query=="timer 10 minutes"));
     assert!(presentation::instant_rows("timer").is_empty());
     assert!(!presentation::menu(row).iter().any(|(_,action)|matches!(action,presentation::RowAction::Pin)));
-    let e=tezbar_core::timers::Entry{id:uuid::Uuid::new_v4().to_string(),kind:tezbar_core::instant::reminder::Kind::Reminder,label:"Stretch".into(),created_ms:1,due_ms:2,duration_ms:None,state:tezbar_core::timers::State::Fired,fired_ms:Some(2),scheduled:false,cancel_requested:false};
+    let e=tezbar_core::timers::Entry{id:uuid::Uuid::new_v4().to_string(),kind:tezbar_core::instant::reminder::Kind::Reminder,label:"Stretch".into(),created_ms:1,due_ms:2,duration_ms:None,state:tezbar_core::timers::State::Fired,fired_ms:Some(2),scheduled:false,cancel_requested:false,paused_remaining_ms:None,pause_cleanup:false};
     let list=presentation::timer_rows(json!([e])).unwrap();assert!(!list[0].pinnable());
     assert!(matches!(list[0].action,Action::DismissTimer{..}));
 }
@@ -2661,7 +2662,7 @@ fn timer_cancel_keeps_management_open_and_refreshes(cx:&mut TestAppContext){
     let (view,cx)=cx.add_window_view(|w,cx|Launcher::with_adapter(adapter.clone(),relay,None,w,cx));
     view.update(cx,|v,cx|{
         let mut row=Row::command("timer:test","Timer");row.category="timers".into();row.ephemeral=true;row.action=Action::CancelTimer{id:"test".into()};
-        seed(v,vec![row]);v.dispatch(Input::Enter{repeat:false},cx);
+        seed(v,vec![row]);v.model.input="timers".into();v.dispatch(Input::Enter{repeat:false},cx);
     });
     rt.block_on(async{for _ in 0..150{cx.run_until_parked();tokio::task::yield_now().await;}});
     cx.executor().advance_clock(Duration::from_millis(200));

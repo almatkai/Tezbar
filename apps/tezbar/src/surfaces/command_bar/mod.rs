@@ -4,7 +4,7 @@ pub(crate) mod chat_integration;
 mod extension_integration;
 #[cfg(test)]
 mod extension_integration_tests;
-mod icons;
+pub(crate) mod icons;
 #[cfg(test)]
 mod m9_followup_tests;
 mod terminal_integration;
@@ -1592,11 +1592,17 @@ impl Launcher {
                         if matches!(
                             &a.row.action,
                             Action::CancelTimer { .. } | Action::DismissTimer { .. }
+                                | Action::PauseTimer { .. } | Action::ResumeTimer { .. }
                         ) || matches!(&a.row.action, Action::CreateTimer { .. })
                             && value["keepOpen"] == true
                         {
                             this.finish_open(&a);
-                            this.open_timers(value["message"].as_str().map(str::to_owned),cx);
+                            if is_timer_create {
+                                this.open_timers(value["message"].as_str().map(str::to_owned),cx);
+                            } else {
+                                this.dispatch(Input::Invalidate { text: None }, cx);
+                                this.notice = value["message"].as_str().map(str::to_owned);
+                            }
                             cx.notify();
                             return;
                         }

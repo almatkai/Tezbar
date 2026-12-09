@@ -64,6 +64,7 @@ export type NativeCommandId =
   | 'brew-update'
   // productivity
   | 'open-clipboard-history'
+  | 'open-timers'
   | 'open-snippets'
   | 'open-quick-notes'
   | 'open-vault'

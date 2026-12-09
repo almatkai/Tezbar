@@ -1,5 +1,5 @@
 //! The finite M6 request vocabulary. No arbitrary channel or second runtime.
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use tezbar_ui_model::{notes, utilities::SnippetDraft, vault};
 #[derive(Clone)]
 pub enum UtilityRequest {
@@ -48,6 +48,13 @@ pub enum UtilityRequest {
     Permissions,
     Permission(tezbar_ui_model::utilities::PermissionId),
     BackgroundTasks,
+    Timers,
+    PauseTimer(String),
+    ResumeTimer(String),
+    DeleteTimer {
+        id: String,
+        fired: bool,
+    },
     Open(String),
 }
 impl std::fmt::Debug for UtilityRequest {
@@ -105,6 +112,17 @@ impl UtilityRequest {
             Self::Permissions => ("permissions:snapshot", vec![]),
             Self::Permission(id) => ("permissions:request", vec![json!(id)]),
             Self::BackgroundTasks => ("background-tasks:list", vec![]),
+            Self::Timers => ("timers:list", vec![]),
+            Self::PauseTimer(id) => ("timers:pause", vec![json!(id)]),
+            Self::ResumeTimer(id) => ("timers:resume", vec![json!(id)]),
+            Self::DeleteTimer { id, fired } => (
+                if fired {
+                    "timers:dismiss"
+                } else {
+                    "timers:cancel"
+                },
+                vec![json!(id)],
+            ),
             Self::Open(path) => ("shell:open", vec![json!(path)]),
         }
     }

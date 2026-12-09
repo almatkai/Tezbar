@@ -1,12 +1,12 @@
 //! Core-owned bounded durable schedules. Never reads extension timer/PID files.
 use crate::{
-    common::{CoreContext, write_json_atomic},
+    common::{write_json_atomic, CoreContext},
     host::{NotificationSpec, TimerTrigger},
     instant::reminder,
 };
 use chrono::{Local, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::{Mutex, Notify};
 const MAX_BYTES: u64 = 524_288;
@@ -14,6 +14,7 @@ const MAX_BYTES: u64 = 524_288;
 #[serde(rename_all = "lowercase")]
 pub enum State {
     Pending,
+    Paused,
     Fired,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -30,6 +31,22 @@ pub struct Entry {
     /// Durable cancellation intent. Never deliver fallback after this is committed.
     #[serde(default)]
     pub cancel_requested: bool,
+    /// Frozen relative duration. Absent in v1 stores written before pause support.
+    #[serde(default)]
+    pub paused_remaining_ms: Option<i64>,
+    /// Durable intent to remove an OS request before a paused timer may resume.
+    #[serde(default)]
+    pub pause_cleanup: bool,
+}
+impl Entry {
+    pub fn pausable(&self) -> bool {
+        !self.cancel_requested && self.fired_ms.is_none() && self.duration_ms.is_some()
+    }
+    pub fn remaining_ms(&self, now: i64) -> i64 {
+        self.paused_remaining_ms
+            .unwrap_or_else(|| self.due_ms.saturating_sub(now))
+            .max(0)
+    }
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct Store {
@@ -109,6 +126,11 @@ impl Timers {
                     || !ids.insert(&e.id)
                     || chrono::DateTime::from_timestamp_millis(e.due_ms).is_none()
                     || (e.state == State::Fired) != e.fired_ms.is_some()
+                    || (e.state == State::Paused) != e.paused_remaining_ms.is_some()
+                    || (e.pause_cleanup && e.state != State::Paused)
+                    || e.paused_remaining_ms.is_some_and(|ms| {
+                        !(0..=86_400_000).contains(&ms) || e.duration_ms.is_none()
+                    })
                     || e.label.len() > 256
                     || e.due_ms <= e.created_ms
                     || e.duration_ms
@@ -125,12 +147,16 @@ impl Timers {
         if store
             .entries
             .iter()
-            .any(|e| !e.scheduled && !e.cancel_requested && e.fired_ms.is_none())
+            .any(|e| !e.scheduled && !e.cancel_requested && e.state == State::Pending)
         {
             let ids = self.ctx.host.timer_notification_ids().await?;
             let mut recovered = false;
             for e in &mut store.entries {
-                if !e.cancel_requested && !e.scheduled && ids.contains(&notification_id(&e.id)) {
+                if !e.cancel_requested
+                    && e.state == State::Pending
+                    && !e.scheduled
+                    && ids.contains(&notification_id(&e.id))
+                {
                     e.scheduled = true;
                     recovered = true;
                 }
@@ -215,7 +241,7 @@ impl Timers {
             let message = if e.cancel_requested {
                 Some("Cancellation requested")
             } else if !e.scheduled && e.fired_ms.is_none() {
-                Some("Set · alerts only while Tezbar is open")
+                Some("Set. It will ring only while Tezbar is running.")
             } else {
                 None
             };
@@ -247,6 +273,8 @@ impl Timers {
             fired_ms: None,
             scheduled: false,
             cancel_requested: false,
+            paused_remaining_ms: None,
+            pause_cleanup: false,
         };
         // Durability precedes host scheduling. Failure never acknowledges a lost timer.
         next.entries.push(e.clone());
@@ -255,6 +283,11 @@ impl Timers {
         inner.scheduling.insert(id.into());
         drop(inner);
         self.changed.notify_one();
+        self.schedule(e, true).await
+    }
+    /// A single in-flight submission per identity fences create/resume against pause/delete.
+    async fn schedule(&self, e: Entry, announce: bool) -> Result<Value, String> {
+        let id = e.id.as_str();
         let scheduled = self
             .ctx
             .host
@@ -277,11 +310,17 @@ impl Timers {
             .iter()
             .find(|e| e.id == id)
             .is_none_or(|e| e.cancel_requested || e.fired_ms.is_some());
-        let mut warning = scheduled.err().map(|error| {
+        let paused = next
+            .entries
+            .iter()
+            .any(|e| e.id == id && e.state == State::Paused);
+        let fallback = scheduled.is_err();
+        let mut warning = scheduled.err().and_then(|error| {
             log::info!("Timer notification not scheduled: {error}");
-            format!("Set · alerts only while Tezbar is open. {error}")
+            // Say it once, when the timer is set, in plain words; never echo host errors.
+            announce.then(|| fallback_notice(&error))
         });
-        if !cancelled && warning.is_none() {
+        if !cancelled && !paused && !fallback {
             let entry = next.entries.iter_mut().find(|e| e.id == id).unwrap();
             entry.scheduled = true;
             // Keep OS ownership in memory on failed acknowledgement. Restart recovers
@@ -296,10 +335,111 @@ impl Timers {
         if cancelled {
             self.finish_cancel(id).await?;
             warning = Some("Cancellation requested.".into());
+        } else if paused {
+            self.finish_pause(id).await?;
         }
         self.changed.notify_one();
         self.ctx.emit("background-tasks:changed", json!({}));
         Ok(json!({"ok":true,"keepOpen":cancelled || warning.is_some(),"message":warning}))
+    }
+    pub async fn pause(&self, id: &str) -> Result<Value, String> {
+        let mut inner = self.inner.lock().await;
+        self.load(&mut inner).await?;
+        let mut next = inner.store.as_ref().unwrap().clone();
+        let e = next
+            .entries
+            .iter_mut()
+            .find(|e| e.id == id)
+            .ok_or("Timer no longer exists")?;
+        if !e.pausable() {
+            return Err("This schedule cannot be paused".into());
+        }
+        if e.state != State::Paused {
+            e.paused_remaining_ms = Some(
+                e.remaining_ms(Utc::now().timestamp_millis())
+                    .min(86_400_000),
+            );
+            e.state = State::Paused;
+            e.pause_cleanup = true;
+            // Persist no-fire intent before removing the OS notification.
+            self.save(&next).await?;
+            inner.store = Some(next);
+        }
+        drop(inner);
+        self.changed.notify_one();
+        self.ctx.emit("background-tasks:changed", json!({}));
+        self.finish_pause(id).await?;
+        Ok(json!({"ok":true,"keepOpen":true}))
+    }
+    async fn finish_pause(&self, id: &str) -> Result<(), String> {
+        let mut inner = self.inner.lock().await;
+        if !inner
+            .store
+            .as_ref()
+            .unwrap()
+            .entries
+            .iter()
+            .any(|e| e.id == id && e.pause_cleanup && !e.cancel_requested)
+        {
+            return Ok(());
+        }
+        if inner.scheduling.contains(id) || inner.cleaning.contains(id) {
+            return Ok(());
+        }
+        inner.cleaning.insert(id.into());
+        drop(inner);
+        let removal = self
+            .ctx
+            .host
+            .notify(NotificationSpec::Remove {
+                id: notification_id(id),
+            })
+            .await;
+        let mut inner = self.inner.lock().await;
+        inner.cleaning.remove(id);
+        removal?;
+        let mut next = inner.store.as_ref().unwrap().clone();
+        if let Some(e) = next.entries.iter_mut().find(|e| e.id == id) {
+            e.scheduled = false;
+            e.pause_cleanup = false;
+        }
+        self.save(&next).await?;
+        inner.store = Some(next);
+        self.changed.notify_one();
+        Ok(())
+    }
+    pub async fn resume(&self, id: &str) -> Result<Value, String> {
+        self.start().await?;
+        self.finish_pause(id).await?;
+        let mut inner = self.inner.lock().await;
+        let mut next = inner.store.as_ref().unwrap().clone();
+        let e = next
+            .entries
+            .iter_mut()
+            .find(|e| e.id == id)
+            .ok_or("Timer no longer exists")?;
+        if !e.pausable() {
+            return Err("This schedule cannot be resumed".into());
+        }
+        if e.state != State::Paused {
+            return Ok(json!({"ok":true,"keepOpen":true}));
+        }
+        if e.pause_cleanup || inner.scheduling.contains(id) || inner.cleaning.contains(id) {
+            return Err("Timer notification cleanup is pending. Try again.".into());
+        }
+        e.due_ms = Utc::now()
+            .timestamp_millis()
+            .saturating_add(e.paused_remaining_ms.unwrap_or(0).max(1));
+        e.paused_remaining_ms = None;
+        e.state = State::Pending;
+        e.scheduled = false;
+        let e = e.clone();
+        self.save(&next).await?;
+        inner.store = Some(next);
+        inner.scheduling.insert(id.into());
+        drop(inner);
+        self.changed.notify_one();
+        self.schedule(e, false).await
     }
     pub async fn remove(&self, id: &str, fired: bool) -> Result<Value, String> {
         let mut inner = self.inner.lock().await;
@@ -372,6 +512,15 @@ impl Timers {
     async fn reconcile_at(&self, now: i64) -> Result<Duration, String> {
         let mut inner = self.inner.lock().await;
         self.load(&mut inner).await?;
+        let paused: Vec<_> = inner
+            .store
+            .as_ref()
+            .unwrap()
+            .entries
+            .iter()
+            .filter(|e| e.pause_cleanup && !e.cancel_requested)
+            .map(|e| e.id.clone())
+            .collect();
         let cancelled: Vec<_> = inner
             .store
             .as_ref()
@@ -382,6 +531,11 @@ impl Timers {
             .map(|e| e.id.clone())
             .collect();
         drop(inner);
+        for id in paused {
+            if let Err(error) = self.finish_pause(&id).await {
+                log::warn!("Paused timer cleanup failed: {error}");
+            }
+        }
         for id in cancelled {
             if let Err(error) = self.finish_cancel(&id).await {
                 log::warn!("Timer cancellation cleanup failed: {error}");
@@ -398,6 +552,7 @@ impl Timers {
         let mut due = Vec::new();
         for e in &mut next.entries {
             if !e.cancel_requested
+                && e.state == State::Pending
                 && !inner.scheduling.contains(&e.id)
                 && e.fired_ms.is_none()
                 && e.due_ms <= now
@@ -433,13 +588,24 @@ impl Timers {
             .entries
             .iter()
             .filter(|e| {
-                !e.cancel_requested && !inner.scheduling.contains(&e.id) && e.fired_ms.is_none()
+                !e.cancel_requested
+                    && e.state == State::Pending
+                    && !inner.scheduling.contains(&e.id)
+                    && e.fired_ms.is_none()
             })
             .map(|e| e.due_ms.saturating_sub(now).max(1) as u64)
             .min()
             .unwrap_or(60_000)
             .min(60_000);
         Ok(Duration::from_millis(ms))
+    }
+}
+/// Plain-language set-time notice when the OS cannot hold the alert for us.
+fn fallback_notice(error: &str) -> String {
+    if error.contains("permission") {
+        "Set. Notifications are off for Tezbar, so it will ring only while Tezbar is running.".into()
+    } else {
+        "Set. It will ring only while Tezbar is running.".into()
     }
 }
 fn notification_id(id: &str) -> String {
@@ -478,6 +644,8 @@ mod tests {
             fired_ms: None,
             scheduled: false,
             cancel_requested: false,
+            paused_remaining_ms: None,
+            pause_cleanup: false,
         }
     }
     async fn seed(t: &Timers, entries: Vec<Entry>) {
@@ -489,6 +657,286 @@ mod tests {
         t.inner.lock().await.store = Some(store);
     }
     #[tokio::test]
+    async fn pause_removes_request_freezes_and_never_fires_even_after_restart() {
+        let (_dir, t, host) = fixture();
+        let now = Utc::now().timestamp_millis();
+        let mut e = entry(now, 60_000);
+        e.scheduled = true;
+        let id = e.id.clone();
+        seed(&t, vec![e]).await;
+        t.pause(&id).await.unwrap();
+        let paused = t.entries().await.unwrap().remove(0);
+        assert_eq!(paused.state, State::Paused);
+        assert!((59_000..=60_000).contains(&paused.remaining_ms(now)));
+        assert!(!paused.scheduled && !paused.pause_cleanup);
+        assert!(host
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.contains("Remove")));
+        let restarted = Timers::new(t.ctx.clone());
+        assert_eq!(
+            restarted.reconcile_at(now + 120_000).await.unwrap(),
+            Duration::from_secs(60)
+        );
+        let e = restarted.entries().await.unwrap().remove(0);
+        assert_eq!(e.state, State::Paused);
+        assert_eq!(e.remaining_ms(now + 120_000), paused.remaining_ms(now));
+        assert!(!host
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.contains("TimerAlert")));
+    }
+    #[tokio::test]
+    async fn resume_reschedules_frozen_duration_once() {
+        let (_dir, t, host) = fixture();
+        let now = Utc::now().timestamp_millis();
+        let mut e = entry(now, 60_000);
+        e.state = State::Paused;
+        e.paused_remaining_ms = Some(20_000);
+        let id = e.id.clone();
+        seed(&t, vec![e]).await;
+        t.resume(&id).await.unwrap();
+        t.resume(&id).await.unwrap();
+        t.shutdown().await;
+        let resumed = t.entries().await.unwrap().remove(0);
+        assert_eq!(resumed.state, State::Pending);
+        assert!(resumed.scheduled && resumed.paused_remaining_ms.is_none());
+        assert!((now + 20_000..=Utc::now().timestamp_millis() + 20_000).contains(&resumed.due_ms));
+        assert_eq!(
+            host.calls
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|c| c.contains("ScheduleTimer"))
+                .count(),
+            1
+        );
+    }
+    #[tokio::test]
+    async fn failed_pause_cleanup_is_durable_no_fire_and_cannot_resume_until_clean() {
+        let (_dir, t, host) = fixture();
+        let now = Utc::now().timestamp_millis();
+        let e = entry(now, 1000);
+        let id = e.id.clone();
+        seed(&t, vec![e]).await;
+        *host.notification_handler.lock().unwrap() =
+            Some(Arc::new(|_| Box::pin(async { Err("OS busy".into()) })));
+        assert!(t.pause(&id).await.is_err());
+        let restarted = Timers::new(t.ctx.clone());
+        restarted.reconcile_at(now + 2000).await.unwrap();
+        assert!(restarted.entries().await.unwrap()[0].pause_cleanup);
+        assert!(restarted.resume(&id).await.is_err());
+        restarted.shutdown().await;
+        assert!(!host
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.contains("TimerAlert") || c.contains("ScheduleTimer")));
+        *host.notification_handler.lock().unwrap() = None;
+        restarted.resume(&id).await.unwrap();
+        restarted.shutdown().await;
+        assert!(restarted.entries().await.unwrap()[0].scheduled);
+    }
+    #[tokio::test]
+    async fn pause_persistence_failure_before_os_removal_keeps_running() {
+        let (_dir, t, host) = fixture();
+        let now = Utc::now().timestamp_millis();
+        let e = entry(now, 60_000);
+        let id = e.id.clone();
+        seed(&t, vec![e]).await;
+        t.fail_save.store(1, std::sync::atomic::Ordering::SeqCst);
+        assert!(t.pause(&id).await.is_err());
+        assert_eq!(t.entries().await.unwrap()[0].state, State::Pending);
+        assert!(host.calls.lock().unwrap().is_empty());
+    }
+    #[tokio::test]
+    async fn pause_ack_save_failure_and_resume_save_failure_preserve_paused_store() {
+        let (_dir, t, host) = fixture();
+        let now = Utc::now().timestamp_millis();
+        let e = entry(now, 1000);
+        let id = e.id.clone();
+        seed(&t, vec![e]).await;
+        t.fail_save.store(2, std::sync::atomic::Ordering::SeqCst);
+        assert!(t.pause(&id).await.is_err());
+        let restarted = Timers::new(t.ctx.clone());
+        restarted.reconcile_at(now + 2000).await.unwrap();
+        assert_eq!(restarted.entries().await.unwrap()[0].state, State::Paused);
+        restarted
+            .fail_save
+            .store(1, std::sync::atomic::Ordering::SeqCst);
+        assert!(restarted.resume(&id).await.is_err());
+        restarted.shutdown().await;
+        assert_eq!(restarted.entries().await.unwrap()[0].state, State::Paused);
+        assert!(!host
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.contains("TimerAlert") || c.contains("ScheduleTimer")));
+    }
+    #[tokio::test]
+    async fn resume_racing_cancel_is_fenced_and_cleans_new_os_request() {
+        let (_dir, t, host) = fixture();
+        let now = Utc::now().timestamp_millis();
+        let mut e = entry(now, 60_000);
+        e.state = State::Paused;
+        e.paused_remaining_ms = Some(60_000);
+        let id = e.id.clone();
+        seed(&t, vec![e]).await;
+        let (started, release) = delay_schedule(&host, true);
+        let pending = {
+            let t = t.clone();
+            let id = id.clone();
+            tokio::spawn(async move { t.resume(&id).await })
+        };
+        started.notified().await;
+        t.remove(&id, false).await.unwrap();
+        release.notify_one();
+        pending.await.unwrap().unwrap();
+        t.shutdown().await;
+        assert!(t.entries().await.unwrap().is_empty());
+        let calls = host.calls.lock().unwrap();
+        assert_eq!(
+            calls.iter().filter(|c| c.contains("ScheduleTimer")).count(),
+            1
+        );
+        assert!(calls.iter().any(|c| c.contains("Remove")));
+        assert!(!calls.iter().any(|c| c.contains("TimerAlert")));
+    }
+    #[tokio::test]
+    async fn pause_during_submission_cannot_be_resumed_until_submission_cleanup() {
+        let (_dir, t, host) = fixture();
+        let (started, release) = delay_schedule(&host, true);
+        let id = uuid::Uuid::new_v4().to_string();
+        let pending = {
+            let t = t.clone();
+            let id = id.clone();
+            tokio::spawn(async move { t.create("timer 10m", &id).await })
+        };
+        started.notified().await;
+        t.pause(&id).await.unwrap();
+        t.pause(&id).await.unwrap();
+        assert!(t.resume(&id).await.is_err());
+        release.notify_one();
+        pending.await.unwrap().unwrap();
+        t.shutdown().await;
+        let e = t.entries().await.unwrap().remove(0);
+        assert_eq!(e.state, State::Paused);
+        assert!(!e.scheduled && !e.pause_cleanup);
+        assert_eq!(
+            host.calls
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|c| c.contains("ScheduleTimer"))
+                .count(),
+            1
+        );
+    }
+    #[tokio::test]
+    async fn resume_racing_pause_cannot_acknowledge_or_fire_the_new_request() {
+        let (_dir, t, host) = fixture();
+        let now = Utc::now().timestamp_millis();
+        let mut e = entry(now, 60_000);
+        e.state = State::Paused;
+        e.paused_remaining_ms = Some(30_000);
+        let id = e.id.clone();
+        seed(&t, vec![e]).await;
+        let (started, release) = delay_schedule(&host, true);
+        let pending = {
+            let t = t.clone();
+            let id = id.clone();
+            tokio::spawn(async move { t.resume(&id).await })
+        };
+        started.notified().await;
+        t.pause(&id).await.unwrap();
+        assert!(t.resume(&id).await.is_err());
+        release.notify_one();
+        pending.await.unwrap().unwrap();
+        t.shutdown().await;
+        t.reconcile_at(now + 120_000).await.unwrap();
+        let e = t.entries().await.unwrap().remove(0);
+        assert_eq!(e.state, State::Paused);
+        assert!(!e.scheduled && !e.pause_cleanup && e.fired_ms.is_none());
+        let calls = host.calls.lock().unwrap();
+        assert_eq!(
+            calls.iter().filter(|c| c.contains("ScheduleTimer")).count(),
+            1
+        );
+        assert!(calls.iter().any(|c| c.contains("Remove")));
+        assert!(!calls.iter().any(|c| c.contains("TimerAlert")));
+    }
+    #[test]
+    fn fallback_notice_is_plain_language() {
+        let denied = fallback_notice("Notification permission was not granted");
+        assert!(denied.contains("Notifications are off") && !denied.contains("granted"));
+        let unsupported = fallback_notice("Scheduled notifications require the packaged app.");
+        assert_eq!(unsupported, "Set. It will ring only while Tezbar is running.");
+    }
+    #[tokio::test]
+    async fn resume_with_denied_os_scheduling_retains_durable_fallback() {
+        let (_dir, t, host) = fixture();
+        let now = Utc::now().timestamp_millis();
+        let mut e = entry(now, 60_000);
+        e.state = State::Paused;
+        e.paused_remaining_ms = Some(10_000);
+        let id = e.id.clone();
+        seed(&t, vec![e]).await;
+        *host.notification_handler.lock().unwrap() = Some(Arc::new(|_| {
+            Box::pin(async { Err("Permission denied".into()) })
+        }));
+        let result = t.resume(&id).await.unwrap();
+        t.shutdown().await;
+        // The fallback was announced when the timer was set; resume stays quiet.
+        assert!(result["message"].is_null());
+        let e = t.entries().await.unwrap().remove(0);
+        assert_eq!(e.state, State::Pending);
+        assert!(!e.scheduled);
+        *host.notification_handler.lock().unwrap() = None;
+        t.reconcile_at(e.due_ms + 1).await.unwrap();
+        t.reconcile_at(e.due_ms + 2).await.unwrap();
+        assert_eq!(
+            host.calls
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|c| c.contains("TimerAlert"))
+                .count(),
+            1
+        );
+    }
+    #[tokio::test]
+    async fn clock_time_schedules_are_not_pausable_and_legacy_store_loads() {
+        let (_dir, t, _host) = fixture();
+        let now = Utc::now().timestamp_millis();
+        let mut e = entry(now, 60_000);
+        e.duration_ms = None;
+        let id = e.id.clone();
+        let mut legacy = json!(Store {
+            version: 1,
+            entries: vec![e]
+        });
+        legacy["entries"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("paused_remaining_ms");
+        legacy["entries"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("pause_cleanup");
+        std::fs::create_dir_all(t.path.parent().unwrap()).unwrap();
+        std::fs::write(&t.path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        assert_eq!(t.entries().await.unwrap()[0].state, State::Pending);
+        assert!(t.pause(&id).await.is_err());
+        assert!(t.resume(&id).await.is_err());
+        t.shutdown().await;
+    }
+    #[tokio::test]
     async fn cancellation_intent_survives_failure_after_os_removal() {
         let (_dir, t, host) = fixture();
         let now = Utc::now().timestamp_millis();
@@ -498,13 +946,12 @@ mod tests {
         seed(&t, vec![e]).await;
         t.fail_save.store(2, std::sync::atomic::Ordering::SeqCst);
         assert!(t.remove(&id, false).await.unwrap_err().contains("Injected"));
-        assert!(
-            host.calls
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|c| c.contains("Remove"))
-        );
+        assert!(host
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.contains("Remove")));
         let disk: Store = serde_json::from_slice(&std::fs::read(&t.path).unwrap()).unwrap();
         assert!(
             disk.entries[0].cancel_requested,
@@ -513,14 +960,12 @@ mod tests {
         let restarted = Timers::new(t.ctx.clone());
         restarted.reconcile_at(now + 2000).await.unwrap();
         assert!(restarted.entries().await.unwrap().is_empty());
-        assert!(
-            !host
-                .calls
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|c| c.contains("TimerAlert"))
-        );
+        assert!(!host
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.contains("TimerAlert")));
     }
     #[tokio::test]
     async fn failure_before_cancellation_commit_keeps_live_schedule() {
@@ -568,14 +1013,12 @@ mod tests {
         *host.notification_handler.lock().unwrap() = None;
         restarted.reconcile_at(now + 3000).await.unwrap();
         assert!(restarted.entries().await.unwrap().is_empty());
-        assert!(
-            !host
-                .calls
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|c| c.contains("TimerAlert"))
-        );
+        assert!(!host
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.contains("TimerAlert")));
     }
     fn delay_schedule(host: &TestHost, accepted: bool) -> (Arc<Notify>, Arc<Notify>) {
         let started = Arc::new(Notify::new());
@@ -631,14 +1074,12 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert!(
-            !host
-                .calls
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|c| c.contains("Remove"))
-        );
+        assert!(!host
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.contains("Remove")));
         release.notify_one();
         pending.await.unwrap().unwrap();
         t.shutdown().await;
@@ -651,13 +1092,12 @@ mod tests {
                 .count(),
             1
         );
-        assert!(
-            host.calls
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|c| c.contains("Remove"))
-        );
+        assert!(host
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.contains("Remove")));
         assert!(!t.entries().await.unwrap().iter().any(|e| e.id == id));
     }
     #[tokio::test]
@@ -685,14 +1125,12 @@ mod tests {
             .reconcile_at(entries[0].due_ms + 1000)
             .await
             .unwrap();
-        assert!(
-            !host
-                .calls
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|call| call.contains("TimerAlert"))
-        );
+        assert!(!host
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|call| call.contains("TimerAlert")));
         *host.notification_handler.lock().unwrap() = None;
         assert!(restarted.entries().await.unwrap().is_empty());
     }
@@ -710,14 +1148,12 @@ mod tests {
             started.notified().await;
             let due = t.inner.lock().await.store.as_ref().unwrap().entries[0].due_ms;
             t.reconcile_at(due + 1000).await.unwrap();
-            assert!(
-                !host
-                    .calls
-                    .lock()
-                    .unwrap()
-                    .iter()
-                    .any(|c| c.contains("TimerAlert"))
-            );
+            assert!(!host
+                .calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.contains("TimerAlert")));
             release.notify_one();
             pending.await.unwrap().unwrap();
             t.shutdown().await;
@@ -754,14 +1190,12 @@ mod tests {
         let reply = pending.await.unwrap().unwrap();
         assert_eq!(reply["keepOpen"], true);
         assert!(t.entries().await.unwrap()[0].scheduled);
-        assert!(
-            !host
-                .calls
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|c| c.contains("Remove"))
-        );
+        assert!(!host
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.contains("Remove")));
         t.shutdown().await;
         host.timer_notification_ids
             .lock()
@@ -774,14 +1208,12 @@ mod tests {
             .reconcile_at(entries[0].due_ms + 1000)
             .await
             .unwrap();
-        assert!(
-            !host
-                .calls
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|c| c.contains("TimerAlert"))
-        );
+        assert!(!host
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.contains("TimerAlert")));
     }
     #[tokio::test]
     async fn durable_at_most_once_and_stale_silent() {
@@ -812,14 +1244,12 @@ mod tests {
                 .count(),
             1
         );
-        assert!(
-            recovered
-                .entries()
-                .await
-                .unwrap()
-                .iter()
-                .all(|e| e.fired_ms.is_some())
-        );
+        assert!(recovered
+            .entries()
+            .await
+            .unwrap()
+            .iter()
+            .all(|e| e.fired_ms.is_some()));
     }
     #[tokio::test]
     async fn scheduled_delivery_has_no_duplicate_and_prunes() {
@@ -831,16 +1261,15 @@ mod tests {
         t.reconcile_at(now).await.unwrap();
         assert!(host.calls.lock().unwrap().is_empty());
         t.reconcile_at(now + 43_200_000).await.unwrap();
-        assert!(
-            t.inner
-                .lock()
-                .await
-                .store
-                .as_ref()
-                .unwrap()
-                .entries
-                .is_empty()
-        );
+        assert!(t
+            .inner
+            .lock()
+            .await
+            .store
+            .as_ref()
+            .unwrap()
+            .entries
+            .is_empty());
     }
     #[tokio::test]
     async fn cancel_and_dismiss_are_fenced() {
@@ -852,13 +1281,12 @@ mod tests {
         seed(&t, vec![e]).await;
         assert!(t.remove(&id, true).await.is_err());
         t.remove(&id, false).await.unwrap();
-        assert!(
-            host.calls
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|s| s.contains("Remove") && s.contains("tezbar.timer."))
-        );
+        assert!(host
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|s| s.contains("Remove") && s.contains("tezbar.timer.")));
         let recovered = Timers::new(t.ctx.clone());
         assert!(recovered.entries().await.unwrap().is_empty());
     }
@@ -875,12 +1303,11 @@ mod tests {
         assert!(entries[0].due_ms >= before + 600000);
         let now = Utc::now().timestamp_millis();
         seed(&t, (0..64).map(|_| entry(now, 600000)).collect()).await;
-        assert!(
-            t.create("timer 1m", &uuid::Uuid::new_v4().to_string())
-                .await
-                .unwrap_err()
-                .contains("64")
-        );
+        assert!(t
+            .create("timer 1m", &uuid::Uuid::new_v4().to_string())
+            .await
+            .unwrap_err()
+            .contains("64"));
         t.shutdown().await;
     }
     #[tokio::test]
@@ -888,11 +1315,10 @@ mod tests {
         let (_dir, t, _) = fixture();
         std::fs::create_dir_all(t.path.parent().unwrap()).unwrap();
         std::fs::write(&t.path, b"{broken").unwrap();
-        assert!(
-            t.create("timer 1m", &uuid::Uuid::new_v4().to_string())
-                .await
-                .is_err()
-        );
+        assert!(t
+            .create("timer 1m", &uuid::Uuid::new_v4().to_string())
+            .await
+            .is_err());
         assert_eq!(std::fs::read(&t.path).unwrap(), b"{broken");
         std::fs::write(&t.path, b"{\"version\":2,\"entries\":[]}").unwrap();
         assert!(t.entries().await.is_err());
@@ -949,6 +1375,8 @@ mod recovery_tests {
                 fired_ms: None,
                 scheduled: false,
                 cancel_requested: false,
+                paused_remaining_ms: None,
+                pause_cleanup: false,
             }],
         };
         t.save(&store).await.unwrap();
@@ -958,14 +1386,12 @@ mod recovery_tests {
             .push(notification_id(&id));
         t.reconcile_at(now).await.unwrap();
         assert!(t.inner.lock().await.store.as_ref().unwrap().entries[0].scheduled);
-        assert!(
-            !host
-                .calls
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|s| s.contains("TimerAlert"))
-        );
+        assert!(!host
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|s| s.contains("TimerAlert")));
     }
     #[tokio::test]
     async fn store_size_budget_is_enforced_before_decoding() {
