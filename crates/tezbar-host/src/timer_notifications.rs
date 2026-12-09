@@ -78,7 +78,7 @@ define_class!(
             let action = response.actionIdentifier().to_string();
             let timer_file = response.notification().request().identifier().to_string();
 
-            if action == STOP_ACTION {
+            if action == STOP_ACTION && !timer_file.starts_with("tezbar.timer.") {
                 stop_timer(&timer_file);
             } else if action == SHOW_ACTION
                 || action
@@ -98,9 +98,9 @@ define_class!(
             _notification: &objc2_user_notifications::UNNotification,
             completion_handler: &DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
         ) {
-            completion_handler
-                .call((UNNotificationPresentationOptions::Banner
-                    | UNNotificationPresentationOptions::List,));
+            completion_handler.call((UNNotificationPresentationOptions::Banner
+                | UNNotificationPresentationOptions::List
+                | UNNotificationPresentationOptions::Sound,));
         }
     }
 );

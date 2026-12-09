@@ -212,11 +212,23 @@ impl Host for GpuiHost {
             { let _ = (relay, target); Err("Negotiated capture unavailable on this platform".into()) }
         })
     }
+    fn timer_notification_ids(&self) -> HostFuture<Vec<String>> { Box::pin(tezbar_host::notifications::timer_notification_ids()) }
     fn notify(&self, spec: NotificationSpec) -> HostFuture<()> {
         Box::pin(async move {
             match spec {
+                NotificationSpec::ScheduleTimer { id, title, due_ms } => {
+                    tezbar_host::notifications::schedule_timer(&id, &title, due_ms).await
+                }
+                NotificationSpec::TimerAlert { id, title } => {
+                    tezbar_host::notifications::timer_alert(&id, &title).await
+                }
                 NotificationSpec::ExtensionFeedback(body) => {
-                    tezbar_host::notifications::show_if_authorized("tezbar-extension-feedback", "Tezbar", &body).await
+                    tezbar_host::notifications::show_if_authorized(
+                        "tezbar-extension-feedback",
+                        "Tezbar",
+                        &body,
+                    )
+                    .await
                 }
                 NotificationSpec::Show { id, title, body } => {
                     tezbar_host::notifications::show(&id, &title, &body).await

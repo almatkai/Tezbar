@@ -79,6 +79,15 @@ pub trait StatusItems: Send + Sync {
 }
 #[derive(Clone, Debug)]
 pub enum NotificationSpec {
+    ScheduleTimer {
+        id: String,
+        title: String,
+        due_ms: i64,
+    },
+    TimerAlert {
+        id: String,
+        title: String,
+    },
     ExtensionFeedback(String),
     Timer {
         name: String,
@@ -178,6 +187,7 @@ pub trait Host: Send + Sync + 'static {
     fn native_terminal(&self) -> bool {
         self.desktop_services()
     }
+    fn timer_notification_ids(&self) -> HostFuture<Vec<String>> { Box::pin(async { Ok(vec![]) }) }
     fn notify(&self, _spec: NotificationSpec) -> HostFuture<()> {
         Box::pin(async { Ok(()) })
     }
@@ -186,6 +196,7 @@ pub trait Host: Send + Sync + 'static {
 #[derive(Default)]
 pub struct TestHost {
     pub desktop: bool,
+    pub timer_notification_ids: Mutex<Vec<String>>,
     pub desktop_effects: Mutex<Vec<DesktopEffect>>,
     pub clipboard_text: Mutex<String>,
     pub allow_interaction: bool,
@@ -210,6 +221,7 @@ impl TestHost {
     }
 }
 impl Host for TestHost {
+    fn timer_notification_ids(&self) -> HostFuture<Vec<String>> { let ids=self.timer_notification_ids.lock().unwrap().clone(); Box::pin(async move {Ok(ids)}) }
     fn sdk_status_items(&self) -> bool {
         true
     }

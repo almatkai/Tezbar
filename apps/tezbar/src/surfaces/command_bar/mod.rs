@@ -431,6 +431,7 @@ impl Launcher {
                 &cx.entity(),
                 vec![
                     "launcher:invalidated",
+                    "background-tasks:changed",
                     "backend-status",
                     "stream-token",
                     "stream-done",
@@ -1062,11 +1063,14 @@ impl Launcher {
                 if kind==1 || kind==2 {return presentation::path_rows(adapter.send(Request::CompletePath(q)).await?);}
                 if kind==3 {return Ok((presentation::history_rows(adapter.send(Request::Chats).await?,false)?,HashMap::new()));}
                 let request=if kind==2 {format!("`{}",q.trim_start_matches('`'))}else{q.clone()};
+                if kind==0 && matches!(q.trim().to_ascii_lowercase().as_str(),"timer"|"timers") {
+                    return Ok((presentation::timer_rows(adapter.send(Request::Timers).await?)?,HashMap::new()));
+                }
                 let value=adapter.send(Request::Search(request)).await?;
                 let mut rows:Vec<Row>=serde_json::from_value(value).map_err(|e|e.to_string())?;
                 if kind==2 {rows.retain(|r|r.category=="applications");}
                 else if !q.starts_with('!') {
-                    let mut instant=presentation::instant_rows(&q);
+                    let mut instant=if kind==0 {presentation::instant_rows(&q)}else{vec![]};
                     instant.append(&mut rows);rows=instant;
                     if q.is_empty(){
                         rows.sort_by_key(|r|prefs.recent_extension_commands.iter().position(|id|id==&r.id).map(|i|i+1).unwrap_or(100));
@@ -1474,6 +1478,17 @@ impl Launcher {
                 }
                 match result {
                     Ok(value) if value["ok"] != false => {
+                        if matches!(
+                            &a.row.action,
+                            Action::CancelTimer { .. } | Action::DismissTimer { .. }
+                        ) || matches!(&a.row.action, Action::CreateTimer { .. })
+                            && value["keepOpen"] == true
+                        {
+                            this.finish_open(&a);
+                            this.open_timers(value["message"].as_str().map(str::to_owned),cx);
+                            cx.notify();
+                            return;
+                        }
                         if let Action::RunExtensionCommand { extension_id, .. } = &a.row.action {
                             launcher::record_recent(
                                 &mut this.state.recent_extension_commands,
@@ -1897,6 +1912,12 @@ impl Launcher {
         std::mem::take(&mut self.writes)
     }
     fn core_event(&mut self, event: &CoreEvent, cx: &mut Context<Self>) {
+        if matches!(event, CoreEvent::Other { channel, .. } if channel=="background-tasks:changed") {
+            if self.visible && !self.model.session.pending() && matches!(self.model.input.trim().to_ascii_lowercase().as_str(),"timer"|"timers") {
+                self.dispatch(Input::Invalidate{text:None},cx);
+            }
+            return;
+        }
         match event {
             CoreEvent::Invalidated { text } => {
                 if let Some(form) = &self.form {

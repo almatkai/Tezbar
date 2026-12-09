@@ -11,6 +11,16 @@ use tezbar_core::launcher::text;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Action {
+    CreateTimer {
+        query: String,
+        id: String,
+    },
+    CancelTimer {
+        id: String,
+    },
+    DismissTimer {
+        id: String,
+    },
     OpenApp {
         #[serde(rename = "appName")]
         app_name: String,
@@ -87,7 +97,10 @@ pub struct Row {
 }
 impl Row {
     pub fn pinnable(&self) -> bool {
-        !matches!(self.category.as_str(), "calculator" | "color-converter")
+        !matches!(
+            self.action,
+            Action::CreateTimer { .. } | Action::CancelTimer { .. } | Action::DismissTimer { .. }
+        ) && !matches!(self.category.as_str(), "calculator" | "color-converter")
             && !self.id.starts_with("deep-search:")
     }
     pub fn command(id: &str, title: &str) -> Self {

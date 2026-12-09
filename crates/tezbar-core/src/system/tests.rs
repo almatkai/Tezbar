@@ -237,6 +237,8 @@ async fn background_poll_only_uses_cached_knowledge_and_timer_files() {
     let root = tempfile::tempdir().unwrap();
     let ctx = context(root.path());
     ctx.set_router(Arc::new(|channel,args|Box::pin(async move{
+        #[cfg(feature = "native-ui-instant")]
+        if channel=="timers:list" { assert!(args.is_empty()); return Ok(json!([])); }
         assert_eq!(channel,"core:knowledge:background");assert!(args.is_empty());
         Ok(json!({"status":{"state":"indexing","jobId":"job","progress":1.5},"settings":{},"semanticSearch":null}))
     }))).unwrap();

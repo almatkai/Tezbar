@@ -5,6 +5,7 @@ pub mod currency;
 pub mod emoji;
 mod fuzzy;
 pub mod qr;
+pub mod reminder;
 pub mod transform;
 
 /// ECMAScript-style finite number display (including negative zero and exponent thresholds).

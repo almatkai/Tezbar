@@ -6,6 +6,8 @@ impl SystemCore {
             .ctx
             .request("core:knowledge:background", vec![])
             .await?;
+        #[cfg(feature = "native-ui-instant")]
+        let native = self.ctx.request("timers:list", vec![]).await.unwrap_or_else(|e|{log::warn!("Timer footer: {e}");json!([])});
         let root = self.ctx.paths.data_dir.clone();
         blocking(move || {
             let mut tasks = knowledge_tasks(&cached);
@@ -35,6 +37,16 @@ impl SystemCore {
                 timers.sort_by_key(|v| std::cmp::Reverse(v["startedAt"].as_i64().unwrap_or(0)));
                 tasks.extend(timers);
             }
+            #[cfg(feature = "native-ui-instant")]
+            if let Some(entries)=native.as_array(){
+                for e in entries {
+                    if e["fired_ms"].is_null() {
+                        let due=e["due_ms"].as_i64().unwrap_or(0);
+                        tasks.push(json!({"id":format!("native-timer:{}",e["id"].as_str().unwrap_or("")),"kind":"timer","title":e["label"],"detail":"Timer running","remainingSeconds":((due as i128-now_ms() as i128).max(0) as u64).div_ceil(1000)}));
+                    }
+                }
+            }
+            tasks.sort_by_key(|t| t["remainingSeconds"].as_u64().unwrap_or(u64::MAX));
             Ok(json!(tasks))
         })
         .await

@@ -12,6 +12,8 @@ pub mod launcher;
 pub mod platform;
 pub mod system;
 pub mod terminal_bridge;
+#[cfg(feature = "native-ui-instant")]
+pub mod timers;
 pub mod vault;
 
 #[cfg(test)]
@@ -67,6 +69,8 @@ pub struct NativeCore {
     pub extensions: extensions::ExtensionsCore,
     pub platform: platform::PlatformCore,
     pub system: system::SystemCore,
+    #[cfg(feature = "native-ui-instant")]
+    pub timers: timers::Timers,
     pub vault: vault::VaultService,
     extension_feedback: extension_feedback::Feedback,
     initialized: AtomicBool,
@@ -103,6 +107,8 @@ impl NativeCore {
             extensions,
             platform: platform::PlatformCore::new(ctx.clone()),
             system: system::SystemCore::new(ctx.clone()),
+            #[cfg(feature = "native-ui-instant")]
+            timers: timers::Timers::new(ctx.clone()),
             vault: vault::VaultService::new(ctx.paths.data_dir.clone(), Some(ctx.host.clone())),
             ctx: ctx.clone(),
             extension_feedback: Default::default(),
@@ -139,6 +145,12 @@ impl NativeCore {
         } else {
             Ok(())
         };
+        #[cfg(feature = "native-ui-instant")]
+        if self.ctx.runs_desktop_services() || self.ctx.paths.data_dir.join("timers/v1.json").exists() {
+            if let Err(error) = self.timers.start().await {
+                log::error!("Timer startup: {error}");
+            }
+        }
         let (launcher, ()) = tokio::join!(self.launcher.start(), self.ai.start());
         if options.restore_background_extensions {
             self.extensions.start()?;
@@ -266,6 +278,40 @@ impl NativeCore {
         if self.closing.load(Ordering::Acquire) && channel != "core:terminal:exit" {
             return Err("Tezbar is shutting down".into());
         }
+        #[cfg(feature = "native-ui-instant")]
+        {
+            if channel == "timers:list" {
+                return Ok(json!(self.timers.entries().await?));
+            }
+            if channel == "search:execute" {
+                let payload = args.first().unwrap_or(&Value::Null);
+                let action = payload.get("action").unwrap_or(payload);
+                match action["type"].as_str() {
+                    Some("create-timer") => {
+                        return self
+                            .timers
+                            .create(
+                                action["query"].as_str().unwrap_or(""),
+                                action["id"].as_str().unwrap_or(""),
+                            )
+                            .await
+                    }
+                    Some("cancel-timer") => {
+                        return self
+                            .timers
+                            .remove(action["id"].as_str().unwrap_or(""), false)
+                            .await
+                    }
+                    Some("dismiss-timer") => {
+                        return self
+                            .timers
+                            .remove(action["id"].as_str().unwrap_or(""), true)
+                            .await
+                    }
+                    _ => {}
+                }
+            }
+        }
         if channel == "core:extension-status-refresh" {
             return self
                 .extensions
@@ -369,6 +415,8 @@ impl NativeCore {
             self.launcher.shutdown(),
             self.extensions.shutdown()
         );
+        #[cfg(feature = "native-ui-instant")]
+        self.timers.shutdown().await;
         self.system.shutdown().await;
         if let Err(error) = knowledge {
             log::warn!("Knowledge shutdown: {error}");

@@ -13,6 +13,11 @@ pub async fn show(id: &str, title: &str, body: &str) -> Result<(), String> {
     if !bundled() {
         return Err("Removable notifications require a packaged Tezbar application".into());
     }
+    authorize(false).await?;
+    submit(id, title, body).await
+}
+#[cfg(target_os = "macos")]
+async fn authorize(sound: bool) -> Result<(), String> {
     use block2::RcBlock;
     use objc2_user_notifications::UNUserNotificationCenter;
     // Permission is requested on explicit use, never app startup/catalog access.
@@ -39,7 +44,12 @@ pub async fn show(id: &str, title: &str, body: &str) -> Result<(), String> {
         );
         UNUserNotificationCenter::currentNotificationCenter()
             .requestAuthorizationWithOptions_completionHandler(
-                UNAuthorizationOptions::Alert,
+                UNAuthorizationOptions::Alert
+                    | if sound {
+                        UNAuthorizationOptions::Sound
+                    } else {
+                        UNAuthorizationOptions::empty()
+                    },
                 &callback,
             );
         rx
@@ -48,10 +58,20 @@ pub async fn show(id: &str, title: &str, body: &str) -> Result<(), String> {
         .await
         .map_err(|_| "Notification permission timed out")?
         .map_err(|_| "Notification permission callback closed")??;
-    submit(id, title, body).await
+    Ok(())
 }
 #[cfg(target_os = "macos")]
 async fn submit(id: &str, title: &str, body: &str) -> Result<(), String> {
+    submit_timer(id, title, body, None, false).await
+}
+#[cfg(target_os = "macos")]
+async fn submit_timer(
+    id: &str,
+    title: &str,
+    body: &str,
+    seconds: Option<f64>,
+    sound: bool,
+) -> Result<(), String> {
     use block2::RcBlock;
     use objc2_foundation::NSString;
     use objc2_user_notifications::{
@@ -61,10 +81,16 @@ async fn submit(id: &str, title: &str, body: &str) -> Result<(), String> {
         let content = UNMutableNotificationContent::new();
         content.setTitle(&NSString::from_str(title));
         content.setBody(&NSString::from_str(body));
+        if sound {
+            content.setSound(Some(
+                &objc2_user_notifications::UNNotificationSound::defaultSound(),
+            ));
+        }
+        let trigger = seconds.map(|s| objc2_user_notifications::UNTimeIntervalNotificationTrigger::triggerWithTimeInterval_repeats(s.max(0.1), false));
         let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
             &NSString::from_str(id),
             &content,
-            None,
+            trigger.as_deref().map(|t| &**t),
         );
         let (tx, rx) = tokio::sync::oneshot::channel();
         let tx = std::sync::Arc::new(std::sync::Mutex::new(Some(tx)));
@@ -236,3 +262,87 @@ pub async fn show_if_authorized(id: &str, title: &str, body: &str) -> Result<(),
 pub async fn show_if_authorized(id: &str, title: &str, body: &str) -> Result<(), String> {
     show(id, title, body).await
 }
+
+/// Explicit set-time authorization. Accepted requests belong to the OS until cancellation.
+#[cfg(target_os = "macos")]
+pub async fn schedule_timer(id: &str, title: &str, due_ms: i64) -> Result<(), String> {
+    if !bundled() {
+        return Err("Scheduled notifications require the packaged app.".into());
+    }
+    authorize(true).await?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_millis() as i64;
+    if now.saturating_sub(due_ms)>60_000 { return Err("Deadline passed while enabling notifications.".into()); }
+    let result=submit_timer(id,title,"Time is up",Some((due_ms-now) as f64/1000.),true).await;
+    if result.is_err() { let _=remove(id).await; }
+    result
+}
+#[cfg(not(target_os = "macos"))]
+pub async fn schedule_timer(_id: &str, _title: &str, _due_ms: i64) -> Result<(), String> {
+    Err("Scheduled notifications are unavailable on this platform.".into())
+}
+/// One-shot in-process fallback, never the legacy extension timer stop path.
+pub async fn timer_alert(id: &str, title: &str) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        // Do not prompt at expiry. An unbundled/denied app still provides one audible signal.
+        if bundled() && show_if_authorized(id, title, "Time is up").await.is_ok() {
+            beep();
+            return Ok(());
+        }
+        beep();
+        Ok(())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if show_if_authorized(id,title,"Time is up").await.is_err() {
+            #[link(name="user32")]
+            unsafe extern "system" { fn MessageBeep(kind:u32)->i32; }
+            unsafe { MessageBeep(u32::MAX); }
+        }
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "macos",target_os = "windows")))]
+    { show_if_authorized(id,title,"Time is up").await }
+}
+#[cfg(target_os = "macos")]
+fn beep() {
+    #[link(name = "AppKit", kind = "framework")]
+    unsafe extern "C" {
+        fn NSBeep();
+    }
+    unsafe {
+        NSBeep();
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub async fn timer_notification_ids() -> Result<Vec<String>, String> {
+    if !bundled() {return Ok(vec![]);}
+    use block2::RcBlock;
+    use objc2_foundation::NSArray;
+    use objc2_user_notifications::{UNNotification,UNNotificationRequest,UNUserNotificationCenter};
+    let pending = {
+        let (tx,rx)=tokio::sync::oneshot::channel();let tx=std::sync::Mutex::new(Some(tx));
+        let block=RcBlock::new(move |requests:std::ptr::NonNull<NSArray<UNNotificationRequest>>| {
+            let ids:Vec<String>=unsafe{requests.as_ref()}.iter().map(|r|r.identifier().to_string()).filter(|id|id.starts_with("tezbar.timer.")).collect();
+            if let Some(tx)=tx.lock().unwrap().take(){let _=tx.send(ids);}
+        });
+        UNUserNotificationCenter::currentNotificationCenter().getPendingNotificationRequestsWithCompletionHandler(&block);rx
+    };
+    let mut ids=tokio::time::timeout(std::time::Duration::from_secs(5),pending).await.map_err(|_|"Pending notification lookup timed out")?.map_err(|_|"Pending notification lookup closed")?;
+    let delivered = {
+        let (tx,rx)=tokio::sync::oneshot::channel();let tx=std::sync::Mutex::new(Some(tx));
+        let block=RcBlock::new(move |notifications:std::ptr::NonNull<NSArray<UNNotification>>| {
+            let ids:Vec<String>=unsafe{notifications.as_ref()}.iter().map(|n|n.request().identifier().to_string()).filter(|id|id.starts_with("tezbar.timer.")).collect();
+            if let Some(tx)=tx.lock().unwrap().take(){let _=tx.send(ids);}
+        });
+        UNUserNotificationCenter::currentNotificationCenter().getDeliveredNotificationsWithCompletionHandler(&block);rx
+    };
+    ids.extend(tokio::time::timeout(std::time::Duration::from_secs(5),delivered).await.map_err(|_|"Delivered notification lookup timed out")?.map_err(|_|"Delivered notification lookup closed")?);
+    Ok(ids)
+}
+#[cfg(not(target_os = "macos"))]
+pub async fn timer_notification_ids() -> Result<Vec<String>, String> {Ok(vec![])}

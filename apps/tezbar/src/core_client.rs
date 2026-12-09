@@ -71,6 +71,7 @@ pub enum Request {
     Settings(crate::surfaces::settings::SettingsRequest),
     Utility(crate::surfaces::utilities::UtilityRequest),
     Search(String),
+    Timers,
     Execute {
         action: Value,
         query: String,
@@ -129,6 +130,7 @@ impl Request {
             Self::Chat(request) => request.wire(),
             Self::Utility(request) => request.wire(),
             Self::Settings(request) => request.wire(),
+            Self::Timers => ("timers:list", vec![]),
             Self::Search(q) => ("search:all", vec![json!(q)]),
             Self::Execute {
                 action,
