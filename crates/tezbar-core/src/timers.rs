@@ -330,17 +330,16 @@ impl Timers {
     }
     async fn finish_cancel(&self, id: &str) -> Result<(), String> {
         let mut inner = self.inner.lock().await;
-        let Some(os_owned) = inner
+        if !inner
             .store
             .as_ref()
             .unwrap()
             .entries
             .iter()
-            .find(|e| e.id == id && e.cancel_requested)
-            .map(|e| e.scheduled)
-        else {
+            .any(|e| e.id == id && e.cancel_requested)
+        {
             return Ok(());
-        };
+        }
         if inner.scheduling.contains(id) || inner.cleaning.contains(id) {
             // The in-flight submission owns cleanup; deleting this tombstone early
             // could let that submission resurrect a cancelled timer.
@@ -357,14 +356,10 @@ impl Timers {
             .await;
         let mut inner = self.inner.lock().await;
         inner.cleaning.remove(id);
-        // Only an OS-owned request can still fire, so only its removal gates deletion.
-        // Unscheduled entries (Linux, Windows, dev builds) never hold a pending OS
-        // request; a failed delivered-toast cleanup must not strand the tombstone.
-        match removal {
-            Err(error) if os_owned => return Err(error),
-            Err(error) => log::debug!("Timer notification cleanup skipped: {error}"),
-            Ok(()) => {}
-        }
+        // scheduled=false can still mean OS acceptance without a durable acknowledgement,
+        // including cancellation during submission. Only the host knows when future
+        // scheduling is impossible; never discard its cleanup failure here.
+        removal?;
         let mut next = inner.store.as_ref().unwrap().clone();
         next.entries.retain(|e| e.id != id);
         self.save(&next).await?;
@@ -542,15 +537,18 @@ mod tests {
         assert!(disk.entries[0].scheduled && !disk.entries[0].cancel_requested);
     }
     #[tokio::test]
-    async fn unscheduled_cancel_completes_when_platform_cannot_remove() {
+    async fn unacknowledged_cancel_retains_intent_when_host_cannot_confirm_removal() {
         let (_dir, t, host) = fixture();
         let now = Utc::now().timestamp_millis();
         let e = entry(now, 60_000);
         let id = e.id.clone();
         seed(&t, vec![e]).await;
-        *host.notification_handler.lock().unwrap() =
-            Some(Arc::new(|_| Box::pin(async { Err("Notifications unsupported".into()) })));
-        t.remove(&id, false).await.unwrap();
+        *host.notification_handler.lock().unwrap() = Some(Arc::new(|_| {
+            Box::pin(async { Err("Notifications unsupported".into()) })
+        }));
+        assert!(t.remove(&id, false).await.is_err());
+        assert!(t.entries().await.unwrap()[0].cancel_requested);
+        *host.notification_handler.lock().unwrap() = None;
         assert!(t.entries().await.unwrap().is_empty());
     }
     #[tokio::test]
@@ -661,6 +659,42 @@ mod tests {
                 .any(|c| c.contains("Remove"))
         );
         assert!(!t.entries().await.unwrap().iter().any(|e| e.id == id));
+    }
+    #[tokio::test]
+    async fn cancelled_submission_retains_intent_until_os_cleanup_succeeds() {
+        let (_dir, t, host) = fixture();
+        let (started, release) = delay_schedule(&host, true);
+        let id = uuid::Uuid::new_v4().to_string();
+        let pending = {
+            let t = t.clone();
+            let id = id.clone();
+            tokio::spawn(async move { t.create("timer 10m", &id).await })
+        };
+        started.notified().await;
+        t.remove(&id, false).await.unwrap();
+        *host.notification_handler.lock().unwrap() = Some(Arc::new(|_| {
+            Box::pin(async { Err("OS cleanup failed".into()) })
+        }));
+        release.notify_one();
+        assert!(pending.await.unwrap().is_err());
+        t.shutdown().await;
+        let restarted = Timers::new(t.ctx.clone());
+        let entries = restarted.entries().await.unwrap();
+        assert!(entries[0].cancel_requested && !entries[0].scheduled);
+        restarted
+            .reconcile_at(entries[0].due_ms + 1000)
+            .await
+            .unwrap();
+        assert!(
+            !host
+                .calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|call| call.contains("TimerAlert"))
+        );
+        *host.notification_handler.lock().unwrap() = None;
+        assert!(restarted.entries().await.unwrap().is_empty());
     }
     #[tokio::test]
     async fn expiry_during_submission_waits_for_single_delivery_owner() {

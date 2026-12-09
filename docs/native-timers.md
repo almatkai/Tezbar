@@ -31,7 +31,12 @@ Cancellation first commits `cancel_requested` before removing an OS request. The
 intent survives a failed final deletion or process exit and suppresses fallback
 while cleanup is retried. An in-flight submission retains that intent until it can
 remove its newly accepted request. Cancellation errors remain retryable; cancellation
-cannot retract a notification already presented by the OS. At expiry fallback is
+cannot retract a notification already presented by the OS. `scheduled=false` does
+not prove the OS has no request: acceptance may still be in flight or unacknowledged.
+Core therefore requires host-confirmed removal even in that state. Only hosts that
+cannot schedule future native timer requests (currently Windows, unsupported hosts,
+and bundleless macOS) treat native delivered-toast cleanup as best effort; legacy
+extension removal errors are preserved. At expiry fallback is
 claimed durably before delivery, at most once, and suppressed when over 60 seconds
 late. This deliberately prefers no duplicate/late sound to guaranteed delivery after
 a crash between durable claim and alert presentation.

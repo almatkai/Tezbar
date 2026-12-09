@@ -1,5 +1,33 @@
 //! Generic OS notification identity; no extension domain logic.
 use tezbar_core::host::TimerTrigger;
+
+/// Call only where this host cannot hold future native-timer requests. Delivered
+/// toast cleanup may be best effort there, but extension error behavior is unchanged.
+fn removal_without_scheduled_timers(id: &str, result: Result<(), String>) -> Result<(), String> {
+    if id.starts_with("tezbar.timer.") {
+        if let Err(error) = result {
+            log::debug!("Unscheduled timer toast cleanup: {error}");
+        }
+        Ok(())
+    } else {
+        result
+    }
+}
+
+#[cfg(test)]
+mod removal_tests {
+    use super::*;
+    #[test]
+    fn unsupported_native_scheduling_does_not_strand_cancellation_or_mask_extension_errors() {
+        assert!(
+            removal_without_scheduled_timers("tezbar.timer.123", Err("Unsupported".into())).is_ok()
+        );
+        assert_eq!(
+            removal_without_scheduled_timers("extension:123", Err("Unsupported".into())),
+            Err("Unsupported".into())
+        );
+    }
+}
 #[cfg(target_os = "macos")]
 fn bundled() -> bool {
     use objc2_foundation::NSBundle;
@@ -162,11 +190,11 @@ fn timer_trigger(
 #[cfg(target_os = "macos")]
 pub async fn remove(id: &str) -> Result<(), String> {
     if !bundled() {
-        // Native timers cannot leave OS requests in a bundleless process.
-        if id.starts_with("tezbar.timer.") {
-            return Ok(());
-        }
-        return Err("Removable notifications require a packaged Tezbar application".into());
+        // Native timers cannot leave future OS requests in a bundleless process.
+        return removal_without_scheduled_timers(
+            id,
+            Err("Removable notifications require a packaged Tezbar application".into()),
+        );
     }
     use objc2_foundation::{NSArray, NSString};
     use objc2_user_notifications::UNUserNotificationCenter;
@@ -225,7 +253,7 @@ pub async fn remove(id: &str) -> Result<(), String> {
     use windows::UI::Notifications::ToastNotificationManager;
     use windows::core::HSTRING;
     let tag = tag(id);
-    tokio::task::spawn_blocking(move || -> windows::core::Result<()> {
+    let result = tokio::task::spawn_blocking(move || -> windows::core::Result<()> {
         ToastNotificationManager::History()?.RemoveGroupedTagWithId(
             &HSTRING::from(tag),
             &HSTRING::from(GROUP),
@@ -233,8 +261,11 @@ pub async fn remove(id: &str) -> Result<(), String> {
         )
     })
     .await
-    .map_err(|e| e.to_string())?
-    .map_err(|_| "Windows notification submission failed".to_string())
+    .map_err(|e| e.to_string())
+    .and_then(|result| result.map_err(|_| "Windows notification submission failed".to_string()));
+    // Windows currently never schedules future native timer requests. Do not let
+    // an unavailable delivered-toast history strand a durable cancellation.
+    removal_without_scheduled_timers(id, result)
 }
 #[cfg(all(test, target_os = "windows"))]
 mod windows_tests {
@@ -254,8 +285,8 @@ pub async fn show(_id: &str, _title: &str, _body: &str) -> Result<(), String> {
     Err("Notifications unsupported on this platform".into())
 }
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-pub async fn remove(_id: &str) -> Result<(), String> {
-    Err("Notifications unsupported on this platform".into())
+pub async fn remove(id: &str) -> Result<(), String> {
+    removal_without_scheduled_timers(id, Err("Notifications unsupported on this platform".into()))
 }
 
 #[cfg(target_os = "macos")]
