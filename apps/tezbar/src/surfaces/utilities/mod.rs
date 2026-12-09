@@ -10,6 +10,7 @@ mod permissions;
 mod release_notes;
 mod snippets;
 mod system_monitor;
+mod timers;
 #[cfg(test)]
 mod tests;
 mod vault;
@@ -107,6 +108,8 @@ pub enum Action {
     OpenTaskId(String),
     RetryNote,
     ReleaseVersion(String),
+    TimerRequest(UtilityRequest),
+    TimerMenu,
 }
 #[derive(Clone)]
 enum Completion {
@@ -119,6 +122,8 @@ enum Completion {
     Permissions(u64),
     Permission(u64),
     Vault(vault::Completion),
+    Timers(u64),
+    TimerMutation,
     Simple,
 }
 struct Job {
@@ -146,6 +151,7 @@ pub struct Utilities {
     pub vault: vault::VaultScreen,
     pub background: background_tasks::Background,
     pub release: release_notes::Release,
+    timers: timers::Screen,
     pub search: Entity<TextInput>,
     pub editor: Entity<RichText>,
     preview: Entity<tezbar_ui::markdown::MarkdownView>,
@@ -271,6 +277,7 @@ impl Utilities {
             monitor_display: vec![],
             vault: Default::default(),
             background: Default::default(),
+            timers: Default::default(),
             release: Default::default(),
             search,
             editor,
@@ -334,6 +341,7 @@ impl Utilities {
                 "clipboard:changed".into(),
                 "knowledge:status".into(),
                 "update-status".into(),
+                "background-tasks:changed".into(),
             ],
             |owner, event, cx| owner.update(cx, |this, cx| this.core_event(event, cx)),
             cx,
@@ -356,6 +364,8 @@ impl Utilities {
         }
         self.epoch += 1;
         self.clipboard_ui = Default::default();
+        self.timers.query.clear();
+        self.timers.menu = None;
         self.confirmation = None;
         self.fields.clear();
         self.field_subscriptions.clear();
@@ -364,6 +374,7 @@ impl Utilities {
         let vault = self.surface == Surface::Vault;
         let placeholder = match self.surface {
             Surface::Clipboard => "Search clipboard history…",
+            Surface::Timers => "Filter timers",
             Surface::Notes => "Search notes...",
             Surface::Snippets => "Search snippets…",
             Surface::Emoji => "Search emojis by name, mood, or slang...",
@@ -483,10 +494,11 @@ impl Utilities {
         if self.timer.is_some() {
             return;
         }
+        let delay = if self.visible && self.surface == Surface::Timers { 1000 } else { 80 };
         self.timer = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
-                    .timer(Duration::from_millis(80))
+                    .timer(Duration::from_millis(delay))
                     .await;
                 let keep = this
                     .update(cx, |this, cx| {
@@ -550,6 +562,7 @@ impl Utilities {
                 self.note_effect(e, cx);
             }
             Surface::Vault => self.vault_refresh(cx),
+            Surface::Timers => self.timers_refresh(cx),
             Surface::SystemMonitor => {
                 self.monitor.refresh(self.now());
                 self.tick(cx);
@@ -663,6 +676,13 @@ impl Utilities {
                 }
             }
             Completion::Vault(c) => self.vault_complete(c, r, cx),
+            Completion::Timers(g) => self.timers_complete(g, r),
+            Completion::TimerMutation => {
+                self.timers.busy = false;
+                self.message = r.as_ref().ok().and_then(|v| v["message"].as_str()).map(str::to_owned);
+                self.error = r.and_then(success).err();
+                if self.visible && self.surface == Surface::Timers { self.timers_refresh(cx); }
+            },
             Completion::Simple => match r.and_then(success) {
                 Ok(()) => self.message = Some("Done".into()),
                 Err(e) => self.error = Some(e),
@@ -672,6 +692,11 @@ impl Utilities {
     }
     fn search_changed(&mut self, q: String, cx: &mut Context<Self>) {
         match self.surface {
+            Surface::Timers => {
+                self.timers.query = q;
+                self.timers.selected = 0;
+                self.timers.menu = None;
+            }
             Surface::Clipboard => {
                 if let Some(e) = self.clipboard.set_query(q) {
                     self.clipboard_effect(e, cx);
@@ -709,6 +734,7 @@ impl Utilities {
         if self.visible {
             match e.channel() {
                 "clipboard:changed" if self.surface == Surface::Clipboard => self.refresh(cx),
+                "background-tasks:changed" if self.surface == Surface::Timers => self.refresh(cx),
                 _ => {}
             }
         }

@@ -381,7 +381,7 @@ mod windows_icu_tests {
     }
 }
 /// Current system short-time preference (including 12/24-hour selection).
-pub(super) fn short_time(ms: i64) -> String {
+pub(crate) fn short_time(ms: i64) -> String {
     #[cfg(target_os = "macos")]
     {
         use objc2_foundation::{NSDate, NSDateFormatter, NSDateFormatterStyle, NSLocale};

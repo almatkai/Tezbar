@@ -11,6 +11,7 @@ pub enum Surface {
     SystemMonitor,
     Indexing,
     Clipboard,
+    Timers,
     Snippets,
     Notes,
     Vault,
@@ -118,6 +119,7 @@ impl Router {
             | "show-disk-usage"
             | "show-battery-status" => Surface::SystemMonitor,
             "open-clipboard-history" => Surface::Clipboard,
+            "open-timers" => Surface::Timers,
             "download-app-update" | "restart-app-update" | "check-for-updates" => {
                 return Some(vec![Effect::UpdateAction]);
             }
@@ -155,6 +157,13 @@ mod tests {
                 Some(vec![Effect::UpdateAction])
             );
         }
+    }
+    #[test]
+    fn timers_is_a_builtin_navigation_without_an_extension() {
+        assert_eq!(
+            Router::default().invoke("open-timers", "", 0),
+            Some(vec![Effect::Navigate(Surface::Timers)])
+        );
     }
     #[test]
     fn new_item_routing() {

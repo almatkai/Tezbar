@@ -210,7 +210,7 @@ pub(super) fn duration_label(ms: i64) -> String {
     if seconds > 0. || parts.is_empty() { parts.push(format!("{} s", tezbar_core::instant::number(seconds))); }
     parts.join(" ")
 }
-pub(super) fn remaining_label(ms: i64) -> String {
+pub(crate) fn remaining_label(ms: i64) -> String {
     let seconds = (ms.max(0) as u64).div_ceil(1000);
     if seconds >= 3600 { format!("{}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60) }
     else { format!("{}:{:02}", seconds / 60, seconds % 60) }
@@ -237,16 +237,23 @@ pub fn timer_rows(value: Value) -> Result<Vec<Row>, String> {
                     "Cancellation requested · retry".into()
                 } else if e.fired_ms.is_some() {
                     "Complete · dismiss".into()
+                } else if e.state == tezbar_core::timers::State::Paused {
+                    format!("Paused · {} remaining", remaining_label(e.remaining_ms(now)))
                 } else {
                     format!(
-                        "{} remaining · cancel",
+                        "{} remaining",
                         remaining_label(e.due_ms - now)
                     )
                 }
             );
-            row.subtitle.push_str(if e.scheduled {" · Notification"} else {" · While Tezbar is open"});
+            if e.state != tezbar_core::timers::State::Paused {
+                row.subtitle.push_str(if e.scheduled {" · Notification"} else {" · While Tezbar is open"});
+            }
             row.action = if e.fired_ms.is_some() {
                 Action::DismissTimer { id: e.id }
+            } else if e.pausable() {
+                if e.state == tezbar_core::timers::State::Paused { Action::ResumeTimer { id: e.id } }
+                else { Action::PauseTimer { id: e.id } }
             } else {
                 Action::CancelTimer { id: e.id }
             };
@@ -355,9 +362,20 @@ pub enum RowAction {
     Paste,
     QuickLook,
     Pin,
+    DeleteTimer,
 }
 pub fn menu(row: &Row) -> Vec<(&'static str, RowAction)> {
-    let mut a = vec![("Open", RowAction::Open)];
+    let primary = match row.action {
+        Action::PauseTimer { .. } => "Pause timer",
+        Action::ResumeTimer { .. } => "Resume timer",
+        Action::CancelTimer { .. } => "Delete timer",
+        Action::DismissTimer { .. } => "Dismiss",
+        _ => "Open",
+    };
+    let mut a = vec![(primary, RowAction::Open)];
+    if matches!(row.action, Action::PauseTimer { .. } | Action::ResumeTimer { .. }) {
+        a.push(("Delete timer", RowAction::DeleteTimer));
+    }
     if arguments_for(row, true).is_some() {
         a.push(("Run with Arguments... (Shift+Enter)", RowAction::Arguments));
     }

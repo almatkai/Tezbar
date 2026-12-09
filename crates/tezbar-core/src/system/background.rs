@@ -54,7 +54,10 @@ fn native_tasks(native: &Value, now: u64) -> Vec<Value> {
         let (kind, label) = match e["kind"].as_str() { Some("alarm") => ("alarm", "Alarm"), Some("reminder") => ("reminder", "Reminder"), _ => ("timer", "Timer") };
         let title = e["label"].as_str().unwrap_or(label);
         let title = if title.eq_ignore_ascii_case(label) { label.to_string() } else { format!("{label} · {title}") };
-        json!({"id":format!("native-timer:{}",e["id"].as_str().unwrap_or("")),"kind":kind,"title":title,"detail":format!("{label} pending"),"remainingSeconds":((due as i128-now as i128).max(0) as u64).div_ceil(1000)})
+        let paused = e["state"] == "paused";
+        let relative = !e["duration_ms"].is_null();
+        let remaining = if paused { e["paused_remaining_ms"].as_i64().unwrap_or(0).max(0) as u64 } else { (due as i128-now as i128).max(0) as u64 };
+        json!({"id":format!("native-timer:{}",e["id"].as_str().unwrap_or("")),"kind":kind,"title":title,"detail":if paused { "Paused" } else if relative { "Running" } else { label },"remainingSeconds":remaining.div_ceil(1000),"pausable":relative,"paused":paused,"dueMs":due})
     }).collect()
 }
 fn progress(v: &Value) -> Value {
@@ -103,6 +106,21 @@ fn grouped(n: u64) -> String {
 mod native_tests {
     use super::*;
     #[test]
+    fn native_paused_footer_remaining_is_frozen_and_relative_rows_have_plain_status() {
+        let entries = json!([
+            {"id":"paused","kind":"timer","state":"paused","duration_ms":60000,"paused_remaining_ms":34500,"due_ms":1000,"fired_ms":null},
+            {"id":"running","kind":"reminder","state":"pending","duration_ms":60000,"due_ms":120000,"fired_ms":null}
+        ]);
+        for now in [0, 90000] {
+            let tasks = native_tasks(&entries, now);
+            assert_eq!(tasks[0]["detail"], "Paused");
+            assert_eq!(tasks[0]["remainingSeconds"], 35);
+            assert_eq!(tasks[0]["pausable"], true);
+            assert_eq!(tasks[1]["detail"], "Running");
+            assert_eq!(tasks[1]["pausable"], true);
+        }
+    }
+    #[test]
     fn native_due_order_appends_without_reordering_existing_tasks() {
         let mut tasks = vec![json!({"id":"indexing","kind":"indexing"}), json!({"id":"legacy-latest","remainingSeconds":50}), json!({"id":"legacy-older","remainingSeconds":10})];
         tasks.extend(native_tasks(&json!([
@@ -112,9 +130,9 @@ mod native_tests {
         ]), 0));
         assert_eq!(tasks.iter().map(|v|v["id"].as_str().unwrap()).collect::<Vec<_>>(), ["indexing","legacy-latest","legacy-older","native-timer:earlier","native-timer:later"]);
         assert_eq!(tasks[3]["kind"], "alarm");
-        assert_eq!(tasks[3]["detail"], "Alarm pending");
+        assert_eq!(tasks[3]["detail"], "Alarm");
         assert_eq!(tasks[4]["kind"], "reminder");
-        assert_eq!(tasks[4]["detail"], "Reminder pending");
+        assert_eq!(tasks[4]["detail"], "Reminder");
     }
 }
 pub(super) fn timer(name: &str, raw: &str, now: u64) -> Option<Value> {

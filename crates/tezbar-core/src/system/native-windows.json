@@ -582,6 +582,15 @@
     "macOnly": false
   },
   {
+    "id": "open-timers",
+    "title": "Timers",
+    "subtitle": "Running timers, alarms and reminders you set from search.",
+    "category": "productivity",
+    "strategy": "native-helper",
+    "keywords": ["timer", "timers", "alarm", "alarms", "reminder", "reminders", "countdown", "stop", "pause"],
+    "macOnly": false
+  },
+  {
     "id": "open-snippets",
     "title": "Snippets",
     "subtitle": "Browse, copy, and create your own text snippets (dates, UUIDs, templates, …).",

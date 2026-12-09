@@ -15,6 +15,12 @@ pub enum Action {
         query: String,
         id: String,
     },
+    PauseTimer {
+        id: String,
+    },
+    ResumeTimer {
+        id: String,
+    },
     CancelTimer {
         id: String,
     },
@@ -100,6 +106,7 @@ impl Row {
         !matches!(
             self.action,
             Action::CreateTimer { .. } | Action::CancelTimer { .. } | Action::DismissTimer { .. }
+                | Action::PauseTimer { .. } | Action::ResumeTimer { .. }
         ) && !matches!(self.category.as_str(), "calculator" | "color-converter")
             && !self.id.starts_with("deep-search:")
     }

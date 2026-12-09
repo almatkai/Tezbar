@@ -283,6 +283,15 @@ impl NativeCore {
             if channel == "timers:list" {
                 return Ok(json!(self.timers.entries().await?));
             }
+            if matches!(channel, "timers:pause" | "timers:resume" | "timers:cancel" | "timers:dismiss") {
+                let id = args.first().and_then(Value::as_str).unwrap_or("");
+                return match channel {
+                    "timers:pause" => self.timers.pause(id).await,
+                    "timers:resume" => self.timers.resume(id).await,
+                    "timers:dismiss" => self.timers.remove(id, true).await,
+                    _ => self.timers.remove(id, false).await,
+                };
+            }
             if channel == "search:execute" {
                 let payload = args.first().unwrap_or(&Value::Null);
                 let action = payload.get("action").unwrap_or(payload);
@@ -296,6 +305,8 @@ impl NativeCore {
                             )
                             .await
                     }
+                    Some("pause-timer") => return self.timers.pause(action["id"].as_str().unwrap_or("")).await,
+                    Some("resume-timer") => return self.timers.resume(action["id"].as_str().unwrap_or("")).await,
                     Some("cancel-timer") => {
                         return self
                             .timers
@@ -466,6 +477,7 @@ pub fn native_command_surface(id: &str) -> Option<&'static str> {
         "open-notes" | "open-quick-notes" => Some("notes"),
         "open-vault" => Some("vault"),
         "open-clipboard-history" => Some("clipboard"),
+        "open-timers" => Some("timers"),
         "open-emoji-picker" => Some("emoji-picker"),
         "show-system-monitor"
         | "show-cpu-info"

@@ -579,6 +579,9 @@ fn actual_navigation_screen_resume_back_and_footer_use_fresh_identity(cx: &mut T
         remaining_seconds: None,
         extension_id: None,
         command_name: None,
+        pausable: false,
+        paused: false,
+        due_ms: None,
     };
     view.update(cx, |v, cx| v.open_background_task(&task, cx));
     // App's navigation mailbox re-delivers this retained intent, once.

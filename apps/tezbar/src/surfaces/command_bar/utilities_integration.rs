@@ -6,6 +6,7 @@ fn handles(surface: &Surface) -> bool {
     matches!(
         surface,
         Surface::Clipboard
+            | Surface::Timers
             | Surface::Snippets
             | Surface::Notes
             | Surface::Vault

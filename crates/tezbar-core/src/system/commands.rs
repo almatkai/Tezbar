@@ -231,6 +231,7 @@ impl SystemCore {
                 ))
             }
             "open-clipboard-history"
+            | "open-timers"
             | "open-snippets"
             | "open-notes"
             | "open-quick-notes"

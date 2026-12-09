@@ -15,6 +15,7 @@ fn command_kind(row: &Row) -> &str {
             "open-notes" => "notes",
             "open-emoji-picker" => "emoji",
             "open-indexing" => "indexing",
+            "open-timers" => "timer",
             "start-onboarding" => "onboarding",
             "download-app-update" => "update",
             "restart-app-update" => "update",
@@ -63,6 +64,7 @@ fn command_kind(row: &Row) -> &str {
             "brew-outdated" => "brew",
             "brew-update" => "brew",
             "open-clipboard-history" => "clipboard",
+            "open-timers" => "timer",
             "open-snippets" => "snippets",
             "open-vault" => "key",
             "open-quick-notes" => "notes",
@@ -336,6 +338,10 @@ fn icon(kind: &str) -> (u32, &'static str) {
             )
         }
     }
+}
+
+pub(crate) fn timer_glyph(edge: f32, color: Hsla) -> Svg {
+    svg().data(icon("timer").1.as_bytes()).size(px(edge)).text_color(color)
 }
 
 pub(super) fn tile(row: &Row, edge: f32) -> Div {

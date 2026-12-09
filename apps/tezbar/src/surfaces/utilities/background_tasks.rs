@@ -10,6 +10,23 @@ pub struct TaskStatus {
     pub remaining_seconds: Option<f64>,
     pub extension_id: Option<String>,
     pub command_name: Option<String>,
+    #[serde(default)]
+    pub pausable: bool,
+    #[serde(default)]
+    pub paused: bool,
+    #[serde(default)]
+    pub due_ms: Option<i64>,
+}
+impl TaskStatus {
+    pub fn display_detail(&self) -> String {
+        if self.id.starts_with("native-timer:") && !self.pausable && !self.paused {
+            if let Some(due) = self.due_ms {
+                let kind = if self.kind == "alarm" { "Alarm" } else { "Reminder" };
+                return format!("{kind} {}", super::super::command_bar::locale::short_time(due));
+            }
+        }
+        self.detail.clone()
+    }
 }
 #[derive(Default)]
 pub struct Background {
@@ -25,6 +42,10 @@ impl Utilities {
         let Some(task) = tasks.get(index) else {
             return;
         };
+        if task.id.starts_with("native-timer:") {
+            cx.emit(UtilityEffect::Navigate(Surface::Timers, Payload::None));
+            return;
+        }
         match task.kind.as_str() {
             "indexing" if task.id.starts_with("semantic-") => {
                 cx.emit(UtilityEffect::OpenSettings("knowledge".into()))
@@ -99,6 +120,9 @@ impl Background {
                         remaining_seconds: None,
                         extension_id: None,
                         command_name: None,
+                        pausable: false,
+                        paused: false,
+                        due_ms: None,
                     },
                 );
             }
