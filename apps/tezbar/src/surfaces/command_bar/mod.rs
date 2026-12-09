@@ -217,6 +217,7 @@ pub struct Launcher {
     history: bool,
     history_index: usize,
     notice: Option<String>,
+    pending_timer_notice: Option<String>,
     message_kind: Option<String>,
     message_document: Entity<MarkdownView>,
     notice_timer: Option<Task<()>>,
@@ -561,6 +562,7 @@ impl Launcher {
             history: false,
             history_index: 0,
             notice: None,
+            pending_timer_notice: None,
             message_kind: None,
             message_document,
             notice_timer: None,
@@ -760,6 +762,9 @@ impl Launcher {
             if !utility_active {
                 self.rows = self.home.clone();
             }
+        }
+        if let Some(message) = self.pending_timer_notice.take() {
+            self.open_timers(Some(message), cx);
         }
         self.sync_task_indicator(cx);
         cx.activate(true);
@@ -1063,9 +1068,6 @@ impl Launcher {
                 if kind==1 || kind==2 {return presentation::path_rows(adapter.send(Request::CompletePath(q)).await?);}
                 if kind==3 {return Ok((presentation::history_rows(adapter.send(Request::Chats).await?,false)?,HashMap::new()));}
                 let request=if kind==2 {format!("`{}",q.trim_start_matches('`'))}else{q.clone()};
-                if kind==0 && matches!(q.trim().to_ascii_lowercase().as_str(),"timer"|"timers") {
-                    return Ok((presentation::timer_rows(adapter.send(Request::Timers).await?)?,HashMap::new()));
-                }
                 let value=adapter.send(Request::Search(request)).await?;
                 let mut rows:Vec<Row>=serde_json::from_value(value).map_err(|e|e.to_string())?;
                 if kind==2 {rows.retain(|r|r.category=="applications");}
@@ -1090,6 +1092,12 @@ impl Launcher {
                     }
                     launcher::release_notes_row(&mut refs,&q,prefs.release_notes_version.as_deref()!=Some(env!("CARGO_PKG_VERSION")),env!("CARGO_PKG_VERSION"));
                     rows=refs.into_iter().map(|r|r.as_ref().clone()).collect();
+                }
+                if kind==0 && matches!(q.trim().to_ascii_lowercase().as_str(),"timer"|"timers") {
+                    match adapter.send(Request::Timers).await.and_then(presentation::timer_rows) {
+                        Ok(mut native) => { native.append(&mut rows); rows=native; }
+                        Err(error) => log::warn!("Timer search rows unavailable: {error}"),
+                    }
                 }
                 Ok::<_,String>((rows,HashMap::new()))
             }).await.unwrap_or_else(|e|Err(e.to_string()));
@@ -1464,6 +1472,7 @@ impl Launcher {
                 result_id: a.row.id.clone(),
             }
         };
+        let is_timer_create = matches!(&a.row.action, Action::CreateTimer { .. });
         let task = cx.spawn(async move |this, cx| {
             let result = gpui_tokio::Tokio::spawn(cx, async move { adapter.send(request).await })
                 .await
@@ -1472,6 +1481,13 @@ impl Launcher {
                 if a.generation != this.model.session.generation || !this.visible {
                     if let Ok(value) = &result {
                         this.dispose_dropped_extension(value, cx);
+                        if is_timer_create {
+                            if let Some(message) = value["message"].as_str() {
+                                if this.visible { this.notice = Some(message.into()); }
+                                else { this.pending_timer_notice = Some(message.into()); }
+                                cx.notify();
+                            }
+                        }
                     }
                     this.finish_local(&a);
                     return;
@@ -1594,6 +1610,10 @@ impl Launcher {
         // foreground view is disposed, while MenuBarExtra remains in the background.
         if is_extension {
             self.extension_runs.push(task);
+        } else if is_timer_create {
+            // Permission UI can hide the launcher. Keep the reply owner so the
+            // while-open warning survives and is shown on the next open.
+            self.writes.push(task);
         } else {
             self.tasks.push(task);
         }

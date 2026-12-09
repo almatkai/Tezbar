@@ -171,6 +171,12 @@ pub(crate) mod windows_icu {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetUserDefaultLocaleName(name: *mut u16, len: i32) -> i32;
+        fn GetTimeFormatEx(locale: *const u16, flags: u32, time: *const SystemTime, format: *const u16, out: *mut u16, len: i32) -> i32;
+    }
+    #[repr(C)]
+    struct SystemTime {
+        year: u16, month: u16, weekday: u16, day: u16,
+        hour: u16, minute: u16, second: u16, milliseconds: u16,
     }
     const UDAT_MEDIUM: i32 = 2;
     const UDAT_STYLE_LONG: i32 = 0;
@@ -194,6 +200,28 @@ pub(crate) mod windows_icu {
     }
     /// Medium date + medium time, matching the macOS `NSDateFormatter` presentation.
     pub(crate) fn timestamp(locale: &str, time_zone: Option<&str>, ms: i64) -> Option<String> {
+        format_timestamp(locale, time_zone, ms, UDAT_MEDIUM, UDAT_MEDIUM)
+    }
+    pub(crate) fn short_time(ms: i64) -> Option<String> {
+        use chrono::{Datelike, Timelike};
+        let date = chrono::DateTime::from_timestamp_millis(ms)?.with_timezone(&chrono::Local);
+        let time = SystemTime {
+            year: date.year().try_into().ok()?, month: date.month() as u16,
+            weekday: date.weekday().num_days_from_sunday() as u16, day: date.day() as u16,
+            hour: date.hour() as u16, minute: date.minute() as u16,
+            second: date.second() as u16, milliseconds: 0,
+        };
+        let mut out = [0u16; 256];
+        // Null locale/format use the current user's actual 12/24-hour override,
+        // not just the region's ICU default. TIME_NOSECONDS keeps the row compact.
+        let length = unsafe { GetTimeFormatEx(std::ptr::null(), 2, &time, std::ptr::null(), out.as_mut_ptr(), out.len() as i32) };
+        if length > 1 && length as usize <= out.len() {
+            Some(String::from_utf16_lossy(&out[..length as usize - 1]))
+        } else {
+            format_timestamp(&user_locale(), None, ms, 3, -1) // UDAT_SHORT, UDAT_NONE
+        }
+    }
+    fn format_timestamp(locale: &str, time_zone: Option<&str>, ms: i64, time_style: i32, date_style: i32) -> Option<String> {
         let locale = c_locale(locale)?;
         let zone: Option<Vec<u16>> = time_zone.map(|zone| zone.encode_utf16().collect());
         let (zone_ptr, zone_len) = zone
@@ -202,8 +230,8 @@ pub(crate) mod windows_icu {
         let mut status = 0;
         let format = unsafe {
             udat_open(
-                UDAT_MEDIUM,
-                UDAT_MEDIUM,
+                time_style,
+                date_style,
                 locale.as_ptr(),
                 zone_ptr,
                 zone_len,
@@ -349,7 +377,26 @@ mod windows_icu_tests {
         assert!(stamp.starts_with("Jan 1, 1970"), "{stamp}");
         assert!(stamp.contains("12:00:00"), "{stamp}");
         assert!(!windows_icu::user_locale().is_empty());
+        assert!(windows_icu::short_time(0).is_some_and(|time| !time.is_empty()));
     }
+}
+/// Current system short-time preference (including 12/24-hour selection).
+pub(super) fn short_time(ms: i64) -> String {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_foundation::{NSDate, NSDateFormatter, NSDateFormatterStyle, NSLocale};
+        return objc2::rc::autoreleasepool(|_| {
+            let formatter = NSDateFormatter::new();
+            formatter.setLocale(Some(&NSLocale::currentLocale()));
+            formatter.setDateStyle(NSDateFormatterStyle::NoStyle);
+            formatter.setTimeStyle(NSDateFormatterStyle::ShortStyle);
+            formatter.stringFromDate(&NSDate::dateWithTimeIntervalSince1970(ms as f64 / 1000.)).to_string()
+        });
+    }
+    #[cfg(target_os = "windows")]
+    if let Some(time) = windows_icu::short_time(ms) { return time; }
+    #[cfg(not(target_os = "macos"))]
+    chrono::DateTime::from_timestamp_millis(ms).unwrap().with_timezone(&chrono::Local).format("%H:%M").to_string()
 }
 #[cfg(target_os = "macos")]
 impl tezbar_core::instant::transform::PresentationFormatter for NativeLocale {

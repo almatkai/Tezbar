@@ -2581,12 +2581,12 @@ fn optional_arguments_shift_enter_focus_escape_and_submit(cx: &mut TestAppContex
 fn timer_rows_are_typed_ephemeral_and_never_pinnable() {
     let rows=presentation::instant_rows("timer 10 minutes");
     let row=rows.first().unwrap();
-    assert_eq!(row.category,"timer-preview");assert_eq!(row.subtitle,"Timer · 10 minutes");
+    assert_eq!(row.category,"timer-preview");assert_eq!(row.subtitle,"Timer · 10 min");
     assert!(row.ephemeral);assert!(!row.pinnable());
     assert!(matches!(&row.action,Action::CreateTimer{query,..} if query=="timer 10 minutes"));
     assert!(presentation::instant_rows("timer").is_empty());
     assert!(!presentation::menu(row).iter().any(|(_,action)|matches!(action,presentation::RowAction::Pin)));
-    let e=tezbar_core::timers::Entry{id:uuid::Uuid::new_v4().to_string(),kind:tezbar_core::instant::reminder::Kind::Reminder,label:"Stretch".into(),created_ms:1,due_ms:2,duration_ms:None,state:tezbar_core::timers::State::Fired,fired_ms:Some(2),scheduled:false};
+    let e=tezbar_core::timers::Entry{id:uuid::Uuid::new_v4().to_string(),kind:tezbar_core::instant::reminder::Kind::Reminder,label:"Stretch".into(),created_ms:1,due_ms:2,duration_ms:None,state:tezbar_core::timers::State::Fired,fired_ms:Some(2),scheduled:false,cancel_requested:false};
     let list=presentation::timer_rows(json!([e])).unwrap();assert!(!list[0].pinnable());
     assert!(matches!(list[0].action,Action::DismissTimer{..}));
 }
@@ -2605,7 +2605,7 @@ fn timer_enter_is_guarded_and_persistence_error_keeps_bar_open(cx:&mut TestAppCo
 }
 #[gpui::test]
 fn timer_cancel_keeps_management_open_and_refreshes(cx:&mut TestAppContext){
-    let rt=runtime(cx);let adapter=Arc::new(Fixture::default());let (relay,_rx)=Relay::new();
+    let rt=runtime(cx);let adapter=Arc::new(TimerReviewFixture { entries:json!([]), release:None, calls:Default::default() });let (relay,_rx)=Relay::new();
     let (view,cx)=cx.add_window_view(|w,cx|Launcher::with_adapter(adapter.clone(),relay,None,w,cx));
     view.update(cx,|v,cx|{
         let mut row=Row::command("timer:test","Timer");row.category="timers".into();row.ephemeral=true;row.action=Action::CancelTimer{id:"test".into()};
@@ -2615,5 +2615,99 @@ fn timer_cancel_keeps_management_open_and_refreshes(cx:&mut TestAppContext){
     cx.executor().advance_clock(Duration::from_millis(200));
     rt.block_on(async{for _ in 0..150{cx.run_until_parked();tokio::task::yield_now().await;}});
     assert!(view.read_with(cx,|v,_|v.visible));assert_eq!(view.read_with(cx,|v,_|v.model.input.clone()),"timers");
-    assert!(adapter.calls.lock().unwrap().iter().any(|c|c.0=="timers:list"));
+    assert!(adapter.calls.lock().unwrap().iter().any(|c|c=="timers:list"));
+}
+
+#[test]
+fn timer_presentation_mixed_units_remaining_message_and_date() {
+    assert_eq!(presentation::remaining_label(545000), "9:05");
+    assert_eq!(presentation::remaining_label(5405000), "1:30:05");
+    assert_eq!(presentation::duration_label(5400000), "1 h 30 min");
+    assert_eq!(presentation::duration_label(90500), "1 min 30.5 s");
+    let rows = presentation::instant_rows("remind me in 20 minutes to stretch");
+    assert_eq!(rows[0].category, "reminder-preview");
+    assert!(rows[0].subtitle.contains("stretch"));
+    assert!(rows[0].subtitle.contains("20 min"));
+    let rows = presentation::instant_rows("alarm at 7:30 tomorrow");
+    assert_eq!(rows[0].category, "alarm-preview");
+    assert!(rows[0].title.starts_with("Tomorrow "));
+}
+
+struct TimerReviewFixture {
+    entries: Value,
+    release: Option<Arc<tokio::sync::Notify>>,
+    calls: std::sync::Mutex<Vec<String>>,
+}
+impl RequestAdapter for TimerReviewFixture {
+    fn send(&self, request: Request) -> std::pin::Pin<Box<dyn std::future::Future<Output=Result<Value,String>>+Send>> {
+        let (channel, _) = request.wire();
+        self.calls.lock().unwrap().push(channel.into());
+        let entries = self.entries.clone();
+        let release = self.release.clone();
+        Box::pin(async move {
+            Ok(match channel {
+                "search:all" => {
+                    let mut legacy = Row::command("legacy:manageTimers", "Legacy timers");
+                    legacy.action = Action::RunExtensionCommand { extension_id: "timers".into(), command_name: "manageTimers".into(), extra: Default::default() };
+                    json!([legacy, Row::command("ordinary:timer", "Timer application")])
+                }
+                "timers:list" => entries,
+                "search:execute" => {
+                    if let Some(release) = release { release.notified().await; }
+                    json!({"ok":true,"keepOpen":true,"message":"Set. Only while Tezbar is open."})
+                }
+                _ => json!({"ok":true}),
+            })
+        })
+    }
+}
+#[gpui::test]
+fn timer_search_merges_management_before_ordinary_and_legacy_rows(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    for native in [false, true] {
+        let entries = if native {
+            json!([{"id":"native-test","kind":"alarm","label":"Alarm","created_ms":1,"due_ms":4102444800000i64,"duration_ms":null,"state":"pending","fired_ms":null,"scheduled":false}])
+        } else { json!([]) };
+        let adapter = Arc::new(TimerReviewFixture { entries, release:None, calls:Default::default() });
+        let (relay, _rx) = Relay::new();
+        let (view, cx) = cx.add_window_view(|w,cx| Launcher::with_adapter(adapter.clone(),relay,None,w,cx));
+        cx.update(|w,cx| view.update(cx,|v,cx| {
+            v.ready=true; v.visible=true; v.model.visible=true;
+            v.input.focus_handle(cx).focus(w,cx);
+        }));
+        cx.simulate_input(if native {"timers"} else {"timer"});
+        cx.executor().advance_clock(Duration::from_millis(20));
+        settle(&rt,cx);
+        let ids = view.read_with(cx,|v,_| v.rows.iter().map(|r|r.id.clone()).collect::<Vec<_>>());
+        assert!(ids.contains(&"command:legacy:manageTimers".into()), "{ids:?}");
+        assert!(ids.contains(&"command:ordinary:timer".into()));
+        if native { assert_eq!(ids[0], "timer:native-test"); }
+        else { assert_eq!(ids[0], "command:legacy:manageTimers"); }
+        let calls=adapter.calls.lock().unwrap();
+        assert!(calls.iter().any(|c|c=="search:all"));
+        assert!(calls.iter().any(|c|c=="timers:list"));
+    }
+}
+#[gpui::test]
+fn timer_fallback_notice_survives_permission_focus_hide_and_is_neutral(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let release = Arc::new(tokio::sync::Notify::new());
+    let adapter = Arc::new(TimerReviewFixture { entries:json!([]), release:Some(release.clone()), calls:Default::default() });
+    let (relay, _rx) = Relay::new();
+    let (view,cx) = cx.add_window_view(|w,cx| Launcher::with_adapter(adapter.clone(),relay,None,w,cx));
+    view.update(cx,|v,cx| {
+        seed(v,presentation::instant_rows("timer 10m"));
+        v.dispatch(Input::Enter{repeat:false},cx);
+    });
+    settle(&rt,cx);
+    assert!(adapter.calls.lock().unwrap().iter().any(|c|c=="search:execute"));
+    cx.update(|w,cx|view.update(cx,|v,cx|v.hide(w,cx)));
+    release.notify_one();
+    settle(&rt,cx);
+    assert!(view.read_with(cx,|v,_| v.pending_timer_notice.as_ref().is_some_and(|n|n.contains("Only while"))));
+    cx.update(|w,cx|view.update(cx,|v,cx|v.show(w,cx)));
+    settle(&rt,cx);
+    assert!(view.read_with(cx,|v,_|v.notice.as_ref().is_some_and(|n|n.contains("Only while"))));
+    assert!(view.read_with(cx,|v,_|v.error.is_none()));
+    assert_eq!(view.read_with(cx,|v,_|v.model.input.clone()),"timers");
 }

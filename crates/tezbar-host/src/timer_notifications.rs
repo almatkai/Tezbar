@@ -95,15 +95,30 @@ define_class!(
         fn will_present(
             &self,
             _center: &UNUserNotificationCenter,
-            _notification: &objc2_user_notifications::UNNotification,
+            notification: &objc2_user_notifications::UNNotification,
             completion_handler: &DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
         ) {
-            completion_handler.call((UNNotificationPresentationOptions::Banner
-                | UNNotificationPresentationOptions::List
-                | UNNotificationPresentationOptions::Sound,));
+            completion_handler.call((presentation_options(&notification.request().identifier().to_string()),));
         }
     }
 );
+
+fn presentation_options(id: &str) -> UNNotificationPresentationOptions {
+    let options = UNNotificationPresentationOptions::Banner | UNNotificationPresentationOptions::List;
+    if id.starts_with("tezbar.timer.") { options | UNNotificationPresentationOptions::Sound } else { options }
+}
+
+#[cfg(test)]
+mod presentation_tests {
+    use super::*;
+    #[test]
+    fn only_native_timers_add_foreground_sound() {
+        assert!(presentation_options("tezbar.timer.123").contains(UNNotificationPresentationOptions::Sound));
+        for id in ["/legacy/test.timer", "extension:toast", "terminal:done"] {
+            assert!(!presentation_options(id).contains(UNNotificationPresentationOptions::Sound));
+        }
+    }
+}
 
 impl TimerNotificationDelegate {
     fn new() -> Retained<Self> {

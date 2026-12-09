@@ -1,12 +1,12 @@
 //! Core-owned bounded durable schedules. Never reads extension timer/PID files.
 use crate::{
-    common::{write_json_atomic, CoreContext},
-    host::NotificationSpec,
+    common::{CoreContext, write_json_atomic},
+    host::{NotificationSpec, TimerTrigger},
     instant::reminder,
 };
 use chrono::{Local, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::{Mutex, Notify};
 const MAX_BYTES: u64 = 524_288;
@@ -27,6 +27,9 @@ pub struct Entry {
     pub state: State,
     pub fired_ms: Option<i64>,
     pub scheduled: bool,
+    /// Durable cancellation intent. Never deliver fallback after this is committed.
+    #[serde(default)]
+    pub cancel_requested: bool,
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct Store {
@@ -44,6 +47,8 @@ impl Default for Store {
 struct Inner {
     store: Option<Store>,
     task: Option<tokio::task::JoinHandle<()>>,
+    scheduling: std::collections::HashSet<String>,
+    cleaning: std::collections::HashSet<String>,
 }
 #[derive(Clone)]
 pub struct Timers {
@@ -51,6 +56,8 @@ pub struct Timers {
     path: PathBuf,
     inner: Arc<Mutex<Inner>>,
     changed: Arc<Notify>,
+    #[cfg(test)]
+    fail_save: Arc<std::sync::atomic::AtomicUsize>,
 }
 impl Timers {
     pub fn new(ctx: CoreContext) -> Self {
@@ -60,8 +67,12 @@ impl Timers {
             inner: Arc::new(Mutex::new(Inner {
                 store: None,
                 task: None,
+                scheduling: Default::default(),
+                cleaning: Default::default(),
             })),
             changed: Arc::new(Notify::new()),
+            #[cfg(test)]
+            fail_save: Default::default(),
         }
     }
     async fn load(&self, inner: &mut Inner) -> Result<(), String> {
@@ -114,12 +125,12 @@ impl Timers {
         if store
             .entries
             .iter()
-            .any(|e| !e.scheduled && e.fired_ms.is_none())
+            .any(|e| !e.scheduled && !e.cancel_requested && e.fired_ms.is_none())
         {
             let ids = self.ctx.host.timer_notification_ids().await?;
             let mut recovered = false;
             for e in &mut store.entries {
-                if !e.scheduled && ids.contains(&notification_id(&e.id)) {
+                if !e.cancel_requested && !e.scheduled && ids.contains(&notification_id(&e.id)) {
                     e.scheduled = true;
                     recovered = true;
                 }
@@ -132,6 +143,15 @@ impl Timers {
         Ok(())
     }
     async fn save(&self, store: &Store) -> Result<(), String> {
+        #[cfg(test)]
+        if self.fail_save.fetch_update(
+            std::sync::atomic::Ordering::SeqCst,
+            std::sync::atomic::Ordering::SeqCst,
+            |n| n.checked_sub(1),
+        ) == Ok(1)
+        {
+            return Err("Injected persistence failure".into());
+        }
         let value = json!(store);
         if serde_json::to_vec(&value).map_err(|e| e.to_string())?.len() as u64 > MAX_BYTES {
             return Err("Timer store exceeds size limit".into());
@@ -187,8 +207,19 @@ impl Timers {
         let mut inner = self.inner.lock().await;
         self.load(&mut inner).await?;
         let old = inner.store.as_ref().unwrap();
-        if old.entries.iter().any(|e| e.id == id) {
-            return Ok(json!({"ok":true}));
+        if let Some(e) = old.entries.iter().find(|e| e.id == id) {
+            // A repeat while the first submission is in flight: that reply owns the notice.
+            if inner.scheduling.contains(id) {
+                return Ok(json!({"ok":true}));
+            }
+            let message = if e.cancel_requested {
+                Some("Cancellation requested")
+            } else if !e.scheduled && e.fired_ms.is_none() {
+                Some("Set · alerts only while Tezbar is open")
+            } else {
+                None
+            };
+            return Ok(json!({"ok":true,"keepOpen":message.is_some(),"message":message}));
         }
         if old.entries.iter().filter(|e| e.fired_ms.is_none()).count() >= 64 {
             return Err("You can have up to 64 pending timers".into());
@@ -205,7 +236,7 @@ impl Timers {
                 return Err("Timer history is full".into());
             }
         }
-        let mut e = Entry {
+        let e = Entry {
             id: id.into(),
             kind: plan.kind,
             label: plan.label,
@@ -215,11 +246,15 @@ impl Timers {
             state: State::Pending,
             fired_ms: None,
             scheduled: false,
+            cancel_requested: false,
         };
         // Durability precedes host scheduling. Failure never acknowledges a lost timer.
         next.entries.push(e.clone());
         self.save(&next).await?;
-        inner.store = Some(next.clone());
+        inner.store = Some(next);
+        inner.scheduling.insert(id.into());
+        drop(inner);
+        self.changed.notify_one();
         let scheduled = self
             .ctx
             .host
@@ -227,40 +262,44 @@ impl Timers {
                 id: notification_id(id),
                 title: e.label.clone(),
                 due_ms: e.due_ms,
+                trigger: if e.duration_ms.is_some() {
+                    TimerTrigger::Relative
+                } else {
+                    TimerTrigger::Absolute
+                },
             })
             .await;
-        let mut warning = scheduled.as_ref().err().cloned();
-        if scheduled.is_ok() {
-            e.scheduled = true;
-            *next.entries.last_mut().unwrap() = e;
+        let mut inner = self.inner.lock().await;
+        inner.scheduling.remove(id);
+        let mut next = inner.store.as_ref().unwrap().clone();
+        let cancelled = next
+            .entries
+            .iter()
+            .find(|e| e.id == id)
+            .is_none_or(|e| e.cancel_requested || e.fired_ms.is_some());
+        let mut warning = scheduled.err().map(|error| {
+            log::info!("Timer notification not scheduled: {error}");
+            format!("Set · alerts only while Tezbar is open. {error}")
+        });
+        if !cancelled && warning.is_none() {
+            let entry = next.entries.iter_mut().find(|e| e.id == id).unwrap();
+            entry.scheduled = true;
+            // Keep OS ownership in memory on failed acknowledgement. Restart recovers
+            // the same identity from pending/delivered requests; never create a second alert.
             if let Err(error) = self.save(&next).await {
-                // Roll back the external request if its ownership cannot be persisted.
-                let cleanup = self
-                    .ctx
-                    .host
-                    .notify(NotificationSpec::Remove {
-                        id: notification_id(id),
-                    })
-                    .await;
-                if cleanup.is_err() {
-                    // The OS accepted it; suppress a second in-process alert even if rollback fails.
-                    // On restart the OS identity lookup repairs the durable acknowledgement.
-                    inner.store = Some(next.clone());
-                }
-                warning = Some(
-                    "Could not preserve scheduled notification. Timer remains in Tezbar.".into(),
-                );
-                log::warn!("Timer scheduling state persistence failed: {error}");
-            } else {
-                inner.store = Some(next);
+                warning = Some("Set. Notification status could not be saved; keep Tezbar open and check Timers.".into());
+                log::warn!("Timer scheduling acknowledgement failed: {error}");
             }
+            inner.store = Some(next);
         }
         drop(inner);
+        if cancelled {
+            self.finish_cancel(id).await?;
+            warning = Some("Cancellation requested.".into());
+        }
         self.changed.notify_one();
         self.ctx.emit("background-tasks:changed", json!({}));
-        Ok(
-            json!({"ok":true,"keepOpen":warning.is_some(),"message":warning.map(|e|format!("Set. Only while Tezbar is open. {e}"))}),
-        )
+        Ok(json!({"ok":true,"keepOpen":cancelled || warning.is_some(),"message":warning}))
     }
     pub async fn remove(&self, id: &str, fired: bool) -> Result<Value, String> {
         let mut inner = self.inner.lock().await;
@@ -274,7 +313,41 @@ impl Timers {
         if e.fired_ms.is_some() != fired {
             return Err("Timer changed. Refresh the list.".into());
         }
-        // Keep ownership when cancellation fails so the user can retry.
+        // Commit intent BEFORE touching the OS. A crash or failed final delete can
+        // only leave a retryable cancellation, never a scheduled=true silent timer.
+        next.entries
+            .iter_mut()
+            .find(|e| e.id == id)
+            .unwrap()
+            .cancel_requested = true;
+        self.save(&next).await?;
+        inner.store = Some(next);
+        drop(inner);
+        self.changed.notify_one();
+        self.finish_cancel(id).await?;
+        self.ctx.emit("background-tasks:changed", json!({}));
+        Ok(json!({"ok":true,"keepOpen":true}))
+    }
+    async fn finish_cancel(&self, id: &str) -> Result<(), String> {
+        let mut inner = self.inner.lock().await;
+        let Some(os_owned) = inner
+            .store
+            .as_ref()
+            .unwrap()
+            .entries
+            .iter()
+            .find(|e| e.id == id && e.cancel_requested)
+            .map(|e| e.scheduled)
+        else {
+            return Ok(());
+        };
+        if inner.scheduling.contains(id) || inner.cleaning.contains(id) {
+            // The in-flight submission owns cleanup; deleting this tombstone early
+            // could let that submission resurrect a cancelled timer.
+            return Ok(());
+        }
+        inner.cleaning.insert(id.into());
+        drop(inner);
         let removal = self
             .ctx
             .host
@@ -282,16 +355,21 @@ impl Timers {
                 id: notification_id(id),
             })
             .await;
-        if e.scheduled {
-            removal?;
+        let mut inner = self.inner.lock().await;
+        inner.cleaning.remove(id);
+        // Only an OS-owned request can still fire, so only its removal gates deletion.
+        // Unscheduled entries (Linux, Windows, dev builds) never hold a pending OS
+        // request; a failed delivered-toast cleanup must not strand the tombstone.
+        match removal {
+            Err(error) if os_owned => return Err(error),
+            Err(error) => log::debug!("Timer notification cleanup skipped: {error}"),
+            Ok(()) => {}
         }
+        let mut next = inner.store.as_ref().unwrap().clone();
         next.entries.retain(|e| e.id != id);
         self.save(&next).await?;
         inner.store = Some(next);
-        drop(inner);
-        self.changed.notify_one();
-        self.ctx.emit("background-tasks:changed", json!({}));
-        Ok(json!({"ok":true,"keepOpen":true}))
+        Ok(())
     }
     async fn reconcile(&self) -> Result<Duration, String> {
         self.reconcile_at(Utc::now().timestamp_millis()).await
@@ -299,15 +377,36 @@ impl Timers {
     async fn reconcile_at(&self, now: i64) -> Result<Duration, String> {
         let mut inner = self.inner.lock().await;
         self.load(&mut inner).await?;
+        let cancelled: Vec<_> = inner
+            .store
+            .as_ref()
+            .unwrap()
+            .entries
+            .iter()
+            .filter(|e| e.cancel_requested)
+            .map(|e| e.id.clone())
+            .collect();
+        drop(inner);
+        for id in cancelled {
+            if let Err(error) = self.finish_cancel(&id).await {
+                log::warn!("Timer cancellation cleanup failed: {error}");
+            }
+        }
+        let mut inner = self.inner.lock().await;
         let old = inner.store.as_ref().unwrap();
         let mut next = old.clone();
         next.entries.retain(|e| {
-            e.fired_ms
-                .is_none_or(|f| now.saturating_sub(f) < 43_200_000)
+            e.cancel_requested
+                || e.fired_ms
+                    .is_none_or(|f| now.saturating_sub(f) < 43_200_000)
         });
         let mut due = Vec::new();
         for e in &mut next.entries {
-            if e.fired_ms.is_none() && e.due_ms <= now {
+            if !e.cancel_requested
+                && !inner.scheduling.contains(&e.id)
+                && e.fired_ms.is_none()
+                && e.due_ms <= now
+            {
                 e.state = State::Fired;
                 e.fired_ms = Some(now);
                 due.push(e.clone());
@@ -338,7 +437,9 @@ impl Timers {
         let ms = next
             .entries
             .iter()
-            .filter(|e| e.fired_ms.is_none())
+            .filter(|e| {
+                !e.cancel_requested && !inner.scheduling.contains(&e.id) && e.fired_ms.is_none()
+            })
             .map(|e| e.due_ms.saturating_sub(now).max(1) as u64)
             .min()
             .unwrap_or(60_000)
@@ -381,6 +482,7 @@ mod tests {
             state: State::Pending,
             fired_ms: None,
             scheduled: false,
+            cancel_requested: false,
         }
     }
     async fn seed(t: &Timers, entries: Vec<Entry>) {
@@ -390,6 +492,262 @@ mod tests {
         };
         t.save(&store).await.unwrap();
         t.inner.lock().await.store = Some(store);
+    }
+    #[tokio::test]
+    async fn cancellation_intent_survives_failure_after_os_removal() {
+        let (_dir, t, host) = fixture();
+        let now = Utc::now().timestamp_millis();
+        let mut e = entry(now, 1000);
+        e.scheduled = true;
+        let id = e.id.clone();
+        seed(&t, vec![e]).await;
+        t.fail_save.store(2, std::sync::atomic::Ordering::SeqCst);
+        assert!(t.remove(&id, false).await.unwrap_err().contains("Injected"));
+        assert!(
+            host.calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.contains("Remove"))
+        );
+        let disk: Store = serde_json::from_slice(&std::fs::read(&t.path).unwrap()).unwrap();
+        assert!(
+            disk.entries[0].cancel_requested,
+            "OS removal must have durable cancellation intent"
+        );
+        let restarted = Timers::new(t.ctx.clone());
+        restarted.reconcile_at(now + 2000).await.unwrap();
+        assert!(restarted.entries().await.unwrap().is_empty());
+        assert!(
+            !host
+                .calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.contains("TimerAlert"))
+        );
+    }
+    #[tokio::test]
+    async fn failure_before_cancellation_commit_keeps_live_schedule() {
+        let (_dir, t, host) = fixture();
+        let now = Utc::now().timestamp_millis();
+        let mut e = entry(now, 1000);
+        e.scheduled = true;
+        let id = e.id.clone();
+        seed(&t, vec![e]).await;
+        t.fail_save.store(1, std::sync::atomic::Ordering::SeqCst);
+        assert!(t.remove(&id, false).await.is_err());
+        assert!(host.calls.lock().unwrap().is_empty());
+        let disk: Store = serde_json::from_slice(&std::fs::read(&t.path).unwrap()).unwrap();
+        assert!(disk.entries[0].scheduled && !disk.entries[0].cancel_requested);
+    }
+    #[tokio::test]
+    async fn unscheduled_cancel_completes_when_platform_cannot_remove() {
+        let (_dir, t, host) = fixture();
+        let now = Utc::now().timestamp_millis();
+        let e = entry(now, 60_000);
+        let id = e.id.clone();
+        seed(&t, vec![e]).await;
+        *host.notification_handler.lock().unwrap() =
+            Some(Arc::new(|_| Box::pin(async { Err("Notifications unsupported".into()) })));
+        t.remove(&id, false).await.unwrap();
+        assert!(t.entries().await.unwrap().is_empty());
+    }
+    #[tokio::test]
+    async fn failed_os_removal_keeps_retryable_intent() {
+        let (_dir, t, host) = fixture();
+        let now = Utc::now().timestamp_millis();
+        let mut e = entry(now, 1000);
+        e.scheduled = true;
+        let id = e.id.clone();
+        seed(&t, vec![e]).await;
+        *host.notification_handler.lock().unwrap() =
+            Some(Arc::new(|_| Box::pin(async { Err("OS busy".into()) })));
+        assert!(t.remove(&id, false).await.is_err());
+        let restarted = Timers::new(t.ctx.clone());
+        restarted.reconcile_at(now + 2000).await.unwrap();
+        assert!(restarted.inner.lock().await.store.as_ref().unwrap().entries[0].cancel_requested);
+        *host.notification_handler.lock().unwrap() = None;
+        restarted.reconcile_at(now + 3000).await.unwrap();
+        assert!(restarted.entries().await.unwrap().is_empty());
+        assert!(
+            !host
+                .calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.contains("TimerAlert"))
+        );
+    }
+    fn delay_schedule(host: &TestHost, accepted: bool) -> (Arc<Notify>, Arc<Notify>) {
+        let started = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let (s, r) = (started.clone(), release.clone());
+        *host.notification_handler.lock().unwrap() = Some(Arc::new(move |spec| {
+            let (s, r) = (s.clone(), r.clone());
+            Box::pin(async move {
+                if matches!(spec, NotificationSpec::ScheduleTimer { .. }) {
+                    s.notify_one();
+                    r.notified().await;
+                    if !accepted {
+                        return Err("Permission denied".into());
+                    }
+                }
+                Ok(())
+            })
+        }));
+        (started, release)
+    }
+    #[tokio::test]
+    async fn slow_permission_does_not_block_due_timer_or_cancellation() {
+        let (_dir, t, host) = fixture();
+        let now = Utc::now().timestamp_millis();
+        seed(&t, vec![entry(now, 1000)]).await;
+        let (started, release) = delay_schedule(&host, true);
+        let id = uuid::Uuid::new_v4().to_string();
+        let pending = {
+            let t = t.clone();
+            let id = id.clone();
+            tokio::spawn(async move { t.create("timer 10m", &id).await })
+        };
+        started.notified().await;
+        tokio::time::timeout(Duration::from_secs(1), t.reconcile_at(now + 2000))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            host.calls
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|c| c.contains("TimerAlert"))
+                .count(),
+            1
+        );
+        tokio::time::timeout(Duration::from_secs(1), t.entries())
+            .await
+            .unwrap()
+            .unwrap();
+        t.create("timer 10m", &id).await.unwrap(); // no second OS request
+        tokio::time::timeout(Duration::from_secs(1), t.remove(&id, false))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            !host
+                .calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.contains("Remove"))
+        );
+        release.notify_one();
+        pending.await.unwrap().unwrap();
+        t.shutdown().await;
+        assert_eq!(
+            host.calls
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|c| c.contains("ScheduleTimer"))
+                .count(),
+            1
+        );
+        assert!(
+            host.calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.contains("Remove"))
+        );
+        assert!(!t.entries().await.unwrap().iter().any(|e| e.id == id));
+    }
+    #[tokio::test]
+    async fn expiry_during_submission_waits_for_single_delivery_owner() {
+        for accepted in [true, false] {
+            let (_dir, t, host) = fixture();
+            let (started, release) = delay_schedule(&host, accepted);
+            let id = uuid::Uuid::new_v4().to_string();
+            let pending = {
+                let t = t.clone();
+                let id = id.clone();
+                tokio::spawn(async move { t.create("timer 1s", &id).await })
+            };
+            started.notified().await;
+            let due = t.inner.lock().await.store.as_ref().unwrap().entries[0].due_ms;
+            t.reconcile_at(due + 1000).await.unwrap();
+            assert!(
+                !host
+                    .calls
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|c| c.contains("TimerAlert"))
+            );
+            release.notify_one();
+            pending.await.unwrap().unwrap();
+            t.shutdown().await;
+            t.reconcile_at(due + 1000).await.unwrap();
+            t.reconcile_at(due + 2000).await.unwrap();
+            assert_eq!(
+                host.calls
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|c| c.contains("TimerAlert"))
+                    .count(),
+                if accepted { 0 } else { 1 }
+            );
+            assert_eq!(
+                t.inner.lock().await.store.as_ref().unwrap().entries[0].state,
+                State::Fired
+            );
+        }
+    }
+    #[tokio::test]
+    async fn failed_schedule_acknowledgement_keeps_single_os_owner() {
+        let (_dir, t, host) = fixture();
+        let (started, release) = delay_schedule(&host, true);
+        let id = uuid::Uuid::new_v4().to_string();
+        let pending = {
+            let t = t.clone();
+            let id = id.clone();
+            tokio::spawn(async move { t.create("timer 10m", &id).await })
+        };
+        started.notified().await;
+        t.fail_save.store(1, std::sync::atomic::Ordering::SeqCst);
+        release.notify_one();
+        let reply = pending.await.unwrap().unwrap();
+        assert_eq!(reply["keepOpen"], true);
+        assert!(t.entries().await.unwrap()[0].scheduled);
+        assert!(
+            !host
+                .calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.contains("Remove"))
+        );
+        t.shutdown().await;
+        host.timer_notification_ids
+            .lock()
+            .unwrap()
+            .push(notification_id(&id));
+        let restarted = Timers::new(t.ctx.clone());
+        let entries = restarted.entries().await.unwrap();
+        assert!(entries[0].scheduled);
+        restarted
+            .reconcile_at(entries[0].due_ms + 1000)
+            .await
+            .unwrap();
+        assert!(
+            !host
+                .calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.contains("TimerAlert"))
+        );
     }
     #[tokio::test]
     async fn durable_at_most_once_and_stale_silent() {
@@ -420,12 +778,14 @@ mod tests {
                 .count(),
             1
         );
-        assert!(recovered
-            .entries()
-            .await
-            .unwrap()
-            .iter()
-            .all(|e| e.fired_ms.is_some()));
+        assert!(
+            recovered
+                .entries()
+                .await
+                .unwrap()
+                .iter()
+                .all(|e| e.fired_ms.is_some())
+        );
     }
     #[tokio::test]
     async fn scheduled_delivery_has_no_duplicate_and_prunes() {
@@ -437,15 +797,16 @@ mod tests {
         t.reconcile_at(now).await.unwrap();
         assert!(host.calls.lock().unwrap().is_empty());
         t.reconcile_at(now + 43_200_000).await.unwrap();
-        assert!(t
-            .inner
-            .lock()
-            .await
-            .store
-            .as_ref()
-            .unwrap()
-            .entries
-            .is_empty());
+        assert!(
+            t.inner
+                .lock()
+                .await
+                .store
+                .as_ref()
+                .unwrap()
+                .entries
+                .is_empty()
+        );
     }
     #[tokio::test]
     async fn cancel_and_dismiss_are_fenced() {
@@ -457,12 +818,13 @@ mod tests {
         seed(&t, vec![e]).await;
         assert!(t.remove(&id, true).await.is_err());
         t.remove(&id, false).await.unwrap();
-        assert!(host
-            .calls
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|s| s.contains("Remove") && s.contains("tezbar.timer.")));
+        assert!(
+            host.calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|s| s.contains("Remove") && s.contains("tezbar.timer."))
+        );
         let recovered = Timers::new(t.ctx.clone());
         assert!(recovered.entries().await.unwrap().is_empty());
     }
@@ -479,11 +841,12 @@ mod tests {
         assert!(entries[0].due_ms >= before + 600000);
         let now = Utc::now().timestamp_millis();
         seed(&t, (0..64).map(|_| entry(now, 600000)).collect()).await;
-        assert!(t
-            .create("timer 1m", &uuid::Uuid::new_v4().to_string())
-            .await
-            .unwrap_err()
-            .contains("64"));
+        assert!(
+            t.create("timer 1m", &uuid::Uuid::new_v4().to_string())
+                .await
+                .unwrap_err()
+                .contains("64")
+        );
         t.shutdown().await;
     }
     #[tokio::test]
@@ -491,10 +854,11 @@ mod tests {
         let (_dir, t, _) = fixture();
         std::fs::create_dir_all(t.path.parent().unwrap()).unwrap();
         std::fs::write(&t.path, b"{broken").unwrap();
-        assert!(t
-            .create("timer 1m", &uuid::Uuid::new_v4().to_string())
-            .await
-            .is_err());
+        assert!(
+            t.create("timer 1m", &uuid::Uuid::new_v4().to_string())
+                .await
+                .is_err()
+        );
         assert_eq!(std::fs::read(&t.path).unwrap(), b"{broken");
         std::fs::write(&t.path, b"{\"version\":2,\"entries\":[]}").unwrap();
         assert!(t.entries().await.is_err());
@@ -550,6 +914,7 @@ mod recovery_tests {
                 state: State::Pending,
                 fired_ms: None,
                 scheduled: false,
+                cancel_requested: false,
             }],
         };
         t.save(&store).await.unwrap();
@@ -559,12 +924,14 @@ mod recovery_tests {
             .push(notification_id(&id));
         t.reconcile_at(now).await.unwrap();
         assert!(t.inner.lock().await.store.as_ref().unwrap().entries[0].scheduled);
-        assert!(!host
-            .calls
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|s| s.contains("TimerAlert")));
+        assert!(
+            !host
+                .calls
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|s| s.contains("TimerAlert"))
+        );
     }
     #[tokio::test]
     async fn store_size_budget_is_enforced_before_decoding() {

@@ -31,14 +31,14 @@ fn duration(s: &str) -> Option<i64> {
         return Some(1_800_000);
     }
     static RE: OnceLock<Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| Regex::new(r"^(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[0-9]+(?:\.[0-9]+)?)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h)").unwrap());
+    let re = RE.get_or_init(|| Regex::new(r"^(an|a|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[0-9]+(?:\.[0-9]+)?)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h)").unwrap());
     let mut rest = s.trim();
     let mut total = 0f64;
     let mut count = 0;
     while !rest.is_empty() {
         let c = re.captures(rest)?;
         let n = match &c[1] {
-            "one" => 1.,
+            "a" | "an" | "one" => 1.,
             "two" => 2.,
             "three" => 3.,
             "four" => 4.,
@@ -146,7 +146,8 @@ fn clock<T: TimeZone>(s: &str, now: &DateTime<T>) -> Option<i64> {
     let t = NaiveTime::from_hms_opt(h, m, 0)?;
     let (mut day, explicit_today, weekday) = date.unwrap_or((now.date_naive(), false, false));
     for _ in 0..3 {
-        // Ambiguous wall times use the first future occurrence. Nonexistent DST times reject.
+        // Ambiguous wall times use the first future occurrence. An unqualified
+        // alarm skips a spring gap; explicit dates never silently change day.
         let resolved = match now.timezone().from_local_datetime(&day.and_time(t)) {
             LocalResult::Single(d) => Some(d),
             LocalResult::Ambiguous(a, b) => {
@@ -155,6 +156,10 @@ fn clock<T: TimeZone>(s: &str, now: &DateTime<T>) -> Option<i64> {
                 } else {
                     Some(b)
                 }
+            }
+            LocalResult::None if date.is_none() => {
+                day = day.checked_add_signed(Duration::days(1))?;
+                continue;
             }
             LocalResult::None => return None,
         }?;
@@ -293,6 +298,9 @@ mod tests {
             ("set a timer for 1h 30m", 5400),
             ("10m timer", 600),
             ("timer half an hour", 1800),
+            ("timer a minute", 60),
+            ("timer an hour", 3600),
+            ("remind me in a minute to stretch", 60),
             ("timer 1.5h", 5400),
             ("timer twelve seconds", 12),
             ("remind me in 20 minutes to stretch", 1200),
@@ -378,7 +386,9 @@ mod dst_tests {
     #[test]
     fn rejects_gap_and_chooses_first_future_fold() {
         let now = Zone.with_ymd_and_hms(2026, 3, 29, 0, 0, 0).unwrap();
-        assert!(parse("alarm at 02:30 today", now).is_none());
+        assert!(parse("alarm at 02:30 today", now.clone()).is_none());
+        let next = parse("alarm at 02:30", now).unwrap();
+        assert_eq!(next.due_ms, Utc.with_ymd_and_hms(2026, 3, 30, 2, 30, 0).unwrap().timestamp_millis());
         let now = Zone.with_ymd_and_hms(2026, 10, 25, 0, 0, 0).unwrap();
         let p = parse("alarm at 02:30 today", now).unwrap();
         assert_eq!(

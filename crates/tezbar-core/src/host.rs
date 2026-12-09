@@ -77,12 +77,20 @@ pub trait StatusItems: Send + Sync {
     ) -> Result<(), String>;
     fn remove(&self, scoped_id: &str) -> Result<(), String>;
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimerTrigger {
+    Relative,
+    Absolute,
+}
+pub type NotificationHandler = Arc<dyn Fn(NotificationSpec) -> HostFuture<()> + Send + Sync>;
 #[derive(Clone, Debug)]
 pub enum NotificationSpec {
     ScheduleTimer {
         id: String,
         title: String,
         due_ms: i64,
+        /// Relative durations use elapsed triggers; wall-clock plans use calendar triggers.
+        trigger: TimerTrigger,
     },
     TimerAlert {
         id: String,
@@ -197,6 +205,7 @@ pub trait Host: Send + Sync + 'static {
 pub struct TestHost {
     pub desktop: bool,
     pub timer_notification_ids: Mutex<Vec<String>>,
+    pub notification_handler: Mutex<Option<NotificationHandler>>,
     pub desktop_effects: Mutex<Vec<DesktopEffect>>,
     pub clipboard_text: Mutex<String>,
     pub allow_interaction: bool,
@@ -314,6 +323,9 @@ impl Host for TestHost {
     }
     fn notify(&self, spec: NotificationSpec) -> HostFuture<()> {
         self.calls.lock().unwrap().push(format!("notify:{spec:?}"));
+        if let Some(handler) = self.notification_handler.lock().unwrap().clone() {
+            return handler(spec);
+        }
         Box::pin(async { Ok(()) })
     }
 }

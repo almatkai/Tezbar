@@ -216,8 +216,8 @@ impl Host for GpuiHost {
     fn notify(&self, spec: NotificationSpec) -> HostFuture<()> {
         Box::pin(async move {
             match spec {
-                NotificationSpec::ScheduleTimer { id, title, due_ms } => {
-                    tezbar_host::notifications::schedule_timer(&id, &title, due_ms).await
+                NotificationSpec::ScheduleTimer { id, title, due_ms, trigger } => {
+                    tezbar_host::notifications::schedule_timer(&id, &title, due_ms, trigger).await
                 }
                 NotificationSpec::TimerAlert { id, title } => {
                     tezbar_host::notifications::timer_alert(&id, &title).await

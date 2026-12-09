@@ -166,9 +166,20 @@ pub fn instant_rows(query: &str) -> Vec<Row> {
         let due = chrono::DateTime::from_timestamp_millis(plan.due_ms)
             .unwrap()
             .with_timezone(&chrono::Local);
-        let mut row = Row::command("timer:create", &due.format("%H:%M").to_string());
+        let now = chrono::Local::now();
+        let time = super::locale::short_time(plan.due_ms);
+        let title = match due.date_naive().signed_duration_since(now.date_naive()).num_days() {
+            0 => time,
+            1 => format!("Tomorrow {time}"),
+            _ => format!("{} {time}", due.format("%a %d %b")),
+        };
+        let mut row = Row::command("timer:create", &title);
         row.id = "timer:create".into();
-        row.category = "timer-preview".into();
+        row.category = match plan.kind {
+            tezbar_core::instant::reminder::Kind::Timer => "timer-preview",
+            tezbar_core::instant::reminder::Kind::Alarm => "alarm-preview",
+            tezbar_core::instant::reminder::Kind::Reminder => "reminder-preview",
+        }.into();
         row.ephemeral = true;
         row.subtitle = format!(
             "{} · {}",
@@ -177,6 +188,9 @@ pub fn instant_rows(query: &str) -> Vec<Row> {
                 .map(|ms| duration_label(ms))
                 .unwrap_or_else(|| due.format("%a %d %b").to_string())
         );
+        if plan.kind == tezbar_core::instant::reminder::Kind::Reminder {
+            row.subtitle = format!("{} · {}", plan.label, row.subtitle);
+        }
         row.action = Action::CreateTimer {
             query: query.into(),
             id: uuid::Uuid::new_v4().to_string(),
@@ -185,9 +199,21 @@ pub fn instant_rows(query: &str) -> Vec<Row> {
     }
     rows
 }
-fn duration_label(ms:i64)->String {
-    let (value,unit)=if ms>=3_600_000 && ms%3_600_000==0 {(ms as f64/3_600_000.,"hour")} else if ms>=60_000 && ms%60_000==0 {(ms as f64/60_000.,"minute")} else {(ms as f64/1000.,"second")};
-    format!("{} {unit}{}",tezbar_core::instant::number(value),if value==1.{""}else{"s"})
+pub(super) fn duration_label(ms: i64) -> String {
+    let seconds = ms.max(0) as f64 / 1000.;
+    let hours = (seconds / 3600.).floor() as u64;
+    let minutes = (seconds / 60.).floor() as u64 % 60;
+    let seconds = seconds % 60.;
+    let mut parts = Vec::new();
+    if hours > 0 { parts.push(format!("{hours} h")); }
+    if minutes > 0 { parts.push(format!("{minutes} min")); }
+    if seconds > 0. || parts.is_empty() { parts.push(format!("{} s", tezbar_core::instant::number(seconds))); }
+    parts.join(" ")
+}
+pub(super) fn remaining_label(ms: i64) -> String {
+    let seconds = (ms.max(0) as u64).div_ceil(1000);
+    if seconds >= 3600 { format!("{}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60) }
+    else { format!("{}:{:02}", seconds / 60, seconds % 60) }
 }
 
 pub fn timer_rows(value: Value) -> Result<Vec<Row>, String> {
@@ -206,17 +232,19 @@ pub fn timer_rows(value: Value) -> Result<Vec<Row>, String> {
             row.ephemeral = true;
             row.subtitle = format!(
                 "{} · {}",
-                due.format("%a %H:%M"),
-                if e.fired_ms.is_some() {
+                format!("{} {}", due.format("%a %d %b"), super::locale::short_time(e.due_ms)),
+                if e.cancel_requested {
+                    "Cancellation requested · retry".into()
+                } else if e.fired_ms.is_some() {
                     "Complete · dismiss".into()
                 } else {
                     format!(
                         "{} remaining · cancel",
-                        duration_label(((e.due_ms - now).max(0)/1000)*1000)
+                        remaining_label(e.due_ms - now)
                     )
                 }
             );
-            row.subtitle.push_str(if e.scheduled {" · Notification scheduled; won’t wake device"} else {" · Only while Tezbar is open"});
+            row.subtitle.push_str(if e.scheduled {" · Notification"} else {" · While Tezbar is open"});
             row.action = if e.fired_ms.is_some() {
                 Action::DismissTimer { id: e.id }
             } else {

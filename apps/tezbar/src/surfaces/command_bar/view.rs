@@ -976,11 +976,11 @@ impl Launcher {
         let instant = !grid
             && matches!(
                 row.category.as_str(),
-                "calculator" | "color-converter" | "timer-preview"
+                "calculator" | "color-converter" | "timer-preview" | "alarm-preview" | "reminder-preview"
             );
         let currency = row.id.starts_with("currency:");
-        let timer_preview = row.category == "timer-preview";
-        let timer_start = timer_preview && row.subtitle.starts_with("Timer ·");
+        let timer_preview = matches!(row.category.as_str(), "timer-preview" | "alarm-preview" | "reminder-preview");
+        let timer_start = row.category == "timer-preview";
         let menu_row = row.clone();
         // Path completion rows (React `completePath` list): two lines, mono title,
         // text badge, and the neutral glass selection instead of the accent fill.

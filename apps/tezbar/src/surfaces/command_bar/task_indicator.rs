@@ -269,7 +269,8 @@ impl Launcher {
                 if this.navigation.is_some(){this.return_home(w,cx);}
                 this.edit("timers",w,cx);
                 this.dispatch(Input::Invalidate{text:None},cx);
-                this.error=message;
+                this.error=None;
+                this.notice=message;
                 this.input.focus_handle(cx).focus(w,cx);
                 cx.notify();
             }));
