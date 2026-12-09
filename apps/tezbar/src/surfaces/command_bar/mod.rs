@@ -228,6 +228,7 @@ pub struct Launcher {
     history: bool,
     history_index: usize,
     notice: Option<String>,
+    pending_timer_notice: Option<String>,
     message_kind: Option<String>,
     message_document: Entity<MarkdownView>,
     notice_timer: Option<Task<()>>,
@@ -469,6 +470,7 @@ impl Launcher {
                 &cx.entity(),
                 vec![
                     "launcher:invalidated",
+                    "background-tasks:changed",
                     "backend-status",
                     "stream-token",
                     "stream-done",
@@ -602,6 +604,7 @@ impl Launcher {
             history: false,
             history_index: 0,
             notice: None,
+            pending_timer_notice: None,
             message_kind: None,
             message_document,
             notice_timer: None,
@@ -845,6 +848,9 @@ impl Launcher {
             if !utility_active {
                 self.rows = self.home.clone();
             }
+        }
+        if let Some(message) = self.pending_timer_notice.take() {
+            self.open_timers(Some(message), cx);
         }
         self.sync_task_indicator(cx);
         cx.activate(true);
@@ -1161,7 +1167,7 @@ impl Launcher {
                 let mut rows:Vec<Row>=serde_json::from_value(value).map_err(|e|e.to_string())?;
                 if kind==2 {rows.retain(|r|r.category=="applications");}
                 else if !q.starts_with('!') {
-                    let mut instant=presentation::instant_rows(&q);
+                    let mut instant=if kind==0 {presentation::instant_rows(&q)}else{vec![]};
                     instant.append(&mut rows);rows=instant;
                     if q.is_empty(){
                         rows.sort_by_key(|r|prefs.recent_extension_commands.iter().position(|id|id==&r.id).map(|i|i+1).unwrap_or(100));
@@ -1181,6 +1187,12 @@ impl Launcher {
                     }
                     launcher::release_notes_row(&mut refs,&q,prefs.release_notes_version.as_deref()!=Some(env!("CARGO_PKG_VERSION")),env!("CARGO_PKG_VERSION"));
                     rows=refs.into_iter().map(|r|r.as_ref().clone()).collect();
+                }
+                if kind==0 && matches!(q.trim().to_ascii_lowercase().as_str(),"timer"|"timers") {
+                    match adapter.send(Request::Timers).await.and_then(presentation::timer_rows) {
+                        Ok(mut native) => { native.append(&mut rows); rows=native; }
+                        Err(error) => log::warn!("Timer search rows unavailable: {error}"),
+                    }
                 }
                 Ok::<_,String>((rows,HashMap::new()))
             }).await.unwrap_or_else(|e|Err(e.to_string()));
@@ -1555,6 +1567,7 @@ impl Launcher {
                 result_id: a.row.id.clone(),
             }
         };
+        let is_timer_create = matches!(&a.row.action, Action::CreateTimer { .. });
         let task = cx.spawn(async move |this, cx| {
             let result = gpui_tokio::Tokio::spawn(cx, async move { adapter.send(request).await })
                 .await
@@ -1563,12 +1576,30 @@ impl Launcher {
                 if a.generation != this.model.session.generation || !this.visible {
                     if let Ok(value) = &result {
                         this.dispose_dropped_extension(value, cx);
+                        if is_timer_create {
+                            if let Some(message) = value["message"].as_str() {
+                                if this.visible { this.notice = Some(message.into()); }
+                                else { this.pending_timer_notice = Some(message.into()); }
+                                cx.notify();
+                            }
+                        }
                     }
                     this.finish_local(&a);
                     return;
                 }
                 match result {
                     Ok(value) if value["ok"] != false => {
+                        if matches!(
+                            &a.row.action,
+                            Action::CancelTimer { .. } | Action::DismissTimer { .. }
+                        ) || matches!(&a.row.action, Action::CreateTimer { .. })
+                            && value["keepOpen"] == true
+                        {
+                            this.finish_open(&a);
+                            this.open_timers(value["message"].as_str().map(str::to_owned),cx);
+                            cx.notify();
+                            return;
+                        }
                         if let Action::RunExtensionCommand { extension_id, .. } = &a.row.action {
                             launcher::record_recent(
                                 &mut this.state.recent_extension_commands,
@@ -1674,6 +1705,10 @@ impl Launcher {
         // foreground view is disposed, while MenuBarExtra remains in the background.
         if is_extension {
             self.extension_runs.push(task);
+        } else if is_timer_create {
+            // Permission UI can hide the launcher. Keep the reply owner so the
+            // while-open warning survives and is shown on the next open.
+            self.writes.push(task);
         } else {
             self.tasks.push(task);
         }
@@ -2015,6 +2050,12 @@ impl Launcher {
         std::mem::take(&mut self.writes)
     }
     fn core_event(&mut self, event: &CoreEvent, cx: &mut Context<Self>) {
+        if matches!(event, CoreEvent::Other { channel, .. } if channel=="background-tasks:changed") {
+            if self.visible && !self.model.session.pending() && matches!(self.model.input.trim().to_ascii_lowercase().as_str(),"timer"|"timers") {
+                self.dispatch(Input::Invalidate{text:None},cx);
+            }
+            return;
+        }
         match event {
             CoreEvent::Invalidated { text } => {
                 if let Some(form) = &self.form {

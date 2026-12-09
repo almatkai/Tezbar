@@ -6472,6 +6472,7 @@ dependencies = [
  "tezbar-update",
  "tokio",
  "tray-icon",
+ "uuid",
  "windows-sys 0.59.0",
 ]
 

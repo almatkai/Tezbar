@@ -162,7 +162,97 @@ pub fn instant_rows(query: &str) -> Vec<Row> {
             );
         }
     }
+    if let Some(plan) = tezbar_core::instant::reminder::parse(query, chrono::Local::now()) {
+        let due = chrono::DateTime::from_timestamp_millis(plan.due_ms)
+            .unwrap()
+            .with_timezone(&chrono::Local);
+        let now = chrono::Local::now();
+        let time = super::locale::short_time(plan.due_ms);
+        let title = match due.date_naive().signed_duration_since(now.date_naive()).num_days() {
+            0 => time,
+            1 => format!("Tomorrow {time}"),
+            _ => format!("{} {time}", due.format("%a %d %b")),
+        };
+        let mut row = Row::command("timer:create", &title);
+        row.id = "timer:create".into();
+        row.category = match plan.kind {
+            tezbar_core::instant::reminder::Kind::Timer => "timer-preview",
+            tezbar_core::instant::reminder::Kind::Alarm => "alarm-preview",
+            tezbar_core::instant::reminder::Kind::Reminder => "reminder-preview",
+        }.into();
+        row.ephemeral = true;
+        row.subtitle = format!(
+            "{} · {}",
+            plan.kind.title(),
+            plan.duration_ms
+                .map(|ms| duration_label(ms))
+                .unwrap_or_else(|| due.format("%a %d %b").to_string())
+        );
+        if plan.kind == tezbar_core::instant::reminder::Kind::Reminder {
+            row.subtitle = format!("{} · {}", plan.label, row.subtitle);
+        }
+        row.action = Action::CreateTimer {
+            query: query.into(),
+            id: uuid::Uuid::new_v4().to_string(),
+        };
+        rows.insert(0, row);
+    }
     rows
+}
+pub(super) fn duration_label(ms: i64) -> String {
+    let seconds = ms.max(0) as f64 / 1000.;
+    let hours = (seconds / 3600.).floor() as u64;
+    let minutes = (seconds / 60.).floor() as u64 % 60;
+    let seconds = seconds % 60.;
+    let mut parts = Vec::new();
+    if hours > 0 { parts.push(format!("{hours} h")); }
+    if minutes > 0 { parts.push(format!("{minutes} min")); }
+    if seconds > 0. || parts.is_empty() { parts.push(format!("{} s", tezbar_core::instant::number(seconds))); }
+    parts.join(" ")
+}
+pub(super) fn remaining_label(ms: i64) -> String {
+    let seconds = (ms.max(0) as u64).div_ceil(1000);
+    if seconds >= 3600 { format!("{}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60) }
+    else { format!("{}:{:02}", seconds / 60, seconds % 60) }
+}
+
+pub fn timer_rows(value: Value) -> Result<Vec<Row>, String> {
+    let entries: Vec<tezbar_core::timers::Entry> =
+        serde_json::from_value(value).map_err(|e| e.to_string())?;
+    let now = chrono::Utc::now().timestamp_millis();
+    Ok(entries
+        .into_iter()
+        .map(|e| {
+            let due = chrono::DateTime::from_timestamp_millis(e.due_ms)
+                .unwrap()
+                .with_timezone(&chrono::Local);
+            let mut row = Row::command("timer:manage", &e.label);
+            row.id = format!("timer:{}", e.id);
+            row.category = "timers".into();
+            row.ephemeral = true;
+            row.subtitle = format!(
+                "{} · {}",
+                format!("{} {}", due.format("%a %d %b"), super::locale::short_time(e.due_ms)),
+                if e.cancel_requested {
+                    "Cancellation requested · retry".into()
+                } else if e.fired_ms.is_some() {
+                    "Complete · dismiss".into()
+                } else {
+                    format!(
+                        "{} remaining · cancel",
+                        remaining_label(e.due_ms - now)
+                    )
+                }
+            );
+            row.subtitle.push_str(if e.scheduled {" · Notification"} else {" · While Tezbar is open"});
+            row.action = if e.fired_ms.is_some() {
+                Action::DismissTimer { id: e.id }
+            } else {
+                Action::CancelTimer { id: e.id }
+            };
+            row
+        })
+        .collect())
 }
 #[derive(Clone, Debug)]
 pub struct Field {
@@ -288,7 +378,9 @@ pub fn menu(row: &Row) -> Vec<(&'static str, RowAction)> {
     if tezbar_ui_model::launcher::quick_look_path(row).is_some() {
         a.push(("Quick Look", RowAction::QuickLook));
     }
+    if row.pinnable() {
     a.push(("Pin / Unpin", RowAction::Pin));
+    }
     a
 }
 

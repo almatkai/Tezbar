@@ -77,8 +77,25 @@ pub trait StatusItems: Send + Sync {
     ) -> Result<(), String>;
     fn remove(&self, scoped_id: &str) -> Result<(), String>;
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimerTrigger {
+    Relative,
+    Absolute,
+}
+pub type NotificationHandler = Arc<dyn Fn(NotificationSpec) -> HostFuture<()> + Send + Sync>;
 #[derive(Clone, Debug)]
 pub enum NotificationSpec {
+    ScheduleTimer {
+        id: String,
+        title: String,
+        due_ms: i64,
+        /// Relative durations use elapsed triggers; wall-clock plans use calendar triggers.
+        trigger: TimerTrigger,
+    },
+    TimerAlert {
+        id: String,
+        title: String,
+    },
     ExtensionFeedback(String),
     Timer {
         name: String,
@@ -178,6 +195,7 @@ pub trait Host: Send + Sync + 'static {
     fn native_terminal(&self) -> bool {
         self.desktop_services()
     }
+    fn timer_notification_ids(&self) -> HostFuture<Vec<String>> { Box::pin(async { Ok(vec![]) }) }
     fn notify(&self, _spec: NotificationSpec) -> HostFuture<()> {
         Box::pin(async { Ok(()) })
     }
@@ -186,6 +204,8 @@ pub trait Host: Send + Sync + 'static {
 #[derive(Default)]
 pub struct TestHost {
     pub desktop: bool,
+    pub timer_notification_ids: Mutex<Vec<String>>,
+    pub notification_handler: Mutex<Option<NotificationHandler>>,
     pub desktop_effects: Mutex<Vec<DesktopEffect>>,
     pub clipboard_text: Mutex<String>,
     pub allow_interaction: bool,
@@ -210,6 +230,7 @@ impl TestHost {
     }
 }
 impl Host for TestHost {
+    fn timer_notification_ids(&self) -> HostFuture<Vec<String>> { let ids=self.timer_notification_ids.lock().unwrap().clone(); Box::pin(async move {Ok(ids)}) }
     fn sdk_status_items(&self) -> bool {
         true
     }
@@ -302,6 +323,9 @@ impl Host for TestHost {
     }
     fn notify(&self, spec: NotificationSpec) -> HostFuture<()> {
         self.calls.lock().unwrap().push(format!("notify:{spec:?}"));
+        if let Some(handler) = self.notification_handler.lock().unwrap().clone() {
+            return handler(spec);
+        }
         Box::pin(async { Ok(()) })
     }
 }

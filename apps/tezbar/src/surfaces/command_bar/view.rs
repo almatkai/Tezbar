@@ -990,8 +990,14 @@ impl Launcher {
             .iter()
             .position(|p| p.id == id)
             .map(|i| i + 1);
-        let instant = !grid && matches!(row.category.as_str(), "calculator" | "color-converter");
+        let instant = !grid
+            && matches!(
+                row.category.as_str(),
+                "calculator" | "color-converter" | "timer-preview" | "alarm-preview" | "reminder-preview"
+            );
         let currency = row.id.starts_with("currency:");
+        let timer_preview = matches!(row.category.as_str(), "timer-preview" | "alarm-preview" | "reminder-preview");
+        let timer_start = row.category == "timer-preview";
         let menu_row = row.clone();
         // Path completion rows (React `completePath` list): two lines, mono title,
         // text badge, and the neutral glass selection instead of the accent fill.
@@ -1108,7 +1114,9 @@ impl Launcher {
                 div().size(px(14. * t.zoom)).rounded_full().border_1().border_color(rgba(0xffffff4d))
                     .when_some(color, |d, color| d.bg(gpui::Rgba { r: color.r as f32 / 255., g: color.g as f32 / 255., b: color.b as f32 / 255., a: color.a as f32 })).into_any_element()
             } else {
-                let data: &'static [u8] = if currency {
+                let data: &'static [u8] = if timer_preview {
+                    br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" fill="none" stroke="black" stroke-width="1.1" stroke-linecap="round"><circle cx="7" cy="7.5" r="4.5"/><path d="M7 4.5v3l2 1M5.5 1h3M7 1v2"/></svg>"#
+                } else if currency {
                     br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" fill="none" stroke="black" stroke-width="1.1" stroke-linecap="round"><circle cx="7" cy="7" r="5.25"/><path d="M9 5.25c-.4-.55-1.1-.95-2-.95-1.1 0-2 .55-2 1.4 0 2 4 1 4 3 0 .85-.9 1.4-2 1.4-.9 0-1.6-.4-2-.95M7 3.25v7.5"/></svg>"#
                 } else {
                     br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" fill="none" stroke="black" stroke-width="1.1"><rect x="2.5" y="1.5" width="9" height="11" rx="1.5"/><path d="M4.25 3.25h5.5v2h-5.5zM4.5 7.5h1M6.5 7.5h1M8.5 7.5h1M4.5 9.75h1M6.5 9.75h1M8.5 9.75h1"/></svg>"#
@@ -1201,12 +1209,12 @@ impl Launcher {
                                 .text_size(px(12. * t.zoom))
                                 .text_color(if selected && !instant { rgba(0xffffffb8).into() } else if instant { t.text3 } else { t.text4 })
                                 .when(instant, |d| d.font_family(tezbar_ui::tokens::mono_family()).text_size(px(11. * t.zoom)))
-                                .child(if instant { format!("{} · {subtitle}", if self.rows[index].category == "color-converter" { "Color" } else if currency { "Currency" } else { "Calculator" }) } else { subtitle }),
+                                .child(if timer_preview { subtitle } else if instant { format!("{} · {subtitle}", if self.rows[index].category == "color-converter" { "Color" } else if currency { "Currency" } else { "Calculator" }) } else { subtitle }),
                         )
                     })
                 }),
         ))
-        .when(instant, |d| d.child(div().flex().items_center().gap(px(6.)).text_size(px(10.)).font_family(tezbar_ui::tokens::mono_family()).text_color(t.text3).child(controls::keycap("↵", t)).child("copy")))
+        .when(instant, |d| d.child(div().flex().items_center().gap(px(6.)).text_size(px(10.)).font_family(tezbar_ui::tokens::mono_family()).text_color(t.text3).child(controls::keycap("↵", t)).child(if timer_preview { if timer_start {"start"}else{"set"} } else {"copy"})))
         .when_some(pin_slot.filter(|_| !grid && !instant && !path), |d, slot| {
             d.child(
                 div()

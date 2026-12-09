@@ -6,6 +6,8 @@ impl SystemCore {
             .ctx
             .request("core:knowledge:background", vec![])
             .await?;
+        #[cfg(feature = "native-ui-instant")]
+        let native = self.ctx.request("timers:list", vec![]).await.unwrap_or_else(|e|{log::warn!("Timer footer: {e}");json!([])});
         let root = self.ctx.paths.data_dir.clone();
         blocking(move || {
             let mut tasks = knowledge_tasks(&cached);
@@ -35,10 +37,25 @@ impl SystemCore {
                 timers.sort_by_key(|v| std::cmp::Reverse(v["startedAt"].as_i64().unwrap_or(0)));
                 tasks.extend(timers);
             }
+            #[cfg(feature = "native-ui-instant")]
+            tasks.extend(native_tasks(&native, now_ms()));
             Ok(json!(tasks))
         })
         .await
     }
+}
+#[cfg(feature = "native-ui-instant")]
+fn native_tasks(native: &Value, now: u64) -> Vec<Value> {
+    let mut entries: Vec<_> = native.as_array().into_iter().flatten()
+        .filter(|e| e["fired_ms"].is_null() && e["cancel_requested"] != true).collect();
+    entries.sort_by_key(|e| e["due_ms"].as_i64().unwrap_or(i64::MAX));
+    entries.into_iter().map(|e| {
+        let due = e["due_ms"].as_i64().unwrap_or(0);
+        let (kind, label) = match e["kind"].as_str() { Some("alarm") => ("alarm", "Alarm"), Some("reminder") => ("reminder", "Reminder"), _ => ("timer", "Timer") };
+        let title = e["label"].as_str().unwrap_or(label);
+        let title = if title.eq_ignore_ascii_case(label) { label.to_string() } else { format!("{label} · {title}") };
+        json!({"id":format!("native-timer:{}",e["id"].as_str().unwrap_or("")),"kind":kind,"title":title,"detail":format!("{label} pending"),"remainingSeconds":((due as i128-now as i128).max(0) as u64).div_ceil(1000)})
+    }).collect()
 }
 fn progress(v: &Value) -> Value {
     v.as_f64()
@@ -81,6 +98,24 @@ fn grouped(n: u64) -> String {
         out.push(c);
     }
     out
+}
+#[cfg(all(test, feature = "native-ui-instant"))]
+mod native_tests {
+    use super::*;
+    #[test]
+    fn native_due_order_appends_without_reordering_existing_tasks() {
+        let mut tasks = vec![json!({"id":"indexing","kind":"indexing"}), json!({"id":"legacy-latest","remainingSeconds":50}), json!({"id":"legacy-older","remainingSeconds":10})];
+        tasks.extend(native_tasks(&json!([
+            {"id":"later","kind":"reminder","label":"Stretch","due_ms":100000,"fired_ms":null},
+            {"id":"cancelled","cancel_requested":true,"due_ms":1,"fired_ms":null},
+            {"id":"earlier","kind":"alarm","label":"Alarm","due_ms":10000,"fired_ms":null}
+        ]), 0));
+        assert_eq!(tasks.iter().map(|v|v["id"].as_str().unwrap()).collect::<Vec<_>>(), ["indexing","legacy-latest","legacy-older","native-timer:earlier","native-timer:later"]);
+        assert_eq!(tasks[3]["kind"], "alarm");
+        assert_eq!(tasks[3]["detail"], "Alarm pending");
+        assert_eq!(tasks[4]["kind"], "reminder");
+        assert_eq!(tasks[4]["detail"], "Reminder pending");
+    }
 }
 pub(super) fn timer(name: &str, raw: &str, now: u64) -> Option<Value> {
     let stem = name.strip_suffix(".timer")?;

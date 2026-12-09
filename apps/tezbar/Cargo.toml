@@ -24,6 +24,7 @@ tezbar-ui-model = { path = "../../crates/tezbar-ui-model", features = ["launcher
 tezbar-ui = { path = "../../crates/tezbar-ui" }
 anyhow = "1"
 chrono = "0.4"
+uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"
 log = { version = "0.4", features = ["std"] }
 serde = { version = "1", features = ["derive"] }

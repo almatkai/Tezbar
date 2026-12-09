@@ -262,8 +262,26 @@ impl Launcher {
         self.task_indicator
             .update(cx, |indicator, cx| indicator.set_visible(visible, cx));
     }
+    pub(super) fn open_timers(&mut self, message:Option<String>, cx:&mut Context<Self>) {
+        let entity=cx.entity();let window=self.window;
+        cx.defer(move |cx| {
+            let _=window.update(cx,|_,w,cx|entity.update(cx,|this,cx|{
+                if this.navigation.is_some(){this.return_home(w,cx);}
+                this.edit("timers",w,cx);
+                this.dispatch(Input::Invalidate{text:None},cx);
+                this.error=None;
+                this.notice=message;
+                this.input.focus_handle(cx).focus(w,cx);
+                cx.notify();
+            }));
+        });
+    }
     pub(super) fn open_background_task(&mut self, task: &TaskStatus, cx: &mut Context<Self>) {
         use crate::surfaces::utilities::UtilityEffect;
+        if task.id.starts_with("native-timer:") {
+            self.open_timers(None,cx);
+            return;
+        }
         if task.kind == "chat" {
             if let Some(id) = task.id.strip_prefix("chat:") {
                 self.navigate(
