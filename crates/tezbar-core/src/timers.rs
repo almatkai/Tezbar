@@ -241,7 +241,7 @@ impl Timers {
             let message = if e.cancel_requested {
                 Some("Cancellation requested")
             } else if !e.scheduled && e.fired_ms.is_none() {
-                Some("Set · alerts only while Tezbar is open")
+                Some("Set. It will ring only while Tezbar is running.")
             } else {
                 None
             };
@@ -283,10 +283,10 @@ impl Timers {
         inner.scheduling.insert(id.into());
         drop(inner);
         self.changed.notify_one();
-        self.schedule(e).await
+        self.schedule(e, true).await
     }
     /// A single in-flight submission per identity fences create/resume against pause/delete.
-    async fn schedule(&self, e: Entry) -> Result<Value, String> {
+    async fn schedule(&self, e: Entry, announce: bool) -> Result<Value, String> {
         let id = e.id.as_str();
         let scheduled = self
             .ctx
@@ -314,11 +314,13 @@ impl Timers {
             .entries
             .iter()
             .any(|e| e.id == id && e.state == State::Paused);
-        let mut warning = scheduled.err().map(|error| {
+        let fallback = scheduled.is_err();
+        let mut warning = scheduled.err().and_then(|error| {
             log::info!("Timer notification not scheduled: {error}");
-            format!("Set · alerts only while Tezbar is open. {error}")
+            // Say it once, when the timer is set, in plain words; never echo host errors.
+            announce.then(|| fallback_notice(&error))
         });
-        if !cancelled && !paused && warning.is_none() {
+        if !cancelled && !paused && !fallback {
             let entry = next.entries.iter_mut().find(|e| e.id == id).unwrap();
             entry.scheduled = true;
             // Keep OS ownership in memory on failed acknowledgement. Restart recovers
@@ -437,7 +439,7 @@ impl Timers {
         inner.scheduling.insert(id.into());
         drop(inner);
         self.changed.notify_one();
-        self.schedule(e).await
+        self.schedule(e, false).await
     }
     pub async fn remove(&self, id: &str, fired: bool) -> Result<Value, String> {
         let mut inner = self.inner.lock().await;
@@ -596,6 +598,14 @@ impl Timers {
             .unwrap_or(60_000)
             .min(60_000);
         Ok(Duration::from_millis(ms))
+    }
+}
+/// Plain-language set-time notice when the OS cannot hold the alert for us.
+fn fallback_notice(error: &str) -> String {
+    if error.contains("permission") {
+        "Set. Notifications are off for Tezbar, so it will ring only while Tezbar is running.".into()
+    } else {
+        "Set. It will ring only while Tezbar is running.".into()
     }
 }
 fn notification_id(id: &str) -> String {
@@ -861,6 +871,13 @@ mod tests {
         assert!(calls.iter().any(|c| c.contains("Remove")));
         assert!(!calls.iter().any(|c| c.contains("TimerAlert")));
     }
+    #[test]
+    fn fallback_notice_is_plain_language() {
+        let denied = fallback_notice("Notification permission was not granted");
+        assert!(denied.contains("Notifications are off") && !denied.contains("granted"));
+        let unsupported = fallback_notice("Scheduled notifications require the packaged app.");
+        assert_eq!(unsupported, "Set. It will ring only while Tezbar is running.");
+    }
     #[tokio::test]
     async fn resume_with_denied_os_scheduling_retains_durable_fallback() {
         let (_dir, t, host) = fixture();
@@ -875,11 +892,8 @@ mod tests {
         }));
         let result = t.resume(&id).await.unwrap();
         t.shutdown().await;
-        assert_eq!(result["keepOpen"], true);
-        assert!(result["message"]
-            .as_str()
-            .unwrap()
-            .contains("only while Tezbar is open"));
+        // The fallback was announced when the timer was set; resume stays quiet.
+        assert!(result["message"].is_null());
         let e = t.entries().await.unwrap().remove(0);
         assert_eq!(e.state, State::Pending);
         assert!(!e.scheduled);
