@@ -1,21 +1,21 @@
 {
-  "version": "0.3.0-beta.31",
+  "version": "0.3.0-beta.32",
   "channel": "beta",
   "appIdentifier": "com.tezbar.app",
-  "notes": "# Tezbar 0.3.0-beta.31\n\nSet timers, alarms and reminders by typing in the search bar: \"timer 10 minutes\", \"alarm at 7:30 tomorrow\" or \"remind me in 20 minutes to stretch\". The first result shows when it will go off; press Enter to start or set it. Type \"timers\" to see what is pending with the time left, and cancel or dismiss entries there; your other search results still appear below them.\n\nOn macOS, Tezbar asks for notification permission the first time and schedules the alert with the system, with sound. On Windows, or if notification permission is denied, alerts arrive only while Tezbar is running, and Tezbar tells you so when you set one. Phrases are English only for now, and alarms do not repeat.\n",
-  "pub_date": "2026-12-09T13:29:55.251Z",
+  "notes": "# Tezbar 0.3.0-beta.32\n\nTimers, alarms and reminders now understand Russian and Kazakh as well as English, and more ways of saying things: \"set 23:00 alarm\", \"wake me up at 6am\", \"будильник на 7:30 завтра\", \"разбуди меня в 6 утра\", \"напомни через 20 минут позвонить маме\", \"ертең 7:30-ға оятқыш\", \"20 минуттан кейін еске сал су іш\". The result appears while you are still typing, so \"set 23:00 ala\" already shows the alarm. Ordinary searches such as \"будильник скачать\" or \"fire alarm\" stay searches.\n\nThe new built-in Timers command lists everything you have set, grouped into running, paused, scheduled and finished. Pause, resume or delete a timer there, or straight from the footer popover. If Tezbar cannot schedule a system notification, it now says plainly that the alert will ring only while Tezbar is running.\n",
+  "pub_date": "2026-12-09T22:25:17.386Z",
   "platforms": {
     "darwin-aarch64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.31/Tezbar_0.3.0-beta.31_aarch64.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNENZOExJZ3ZwRUp4YU9qU0x2dUpNeUZMVEQ4ZlhMNzdSd0dDbWdhOHJvemZ4NjlTeEVibDRJekJzSFhHWm4rRVFEeG9EbnFGaW1yVWFURjE1YlN6cEFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODIyNTAxCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzFfYWFyY2g2NC5hcHAudGFyLmd6CjFCTnh2dGdZMytxV3hGSlk0a0Z2NktYbS9SbmR4RnlYY3FRQ1B0YUJlK2dpOXJ3TXpxSnUrTFRQaVZxNG51ZEcrRnlBclFZS2F2TFY1ZFdUWE1aNkNnPT0K"
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.32/Tezbar_0.3.0-beta.32_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEdGRXl5WXdmajE0cmRyUjFycW5IemtpSTFUNjZla0tTUGVRR3BOQjhtOG1YYkVPV2JuY3dhK2NZTjlaRlNId29zYmFGa0lJQ0YyQUh6Y3BTMkVFYndRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODM5NjgxCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzJfYWFyY2g2NC5hcHAudGFyLmd6CmpLOVBuVzlVUHdSQithY1dXcnFoYXQyUWZaY3FZQWlHRHhVczRqandFc1lGWlJBMVRmaHBRaUhHOUVIWlBxdEVjUmtoTUNKaTUvK0IwTksvNHA1UkNBPT0K"
     },
     "windows-x86_64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.31/Tezbar_0.3.0-beta.31_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEdEa0JrbVZMU1BDT3RTTGpBdlg3L1RjbkN6RnVHaXJrcnpyWENwYXdYZXo3eFpIT29ReWhPNGNXdW04Y3N3UDNleDBHSE05V0g5ZFQ5L3JXZDdQTXdJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODIyODM2CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzFfeDY0LXNldHVwLmV4ZQpxQS9JNE9qVFBJbGFoUmdNcUYwbXZTM1A1Ym5kam1yeXpxNmVRM0lNUEZwZGtaMEtZcUc1RjEwM21rWGRPbDVVd0tQdHQwRU1pRy83ZzlTZUN5V3FEUT09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.32/Tezbar_0.3.0-beta.32_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEd2Y0ZGeU5nU2ZkSlZ4dytMUjM5T0NEVXJqdHBDaXhxaUIweG9UQW5mUkw5Z1RrTUFPTmhja2NrYUNnWjczTlgvWW56dy9ueWt3RDBFMTJJenNBSkE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODQ3MzU3CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzJfeDY0LXNldHVwLmV4ZQowZm1iVlFKTXhyc0daQkpTVW4rSVZOdGNILzhKRDB0dGVrZmM1N3RpRWlPRGZwajZRMFphS0tDcGVBeFlKYWlHcGErQzdIb0JlbFdacmN2UG9RL2JDUT09Cg=="
     },
     "windows-x86_64-nsis": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.31/Tezbar_0.3.0-beta.31_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEdEa0JrbVZMU1BDT3RTTGpBdlg3L1RjbkN6RnVHaXJrcnpyWENwYXdYZXo3eFpIT29ReWhPNGNXdW04Y3N3UDNleDBHSE05V0g5ZFQ5L3JXZDdQTXdJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODIyODM2CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzFfeDY0LXNldHVwLmV4ZQpxQS9JNE9qVFBJbGFoUmdNcUYwbXZTM1A1Ym5kam1yeXpxNmVRM0lNUEZwZGtaMEtZcUc1RjEwM21rWGRPbDVVd0tQdHQwRU1pRy83ZzlTZUN5V3FEUT09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.32/Tezbar_0.3.0-beta.32_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEd2Y0ZGeU5nU2ZkSlZ4dytMUjM5T0NEVXJqdHBDaXhxaUIweG9UQW5mUkw5Z1RrTUFPTmhja2NrYUNnWjczTlgvWW56dy9ueWt3RDBFMTJJenNBSkE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODQ3MzU3CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzJfeDY0LXNldHVwLmV4ZQowZm1iVlFKTXhyc0daQkpTVW4rSVZOdGNILzhKRDB0dGVrZmM1N3RpRWlPRGZwajZRMFphS0tDcGVBeFlKYWlHcGErQzdIb0JlbFdacmN2UG9RL2JDUT09Cg=="
     }
   }
 }
