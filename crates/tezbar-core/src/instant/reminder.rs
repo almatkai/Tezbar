@@ -71,27 +71,90 @@ fn duration(s: &str) -> Option<i64> {
     }
     (total >= 1000. && total <= 86_400_000. && total.fract() == 0.).then_some(total as i64)
 }
+/// Extracts the time phrase from the supported alarm wordings, either
+/// command-first ("set an alarm for 7am") or time-first ("set 23:00 alarm").
+fn alarm_when(s: &str) -> Option<String> {
+    const PREFIXES: [&str; 14] = [
+        "set an alarm for ",
+        "set alarm for ",
+        "alarm for ",
+        "set an alarm at ",
+        "set alarm at ",
+        "alarm at ",
+        "wake me up at ",
+        "wake me at ",
+        "wake me up ",
+        "set an alarm to ",
+        "set alarm to ",
+        "set an alarm ",
+        "set alarm ",
+        "alarm ",
+    ];
+    if let Some(when) = PREFIXES.iter().find_map(|p| s.strip_prefix(p)) {
+        return Some(when.into());
+    }
+    let s = ["set an ", "set a ", "set "]
+        .iter()
+        .find_map(|p| s.strip_prefix(p))
+        .unwrap_or(s);
+    let (when, day) = match s.split_once(" alarm") {
+        Some((when, "")) => (when, ""),
+        Some((when, day)) => (when, day.strip_prefix(' ')?),
+        None => return None,
+    };
+    if when.is_empty() || when.contains(" alarm") {
+        return None;
+    }
+    Some(if day.is_empty() {
+        when.into()
+    } else {
+        format!("{when} {day}")
+    })
+}
+const DAYS: [&str; 7] = [
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+];
+/// Puts a leading day word last ("tomorrow at 7am" -> "7am tomorrow") and drops
+/// the connecting "at"/"on", so `clock` sees one canonical shape.
+fn canonical_clock(s: &str) -> String {
+    let s = s.trim();
+    let s = s.strip_prefix("at ").unwrap_or(s);
+    let day = |w: &str| w == "today" || w == "tomorrow" || DAYS.contains(&w);
+    if let Some((first, rest)) = s.split_once(' ') {
+        if day(first) {
+            let rest = rest.strip_prefix("at ").unwrap_or(rest);
+            return format!("{rest} {first}");
+        }
+    }
+    if let Some((time, last)) = s.rsplit_once(' ') {
+        for joiner in [" on", " at"] {
+            if let Some(time) = time.strip_suffix(joiner) {
+                if day(last) {
+                    return format!("{time} {last}");
+                }
+            }
+        }
+    }
+    s.into()
+}
 fn clock<T: TimeZone>(s: &str, now: &DateTime<T>) -> Option<i64> {
-    let mut time = s.trim();
+    let s = canonical_clock(s);
+    let mut time = s.as_str();
     let mut date = None;
     if let Some((a, b)) = time.rsplit_once(' ') {
         let delta = match b {
             "today" => Some(0),
             "tomorrow" => Some(1),
-            _ => {
-                let days = [
-                    "monday",
-                    "tuesday",
-                    "wednesday",
-                    "thursday",
-                    "friday",
-                    "saturday",
-                    "sunday",
-                ];
-                days.iter()
-                    .position(|d| *d == b)
-                    .map(|i| (i as i64 - now.weekday().num_days_from_monday() as i64).rem_euclid(7))
-            }
+            _ => DAYS
+                .iter()
+                .position(|d| *d == b)
+                .map(|i| (i as i64 - now.weekday().num_days_from_monday() as i64).rem_euclid(7)),
         };
         if let Some(delta) = delta {
             date = Some((
@@ -208,22 +271,13 @@ pub fn parse<T: TimeZone>(input: &str, now: DateTime<T>) -> Option<Plan> {
             duration_ms: Some(ms),
         });
     }
-    let alarm = [
-        "set an alarm at ",
-        "set alarm at ",
-        "alarm at ",
-        "wake me at ",
-        "set an alarm ",
-        "set alarm ",
-        "alarm ",
-    ]
-    .iter()
-    .find_map(|p| s.strip_prefix(p));
-    if let Some(s) = alarm {
+    // A phrase that only mentions "alarm" (e.g. a reminder about one) falls
+    // through unless it carries a valid clock time.
+    if let Some(due_ms) = alarm_when(s).and_then(|when| clock(&when, &now)) {
         return Some(Plan {
             kind: Kind::Alarm,
             label: "Alarm".into(),
-            due_ms: clock(s, &now)?,
+            due_ms,
             duration_ms: None,
         });
     }
@@ -246,14 +300,17 @@ pub fn parse<T: TimeZone>(input: &str, now: DateTime<T>) -> Option<Plan> {
             },
             true,
         )
-    } else if let Some(r) = rest.strip_prefix("at ") {
+    } else if let Some((r, skip)) = rest.strip_prefix("at ").map(|r| (r, 3)).or_else(|| {
+        let first = rest.split(' ').next()?;
+        (first == "today" || first == "tomorrow" || DAYS.contains(&first)).then_some((rest, 0))
+    }) {
         let (w, l) = r.split_once(" to ").unwrap_or((r, ""));
         (
             w,
             if l.is_empty() {
                 ""
             } else {
-                &original[3 + w.len() + 4..]
+                &original[skip + w.len() + 4..]
             },
             false,
         )
@@ -305,6 +362,7 @@ mod tests {
             ("timer twelve seconds", 12),
             ("remind me in 20 minutes to stretch", 1200),
             ("remind me to stretch in 20m", 1200),
+            ("remind me to set the alarm in 5m", 300),
         ] {
             let p = parse(s, now()).unwrap_or_else(|| panic!("{s}"));
             assert_eq!(p.due_ms - now().timestamp_millis(), secs * 1000);
@@ -348,6 +406,57 @@ mod tests {
             parse("remind me at 5pm to call Mom", now()).unwrap().label,
             "call Mom"
         );
+        assert_eq!(
+            parse("remind me tomorrow at 9am to Pay Rent", now())
+                .unwrap()
+                .label,
+            "Pay Rent"
+        );
+    }
+    #[test]
+    fn natural_alarm_phrasings() {
+        // now() is Wednesday 2026-12-09 10:00 UTC.
+        for (s, h, m, d) in [
+            ("set 23:00 alarm", 23, 0, 9),
+            ("23:00 alarm", 23, 0, 9),
+            ("Set an 7:30 alarm tomorrow", 7, 30, 10),
+            ("7am alarm", 7, 0, 10),
+            ("alarm for 23:00", 23, 0, 9),
+            ("set alarm for 6:45", 6, 45, 10),
+            ("set an alarm for 7am tomorrow", 7, 0, 10),
+            ("set an alarm for tomorrow at 7am", 7, 0, 10),
+            ("set an alarm to 8pm", 20, 0, 9),
+            ("wake me up at 6am", 6, 0, 10),
+            ("wake me up at 6:30 on friday", 6, 30, 11),
+            ("alarm tomorrow 9:15", 9, 15, 10),
+            ("alarm 7am on monday", 7, 0, 14),
+            ("remind me at 17:00 to stretch", 17, 0, 9),
+            ("remind me tomorrow at 9am to pay rent", 9, 0, 10),
+            ("remind me friday at noon to call", 12, 0, 11),
+            ("remind me at 6pm to check the alarm", 18, 0, 9),
+        ] {
+            let p = parse(s, now()).unwrap_or_else(|| panic!("{s}"));
+            let t = Utc.timestamp_millis_opt(p.due_ms).unwrap();
+            assert_eq!((t.hour(), t.minute(), t.day()), (h, m, d), "{s}");
+        }
+    }
+    #[test]
+    fn natural_alarm_phrasings_stay_strict() {
+        for s in [
+            "set alarm",
+            "alarm",
+            "set alarm clock",
+            "fire alarm",
+            "car alarm sound",
+            "alarm alarm",
+            "set 25:00 alarm",
+            "set the alarm",
+            "remind me tomorrow",
+            "wake me up",
+            "smoke alarm settings",
+        ] {
+            assert!(parse(s, now()).is_none(), "{s}");
+        }
     }
 }
 
@@ -388,7 +497,12 @@ mod dst_tests {
         let now = Zone.with_ymd_and_hms(2026, 3, 29, 0, 0, 0).unwrap();
         assert!(parse("alarm at 02:30 today", now.clone()).is_none());
         let next = parse("alarm at 02:30", now).unwrap();
-        assert_eq!(next.due_ms, Utc.with_ymd_and_hms(2026, 3, 30, 2, 30, 0).unwrap().timestamp_millis());
+        assert_eq!(
+            next.due_ms,
+            Utc.with_ymd_and_hms(2026, 3, 30, 2, 30, 0)
+                .unwrap()
+                .timestamp_millis()
+        );
         let now = Zone.with_ymd_and_hms(2026, 10, 25, 0, 0, 0).unwrap();
         let p = parse("alarm at 02:30 today", now).unwrap();
         assert_eq!(
