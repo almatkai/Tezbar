@@ -478,10 +478,38 @@ pub fn no_shadow(w: &Window) -> Result<(), String> {
     let _ = w;
     Ok(())
 }
-/// Windows 11 draws its own 1px square border around popup windows. Tezbar draws one
-/// rounded GPUI frame inside a transparent window, so the system border and corner
-/// treatment are removed to leave a single frame (no-op before Windows 11 / elsewhere).
+/// GPUI creates popups with style 0 (`WS_OVERLAPPED`, which implies a caption), so DWM
+/// draws a 1px border, a dark top line and a drop shadow around them; Windows 11 also
+/// rounds and outlines them. Restyle to a bare `WS_POPUP` so the GPUI sheet is the only
+/// visible frame, then clear the Windows 11 border/corner treatment.
 pub fn frameless(w: &Window) -> Result<(), String> {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        let hwnd = token(w)? as windows_sys::Win32::Foundation::HWND;
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+        // WS_THICKFRAME stays: resizable panels keep their OS resize edges.
+        let bare = (style & !(WS_CAPTION | WS_SYSMENU)) | WS_POPUP;
+        if bare != style {
+            SetWindowLongPtrW(hwnd, GWL_STYLE, bare as isize);
+        }
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        let bare_ex = ex & !(WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE);
+        if bare_ex != ex {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, bare_ex as isize);
+        }
+        // Recompute the non-client area; the outer rect is unchanged.
+        SetWindowPos(
+            hwnd,
+            std::ptr::null_mut(),
+            0,
+            0,
+            0,
+            0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+                | SWP_NOOWNERZORDER,
+        );
+    }
     #[cfg(windows)]
     unsafe {
         #[link(name = "dwmapi")]
@@ -500,12 +528,10 @@ pub fn frameless(w: &Window) -> Result<(), String> {
         let hwnd = token(w)? as *mut std::ffi::c_void;
         let corner = DWMWCP_DONOTROUND;
         let border = DWMWA_COLOR_NONE;
-        // Older builds reject these attributes; they also have no border to remove.
+        // Windows 10 rejects these Windows 11 attributes; the restyle above already
+        // removed its frame, so a rejection is not an error.
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const _ as _, 4);
-        let result = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &border as *const _ as _, 4);
-        if result < 0 {
-            return Err(format!("DWM border removal failed: {result}"));
-        }
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &border as *const _ as _, 4);
     }
     #[cfg(not(windows))]
     let _ = w;
