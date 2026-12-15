@@ -1009,6 +1009,41 @@ impl Owner {
             )),
             _ => tezbar_host::monitors::cursor_point(),
         };
+        // Windows moves the window itself when it can; the loop below then only tracks
+        // snap zones. Polling placement stays as the fallback.
+        #[cfg(windows)]
+        let os_move = self
+            .launcher
+            .update(cx, |_, w, cx| {
+                // The move starts once the pointer passed the drag threshold. Catch the
+                // window up first, so the press point stays under the cursor; the OS loop
+                // then keeps that offset.
+                if let (Some((initial, initial_scale)), Some((ox, oy)), Some((x, y))) =
+                    (initial, origin, tezbar_host::monitors::cursor_point())
+                {
+                    let scale = w.scale_factor() as f64;
+                    let _ = native::place(
+                        w,
+                        Bounds::new(
+                            point(
+                                px(((f64::from(initial.left()) * initial_scale + x - ox) / scale)
+                                    as f32),
+                                px(((f64::from(initial.top()) * initial_scale + y - oy) / scale)
+                                    as f32),
+                            ),
+                            initial.size,
+                        ),
+                        cx,
+                    );
+                }
+                native::begin_os_move(w)
+            })
+            .map_err(|e| e.to_string())
+            .and_then(|r| r)
+            .inspect_err(|e| log::warn!("OS window move unavailable, polling instead: {e}"))
+            .is_ok();
+        #[cfg(not(windows))]
+        let os_move = false;
         self.drag_task = Some(cx.spawn(async move |owner, cx| {
             loop {
                 cx.background_executor()
@@ -1024,8 +1059,9 @@ impl Owner {
                             return false;
                         }
                         #[cfg(windows)]
-                        if let (Some((initial, initial_scale)), Some((ox, oy)), Some((x, y))) =
-                            (initial, origin, tezbar_host::monitors::cursor_point())
+                        if !os_move
+                            && let (Some((initial, initial_scale)), Some((ox, oy)), Some((x, y))) =
+                                (initial, origin, tezbar_host::monitors::cursor_point())
                         {
                             let _ =
                                 owner.launcher.update(cx, |_, w, cx| {
@@ -1050,7 +1086,7 @@ impl Owner {
                                 });
                         }
                         #[cfg(not(windows))]
-                        let _ = (initial, origin);
+                        let _ = (initial, origin, os_move);
                         owner.snap_update(None, cx);
                         true
                     })

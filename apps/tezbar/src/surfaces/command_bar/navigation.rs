@@ -2,6 +2,14 @@
 //! Nonces are monotonic per launcher owner. Navigation is emitted by activation, never render.
 use serde_json::Value;
 use tezbar_ui_model::router::{NewItem, Surface};
+/// A secret carried through navigation; `Debug` never prints it, so intents stay safe to log.
+#[derive(Clone, PartialEq)]
+pub struct SecretText(pub String);
+impl std::fmt::Debug for SecretText {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SecretText(<redacted>)")
+    }
+}
 #[derive(Clone, Debug, PartialEq)]
 pub enum Payload {
     None,
@@ -20,6 +28,8 @@ pub enum Payload {
     Vault {
         item_id: String,
     },
+    /// Opens the Vault with a new draft holding this secret (e.g. a generated password).
+    VaultSeed(SecretText),
     Note {
         created_at: u64,
     },

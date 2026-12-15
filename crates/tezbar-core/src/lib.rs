@@ -283,6 +283,22 @@ impl NativeCore {
             if channel == "timers:list" {
                 return Ok(json!(self.timers.entries().await?));
             }
+            let text = |i: usize| args.get(i).and_then(Value::as_str).unwrap_or("");
+            match channel {
+                "timers:state" => return self.timers.state().await,
+                "timers:start" => {
+                    let sound = args.get(2).and_then(Value::as_str).map(str::to_owned);
+                    return self.timers.create_with(text(0), text(1), sound).await;
+                }
+                "timers:stop" => {
+                    return self.timers.stop(args.first().and_then(Value::as_str)).await
+                }
+                "timers:snooze" => return self.timers.snooze(text(0)).await,
+                "timers:set-sound" => return self.timers.set_sound(text(0)).await,
+                "timers:preview-sound" => return self.timers.preview(text(0)).await,
+                "timers:stopwatch" => return self.timers.stopwatch(text(0)).await,
+                _ => {}
+            }
             if matches!(channel, "timers:pause" | "timers:resume" | "timers:cancel" | "timers:dismiss") {
                 let id = args.first().and_then(Value::as_str).unwrap_or("");
                 return match channel {

@@ -213,6 +213,17 @@ impl Host for GpuiHost {
         })
     }
     fn timer_notification_ids(&self) -> HostFuture<Vec<String>> { Box::pin(tezbar_host::notifications::timer_notification_ids()) }
+    fn alarm(&self, op: AlarmOp) -> HostFuture<()> {
+        let result = match op {
+            AlarmOp::Ring { sound } => tezbar_host::alarm::ring(sound.as_deref()),
+            AlarmOp::Chime { sound } => tezbar_host::alarm::chime(sound.as_deref()),
+            AlarmOp::Stop => {
+                tezbar_host::alarm::stop();
+                Ok(())
+            }
+        };
+        Box::pin(async move { result })
+    }
     fn notify(&self, spec: NotificationSpec) -> HostFuture<()> {
         Box::pin(async move {
             match spec {

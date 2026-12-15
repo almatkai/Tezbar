@@ -82,7 +82,7 @@ impl Launcher {
         cx.notify();
     }
     /// Pointer released: commit the drop (React `commitPinDrop` / `pinSearchResultFromDrag`).
-    fn drag_released(&mut self, cx: &mut Context<Self>) {
+    fn drag_released(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(drag) = self.drag.take() else {
             return;
         };
@@ -93,6 +93,10 @@ impl Launcher {
         match drag.source {
             DragSource::Pin => {
                 self.suppress_pin_click = true;
+                // Pressing a pin focuses it (it is a tab stop). Unpinning removes that element
+                // and would leave focus on nothing, so ⌥1… only worked again after a reopen.
+                // A drop is a pointer gesture: give the keyboard back to the search field.
+                self.input.focus_handle(cx).focus(w, cx);
                 let title = self
                     .state
                     .pins
@@ -160,6 +164,9 @@ impl Launcher {
             Mode::Path => vec![("Complete", key("↵")), ("Open", chord("↵"))],
             Mode::Basic | Mode::Deep => {
                 let mut hints = vec![("Pin / Unpin", chord("P")), ("Save note", chord("N"))];
+                if self.generated_password().is_some() {
+                    hints.insert(0, ("Save to Vault", chord("S")));
+                }
                 if *mode == Mode::Deep && !self.rows.is_empty() {
                     hints.push((
                         if self.deep_navigation { "Search input" } else { "Results" },
@@ -177,6 +184,13 @@ impl Launcher {
                 hints
             }
         }
+    }
+    /// The password a "Generate Password" card is showing right now, if any.
+    pub(super) fn generated_password(&self) -> Option<String> {
+        if self.navigation.is_some() || self.message_kind.as_deref() != Some("password") {
+            return None;
+        }
+        self.notice.clone().filter(|p| !p.trim().is_empty())
     }
     /// ⌘P parity with the React launcher: pin straight into the next ⌥ slot, or unpin.
     fn toggle_pin(&mut self, row: Row, cx: &mut Context<Self>) {
@@ -509,10 +523,18 @@ impl Launcher {
         self.schedule_icon_viewport(w, cx);
         true
     }
-    /// A keystroke whose focused element is gone (see `orphan_keys`). Only Escape is
-    /// acted on, with the launcher's normal rules: it leaves an open screen, or hides.
+    /// A keystroke whose focused element is gone (see `orphan_keys`). On an open screen
+    /// only Escape is acted on (it leaves the screen). On the main search the keyboard
+    /// goes back to the search field and the keystroke still counts, so shortcuts such as
+    /// ⌥1 keep working after the focused element (e.g. a just-unpinned pin) disappears.
     pub(super) fn orphan_key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
-        if e.keystroke.key == "escape" && self.visible {
+        if !self.visible {
+            return;
+        }
+        if self.navigation.is_none() && self.form.is_none() {
+            self.input.focus_handle(cx).focus(w, cx);
+            self.key(e, w, cx);
+        } else if e.keystroke.key == "escape" {
             self.key(e, w, cx);
         }
     }
@@ -591,6 +613,22 @@ impl Launcher {
             w.prevent_default();
             cx.stop_propagation();
             return;
+        }
+        if primary && !shift && key == "s" {
+            if let Some(secret) = self.generated_password() {
+                // ⌘S on a freshly generated password files it in the Vault as a new item.
+                self.notice = None;
+                self.message_kind = None;
+                self.notice_timer = None;
+                self.navigate(
+                    Surface::Vault,
+                    Payload::VaultSeed(super::navigation::SecretText(secret)),
+                    cx,
+                );
+                w.prevent_default();
+                cx.stop_propagation();
+                return;
+            }
         }
         if primary && key == "n" && self.navigation.is_none() {
             // The footer advertises ⌘N as "Save note" in Basic/Deep search: keep the typed text.
@@ -1331,6 +1369,20 @@ fn row_status_pill(status: RowStatus, index: usize, selected: bool, t: tokens::T
         .child(div().min_w_0().text_ellipsis().child(status.text))
 }
 impl Launcher {
+    /// An armed press on window chrome becomes a window move once the pointer travels.
+    pub(super) fn track_move_arm(&mut self, e: &MouseMoveEvent) {
+        if let Some(origin) = self.move_arm {
+            if e.pressed_button != Some(MouseButton::Left) {
+                self.move_arm = None;
+            } else if move_started(origin, e.position) {
+                self.move_arm = None;
+                let _ = self.relay.send(Event::SnapBegin(Some((
+                    f32::from(origin.x),
+                    f32::from(origin.y),
+                ))));
+            }
+        }
+    }
     /// Full-screen mounted surfaces (an extension, the Store, Terminal, AI Chat) keep the
     /// launcher's resize edges. The gesture follows the OS cursor from the capture phase,
     /// so the mounted view's own pointer handling cannot swallow it.
@@ -1345,6 +1397,7 @@ impl Launcher {
                         return;
                     }
                     view.update(cx, |this, cx| {
+                        this.track_move_arm(e);
                         if this.resize.is_some() {
                             if e.pressed_button == Some(MouseButton::Left) {
                                 let _ = this.update_pointer_gesture(w, cx);
@@ -1358,6 +1411,7 @@ impl Launcher {
                 w.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
                     if phase == DispatchPhase::Capture {
                         view.update(cx, |this, cx| {
+                            this.move_arm = None;
                             if this.resize.is_some() {
                                 this.end_pointer_gesture(cx);
                             }
@@ -1372,6 +1426,10 @@ impl Launcher {
             // Mounted screens (Store, extensions, Terminal, AI chat) are not children of
             // the launcher root: mark them too, so `orphan_keys` leaves their keys alone.
             .key_context(LAUNCHER_KEY_CONTEXT)
+            // Their header/footer chrome arms a window move exactly like the launcher's.
+            .on_action(cx.listener(|this, _: &controls::ArmWindowMove, w, _| {
+                this.move_arm = Some(w.mouse_position());
+            }))
             .relative()
             .size_full()
             .child(child)
@@ -1437,9 +1495,29 @@ impl Render for Launcher {
         }
         if self.onboarding_active {
             if let Some(onboarding) = &self.onboarding {
+                let host = onboarding.clone();
                 return div()
                     .key_context(LAUNCHER_KEY_CONTEXT)
                     .size_full()
+                    // Onboarding's rail and footer arm a window move; the pointer starts it.
+                    .on_action(cx.listener(|this, _: &controls::ArmWindowMove, w, _| {
+                        this.move_arm = Some(w.mouse_position());
+                    }))
+                    .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, _| {
+                        this.track_move_arm(e)
+                    }))
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|this, _, _, _| this.move_arm = None),
+                    )
+                    // Focus can be left outside onboarding (window reopened by the hotkey,
+                    // or a clicked control re-rendered away). GPUI then dispatches to this
+                    // root alone, so hand the key to onboarding (⌘↵ Continue, Esc hides).
+                    .on_key_down(move |e: &KeyDownEvent, w, cx| {
+                        if !host.read(cx).owns_focus(w, cx) {
+                            host.update(cx, |v, cx| v.key(e, w, cx));
+                        }
+                    })
                     .child(onboarding.clone())
                     .into_any_element();
             }
@@ -1979,17 +2057,7 @@ impl Render for Launcher {
                         return;
                     }
                     view.update(cx, |this, cx| {
-                        if let Some(origin) = this.move_arm {
-                            if e.pressed_button != Some(MouseButton::Left) {
-                                this.move_arm = None;
-                            } else if move_started(origin, e.position) {
-                                this.move_arm = None;
-                                let _ = this.relay.send(Event::SnapBegin(Some((
-                                    f32::from(origin.x),
-                                    f32::from(origin.y),
-                                ))));
-                            }
-                        }
+                        this.track_move_arm(e);
                         if this.resize.is_some() && e.pressed_button != Some(MouseButton::Left) {
                             this.end_pointer_gesture(cx);
                         } else {
@@ -2007,7 +2075,7 @@ impl Render for Launcher {
                     });
                 });
                 let view = entity.clone();
-                w.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
+                w.on_mouse_event(move |e: &MouseUpEvent, phase, w, cx| {
                     if phase != DispatchPhase::Capture {
                         return;
                     }
@@ -2019,7 +2087,7 @@ impl Render for Launcher {
                         if e.button != MouseButton::Left {
                             return;
                         }
-                        this.drag_released(cx);
+                        this.drag_released(w, cx);
                     });
                 });
             },
@@ -2372,6 +2440,10 @@ impl Render for Launcher {
                             div()
                                 .id("launcher-status")
                                 .role(Role::Status)
+                                // A long status (e.g. a raw tool error) ellipsizes instead of
+                                // pushing the shortcut hints off the bar.
+                                .min_w_0()
+                                .truncate()
                                 .when(self.error.is_some(), |d| d.text_color(t.danger))
                                 .child(footer),
                         )
@@ -2396,6 +2468,7 @@ impl Render for Launcher {
                         .children(self.footer_hints(&mode).into_iter().map(|(label, keys)| {
                             div()
                                 .flex()
+                                .flex_none()
                                 .items_center()
                                 .gap(px(6. * t.zoom))
                                 .child(label)
@@ -2410,6 +2483,7 @@ impl Render for Launcher {
                                         .role(Role::Button)
                                         .aria_label("Use Deep Search")
                                         .flex()
+                                        .flex_none()
                                         .items_center()
                                         .gap(px(6. * t.zoom))
                                         .cursor_pointer()

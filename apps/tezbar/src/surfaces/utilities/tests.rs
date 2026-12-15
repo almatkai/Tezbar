@@ -59,6 +59,20 @@ impl UtilityTransport for Fixture {
             }
             "background-tasks:list" => Ok(json!([])),
             "timers:list" => Ok(json!(self.timers.lock().unwrap().clone())),
+            "timers:state" => Ok(json!({
+                "entries": self.timers.lock().unwrap().clone(),
+                "sound": null,
+                "stopwatch": {"started_ms": null, "elapsed_ms": 0, "laps": []},
+                "now": 0,
+            })),
+            "timers:stop" => {
+                for e in self.timers.lock().unwrap().iter_mut() {
+                    if args.first().is_none_or(|id| e["id"] == *id) {
+                        e["ringing"] = json!(false);
+                    }
+                }
+                Ok(json!({"ok":true}))
+            }
             "timers:pause" | "timers:resume" => {
                 if let Some(e) = self.timers.lock().unwrap().iter_mut().find(|e| e["id"] == args[0]) {
                     e["state"] = json!(if channel == "timers:pause" { "paused" } else { "pending" });
@@ -2491,14 +2505,57 @@ fn timers_native_sections_keyboard_actions_and_filter(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("timer-section-1").is_some());
 }
 #[gpui::test]
+fn timers_compose_ring_stop_and_stopwatch(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let fixture = Arc::new(Fixture::default());
+    let mut ringing = native_timer_fixture("tea", "fired", true);
+    ringing["ringing"] = json!(true);
+    *fixture.timers.lock().unwrap() = vec![native_timer_fixture("running", "pending", true), ringing];
+    let (view, cx) = cx.add_window_view(|w, cx| Utilities::new(fixture.clone(), &UiState::default(), w, cx));
+    cx.update(|w, cx| view.update(cx, |v, cx| v.navigate(nav(Surface::Timers, 1), w, cx)));
+    settle(&rt, cx);
+    // A ringing alert leads the list, shows the banner and Enter stops it.
+    assert_eq!(view.read_with(cx, |v, _| v.rows()[0].0.clone()), "tea");
+    assert!(cx.debug_bounds("timer-ringing").is_some());
+    cx.simulate_keystrokes("enter");
+    settle(&rt, cx);
+    assert!(fixture.calls.lock().unwrap().iter().any(|(ch, args)| ch == "timers:stop" && args.is_empty()));
+    assert!(cx.debug_bounds("timer-ringing").is_none());
+    // Typing a bare number on the Timer tab offers a timer instead of filtering.
+    cx.simulate_input("10");
+    settle(&rt, cx);
+    assert!(cx.debug_bounds("timer-composer").is_some());
+    assert_eq!(view.read_with(cx, |v, _| v.rows().len()), 2);
+    cx.simulate_keystrokes("enter");
+    settle(&rt, cx);
+    let start = fixture.calls.lock().unwrap().iter().find(|(ch, _)| ch == "timers:start").cloned().unwrap();
+    assert_eq!(start.1[0], json!("timer 10 min"));
+    assert!(uuid::Uuid::parse_str(start.1[1].as_str().unwrap()).is_ok());
+    assert!(view.read_with(cx, |v, cx| v.search.read(cx).content.is_empty()));
+    // Stopwatch tab: Enter starts it, ⌘L laps, ⌘⌫ resets.
+    let primary = if cfg!(target_os = "macos") { "cmd" } else { "ctrl" };
+    cx.simulate_keystrokes(&format!("{primary}-3"));
+    settle(&rt, cx);
+    assert!(cx.debug_bounds("stopwatch").is_some());
+    cx.simulate_keystrokes("enter");
+    settle(&rt, cx);
+    cx.simulate_keystrokes(&format!("{primary}-l"));
+    settle(&rt, cx);
+    cx.simulate_keystrokes(&format!("{primary}-backspace"));
+    settle(&rt, cx);
+    let stopwatch: Vec<_> = fixture.calls.lock().unwrap().iter().filter(|(ch, _)| ch == "timers:stopwatch").map(|(_, a)| a[0].clone()).collect();
+    assert_eq!(stopwatch, [json!("toggle"), json!("lap"), json!("reset")]);
+}
+#[gpui::test]
 fn timers_empty_state_and_hidden_owner_has_no_ticking_or_reads(cx: &mut TestAppContext) {
     let rt=runtime(cx);
     let fixture=Arc::new(Fixture::default());
     let (view,cx)=cx.add_window_view(|w,cx|Utilities::new(fixture.clone(),&UiState::default(),w,cx));
     cx.update(|w,cx|view.update(cx,|v,cx|v.navigate(nav(Surface::Timers,1),w,cx)));
     settle(&rt,cx);
-    assert_eq!(timers::EMPTY, "No timers. Type \"timer 10 min\" in search to start one.");
+    assert!(timers::EMPTY.starts_with("No timers yet"));
     assert!(cx.debug_bounds("utility-empty").is_some());
+    assert!(cx.debug_bounds("timer-tab-0").is_some() && cx.debug_bounds("timer-sound").is_some());
     assert!(view.read_with(cx,|v,_|v.timer.is_some()));
     let count=fixture.calls.lock().unwrap().len();
     cx.executor().advance_clock(Duration::from_secs(3));

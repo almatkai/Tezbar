@@ -581,8 +581,17 @@ impl LauncherCore {
                         .as_str()
                         .is_some_and(|id| id.starts_with("snippet:"))
                 {
-                    self.copy_snippet(context["resultId"].as_str().unwrap())
-                        .await
+                    // Enter on a snippet result types it into the app that was active
+                    // before Tezbar opened, like a text expander.
+                    match self.copy_snippet(context["resultId"].as_str().unwrap()).await {
+                        Ok(copied) if copied["ok"] == true => {
+                            self.inner
+                                .ctx
+                                .request("core:platform:paste", vec![])
+                                .await
+                        }
+                        other => other,
+                    }
                 } else {
                     self.execute(action).await
                 };

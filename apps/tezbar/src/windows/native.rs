@@ -537,6 +537,45 @@ pub fn frameless(w: &Window) -> Result<(), String> {
     let _ = w;
     Ok(())
 }
+/// Windows: hand an in-progress left-button drag to the OS move loop (`SC_MOVE |
+/// HTCAPTION`). Windows then moves the window itself at the display's refresh rate,
+/// instead of Tezbar polling the cursor on a ~15.6 ms timer tick. The message is
+/// posted, so the modal loop starts outside any GPUI update; GPUI keeps running its
+/// tasks during the loop (WM_ENTERSIZEMOVE timer), so snap tracking still works.
+pub fn begin_os_move(w: &Window) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        if let RawWindowHandle::Win32(h) = HasWindowHandle::window_handle(w)
+            .map_err(|e| e.to_string())?
+            .as_raw()
+        {
+            #[link(name = "user32")]
+            unsafe extern "system" {
+                fn ReleaseCapture() -> i32;
+            }
+            const SC_DRAGMOVE: usize = 0xF012; // SC_MOVE | HTCAPTION
+            unsafe {
+                ReleaseCapture();
+                if windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(
+                    h.hwnd.get() as _,
+                    windows_sys::Win32::UI::WindowsAndMessaging::WM_SYSCOMMAND,
+                    SC_DRAGMOVE,
+                    0,
+                ) == 0
+                {
+                    return Err(std::io::Error::last_os_error().to_string());
+                }
+            }
+            return Ok(());
+        }
+        return Err("Win32 window handle unavailable".into());
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = w;
+        Err("OS move loop is Windows-only".into())
+    }
+}
 /// Physical button state ends native move loops even when AppKit consumes mouse-up.
 pub fn left_button_down() -> bool {
     #[cfg(target_os = "macos")]

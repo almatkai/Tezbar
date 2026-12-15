@@ -82,6 +82,15 @@ pub enum TimerTrigger {
     Relative,
     Absolute,
 }
+/// In-process alarm audio. `None` selects the platform's default alarm sound.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AlarmOp {
+    /// Loop until `Stop` (or another `Ring`/`Chime` replaces it).
+    Ring { sound: Option<String> },
+    /// Play once: reminders and sound previews.
+    Chime { sound: Option<String> },
+    Stop,
+}
 pub type NotificationHandler = Arc<dyn Fn(NotificationSpec) -> HostFuture<()> + Send + Sync>;
 #[derive(Clone, Debug)]
 pub enum NotificationSpec {
@@ -199,6 +208,9 @@ pub trait Host: Send + Sync + 'static {
     fn notify(&self, _spec: NotificationSpec) -> HostFuture<()> {
         Box::pin(async { Ok(()) })
     }
+    fn alarm(&self, _op: AlarmOp) -> HostFuture<()> {
+        Box::pin(async { Ok(()) })
+    }
 }
 /// Scripted headless adapter. Desktop interaction is denied unless explicitly enabled.
 #[derive(Default)]
@@ -206,6 +218,7 @@ pub struct TestHost {
     pub desktop: bool,
     pub timer_notification_ids: Mutex<Vec<String>>,
     pub notification_handler: Mutex<Option<NotificationHandler>>,
+    pub alarms: Mutex<Vec<AlarmOp>>,
     pub desktop_effects: Mutex<Vec<DesktopEffect>>,
     pub clipboard_text: Mutex<String>,
     pub allow_interaction: bool,
@@ -326,6 +339,10 @@ impl Host for TestHost {
         if let Some(handler) = self.notification_handler.lock().unwrap().clone() {
             return handler(spec);
         }
+        Box::pin(async { Ok(()) })
+    }
+    fn alarm(&self, op: AlarmOp) -> HostFuture<()> {
+        self.alarms.lock().unwrap().push(op);
         Box::pin(async { Ok(()) })
     }
 }

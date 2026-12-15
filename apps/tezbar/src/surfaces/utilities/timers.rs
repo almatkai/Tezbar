@@ -1,12 +1,59 @@
-//! Built-in timer management. Only the visible utility owner ticks; core owns deadlines.
-use super::super::command_bar::{locale, presentation::remaining_label};
+//! Built-in clock: timers, alarms and a stopwatch. Only the visible utility owner ticks;
+//! core owns deadlines, ringing and the stopwatch record.
+use super::super::command_bar::{
+    locale,
+    presentation::{duration_label, remaining_label},
+};
 use super::*;
+use chrono::{DateTime, Local};
 use tezbar_core::{
-    instant::reminder::Kind,
-    timers::{Entry, State},
+    instant::reminder::{self, Kind, Plan},
+    timers::{Entry, State, Stopwatch},
 };
 
-pub(super) const EMPTY: &str = "No timers. Type \"timer 10 min\" in search to start one.";
+pub(super) const EMPTY: &str = "No timers yet. Pick a preset above or type a time like 10, 25m or 1h 30m.";
+const EMPTY_ALARMS: &str = "No alarms yet. Pick a time above or type one like 7:30 or 6am.";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Tab {
+    #[default]
+    Timer,
+    Alarm,
+    Stopwatch,
+}
+const TABS: [(Tab, &str); 3] = [
+    (Tab::Timer, "Timer"),
+    (Tab::Alarm, "Alarm"),
+    (Tab::Stopwatch, "Stopwatch"),
+];
+const TIMER_PRESETS: [(&str, &str); 8] = [
+    ("1 min", "timer 1m"),
+    ("3 min", "timer 3m"),
+    ("5 min", "timer 5m"),
+    ("10 min", "timer 10m"),
+    ("15 min", "timer 15m"),
+    ("25 min", "timer 25m"),
+    ("30 min", "timer 30m"),
+    ("1 h", "timer 1h"),
+];
+const ALARM_PRESETS: [(&str, &str); 6] = [
+    ("6:00", "alarm 6:00"),
+    ("6:30", "alarm 6:30"),
+    ("7:00", "alarm 7:00"),
+    ("7:30", "alarm 7:30"),
+    ("8:00", "alarm 8:00"),
+    ("9:00", "alarm 9:00"),
+];
+
+#[derive(serde::Deserialize)]
+struct Reply {
+    entries: Vec<Entry>,
+    #[serde(default)]
+    sound: Option<String>,
+    #[serde(default)]
+    stopwatch: Stopwatch,
+}
+
 #[derive(Default)]
 pub(super) struct Screen {
     pub entries: Vec<Entry>,
@@ -14,10 +61,53 @@ pub(super) struct Screen {
     pub selected: usize,
     pub menu: Option<usize>,
     pub busy: bool,
+    pub tab: Tab,
+    /// Default alert sound; `None` means the system default.
+    pub sound: Option<String>,
+    /// Sound picker: `Some(highlighted row)` while open.
+    pub sound_menu: Option<usize>,
+    pub stopwatch: Stopwatch,
+    /// What Enter would set from the search text in the current tab.
+    plan: Option<(String, Plan)>,
     generation: u64,
 }
+
+/// Search text read as a new timer or alarm in `tab`, in the search grammar.
+/// A bare number is minutes on the Timer tab; anything else that parses is accepted
+/// when it is the tab's kind (a duration for Timer, a clock time for Alarm).
+pub(super) fn composer(tab: Tab, query: &str, now: DateTime<Local>) -> Option<(String, Plan)> {
+    let q = query.trim();
+    if q.is_empty() {
+        return None;
+    }
+    let candidates = match tab {
+        Tab::Timer => {
+            let minutes = q.chars().all(|c| c.is_ascii_digit());
+            vec![
+                format!("timer {q}{}", if minutes { " min" } else { "" }),
+                q.to_string(),
+            ]
+        }
+        Tab::Alarm => vec![format!("alarm {q}"), q.to_string()],
+        Tab::Stopwatch => return None,
+    };
+    candidates.into_iter().find_map(|candidate| {
+        let plan = reminder::parse(&candidate, now)?;
+        let fits = match tab {
+            Tab::Timer => plan.duration_ms.is_some(),
+            _ => plan.duration_ms.is_none(),
+        };
+        fits.then_some((candidate, plan))
+    })
+}
+
+/// Sections in display order: Ringing, Running, Paused, Scheduled, Finished. Ids stay
+/// stable (`timer-section-N`) so adding Ringing kept the others where they were.
+const SECTIONS: [&str; 5] = ["Running", "Paused", "Scheduled", "Finished", "Ringing"];
 fn section(e: &Entry) -> usize {
-    if e.fired_ms.is_some() {
+    if e.ringing {
+        4
+    } else if e.fired_ms.is_some() {
         3
     } else if e.state == State::Paused {
         1
@@ -27,10 +117,24 @@ fn section(e: &Entry) -> usize {
         2
     }
 }
-const SECTIONS: [&str; 4] = ["Running", "Paused", "Scheduled", "Finished"];
+fn rank(section: usize) -> usize {
+    if section == 4 {
+        0
+    } else {
+        section + 1
+    }
+}
 impl Screen {
+    pub(super) fn update_plan(&mut self) {
+        self.plan = composer(self.tab, &self.query, Local::now());
+    }
     fn visible(&self) -> Vec<&Entry> {
-        let query = self.query.to_lowercase();
+        // Text that sets a new timer is not a filter.
+        let query = if self.plan.is_some() {
+            String::new()
+        } else {
+            self.query.to_lowercase()
+        };
         let mut entries: Vec<_> = self
             .entries
             .iter()
@@ -44,8 +148,8 @@ impl Screen {
             .collect();
         entries.sort_by_key(|e| {
             (
-                section(e),
-                if section(e) == 3 {
+                rank(section(e)),
+                if section(e) >= 3 {
                     e.fired_ms.unwrap_or(0).saturating_neg()
                 } else {
                     e.due_ms
@@ -60,6 +164,17 @@ impl Screen {
     fn actions(&self) -> Vec<(&'static str, UtilityRequest)> {
         self.selected_entry().map(actions).unwrap_or_default()
     }
+    fn ringing(&self) -> Option<&Entry> {
+        self.entries
+            .iter()
+            .filter(|e| e.ringing && !e.cancel_requested)
+            .max_by_key(|e| e.fired_ms)
+    }
+    fn sound_id(&self) -> Option<&str> {
+        self.sound
+            .as_deref()
+            .or_else(|| tezbar_host::alarm::default_sound())
+    }
 }
 fn kind(e: &Entry) -> &'static str {
     match e.kind {
@@ -68,7 +183,27 @@ fn kind(e: &Entry) -> &'static str {
         Kind::Reminder => "Reminder",
     }
 }
+fn sound_title(id: Option<&str>) -> &'static str {
+    let sounds = tezbar_host::alarm::sounds();
+    id.and_then(|id| sounds.iter().find(|(known, _)| *known == id))
+        .or_else(|| sounds.first())
+        .map(|(_, title)| *title)
+        .unwrap_or("Default")
+}
 fn actions(e: &Entry) -> Vec<(&'static str, UtilityRequest)> {
+    if e.ringing {
+        return vec![
+            ("Stop", UtilityRequest::StopTimer(Some(e.id.clone()))),
+            ("Snooze", UtilityRequest::SnoozeTimer(e.id.clone())),
+            (
+                "Dismiss",
+                UtilityRequest::DeleteTimer {
+                    id: e.id.clone(),
+                    fired: true,
+                },
+            ),
+        ];
+    }
     if e.fired_ms.is_some() {
         return vec![(
             "Dismiss",
@@ -95,17 +230,14 @@ fn actions(e: &Entry) -> Vec<(&'static str, UtilityRequest)> {
     ));
     actions
 }
-fn subtitle(e: &Entry) -> String {
-    if e.state == State::Paused {
-        return "Paused".into();
-    }
-    let time = locale::short_time(e.due_ms);
-    let now = chrono::Local::now().date_naive();
-    let due = chrono::DateTime::from_timestamp_millis(e.due_ms)
-        .unwrap()
-        .with_timezone(&chrono::Local);
-    let when = if due.date_naive() == now {
-        if e.duration_ms.is_some() {
+fn due_text(due_ms: i64, relative: bool) -> String {
+    let time = locale::short_time(due_ms);
+    let now = Local::now().date_naive();
+    let due = chrono::DateTime::from_timestamp_millis(due_ms)
+        .unwrap_or_default()
+        .with_timezone(&Local);
+    if due.date_naive() == now {
+        if relative {
             format!("ends {time}")
         } else {
             time
@@ -114,10 +246,66 @@ fn subtitle(e: &Entry) -> String {
         format!("tomorrow {time}")
     } else {
         format!("{} {time}", due.format("%a %-d %b"))
-    };
-    format!("{} · {when}", kind(e))
+    }
+}
+fn subtitle(e: &Entry) -> String {
+    if e.ringing {
+        return format!("{} · Time is up", kind(e));
+    }
+    if e.state == State::Paused {
+        return "Paused".into();
+    }
+    format!("{} · {}", kind(e), due_text(e.due_ms, e.duration_ms.is_some()))
+}
+/// `12:34.56`, or `1:02:03.45` past an hour.
+pub(super) fn stopwatch_label(ms: i64) -> String {
+    let ms = ms.max(0);
+    let (h, m, s, cs) = (
+        ms / 3_600_000,
+        ms / 60_000 % 60,
+        ms / 1000 % 60,
+        ms / 10 % 100,
+    );
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}.{cs:02}")
+    } else {
+        format!("{m:02}:{s:02}.{cs:02}")
+    }
+}
+fn glyph(label: &str) -> &'static str {
+    match label {
+        "Pause" => "Ⅱ",
+        "Resume" => "▷",
+        "Delete" => "×",
+        "Stop" => "■",
+        "Snooze" => "z",
+        _ => "✓",
+    }
 }
 impl Utilities {
+    pub(super) fn timers_placeholder(&self) -> &'static str {
+        match self.timers.tab {
+            Tab::Timer => "Set a timer: 10, 25m, 1h 30m tea… or filter",
+            Tab::Alarm => "Set an alarm: 7:30, 6am, tomorrow 9:15… or filter",
+            Tab::Stopwatch => "Stopwatch",
+        }
+    }
+    /// The stopwatch repaints at 20 Hz only while it runs on screen.
+    pub(super) fn timers_fast(&self) -> bool {
+        self.timers.tab == Tab::Stopwatch && self.timers.stopwatch.started_ms.is_some()
+    }
+    fn timers_reschedule(&mut self, cx: &mut Context<Self>) {
+        if self.visible {
+            self.timer = None;
+            self.schedule(cx);
+        }
+    }
+    pub(super) fn timers_search(&mut self, q: String) {
+        self.timers.query = q;
+        self.timers.selected = 0;
+        self.timers.menu = None;
+        self.timers.update_plan();
+    }
     pub(super) fn timers_refresh(&mut self, cx: &mut Context<Self>) {
         self.timers.generation += 1;
         self.request(
@@ -127,14 +315,17 @@ impl Utilities {
             cx,
         );
     }
-    pub(super) fn timers_complete(&mut self, generation: u64, result: Reply) {
+    pub(super) fn timers_complete(&mut self, generation: u64, result: super::Reply, cx: &mut Context<Self>) {
         if generation != self.timers.generation {
             return;
         }
-        match result.and_then(decode::<Vec<Entry>>) {
-            Ok(entries) => {
+        match result.and_then(decode::<Reply>) {
+            Ok(reply) => {
                 let selected = self.timers.selected_entry().map(|e| e.id.clone());
-                self.timers.entries = entries;
+                let fast = self.timers_fast();
+                self.timers.entries = reply.entries;
+                self.timers.sound = reply.sound;
+                self.timers.stopwatch = reply.stopwatch;
                 self.timers.selected = selected
                     .and_then(|id| self.timers.visible().iter().position(|e| e.id == id))
                     .unwrap_or(
@@ -142,11 +333,58 @@ impl Utilities {
                             .selected
                             .min(self.timers.visible().len().saturating_sub(1)),
                     );
+                // A ringing alert always takes the selection, so Enter stops it.
+                if let Some(id) = self.timers.ringing().map(|e| e.id.clone()) {
+                    if self.timers.tab == Tab::Stopwatch {
+                        self.timers_tab(Tab::Timer, None, cx);
+                    }
+                    self.timers.selected = self
+                        .timers
+                        .visible()
+                        .iter()
+                        .position(|e| e.id == id)
+                        .unwrap_or(0);
+                }
+                if fast != self.timers_fast() {
+                    self.timers_reschedule(cx);
+                }
             }
             Err(e) => self.error = Some(e),
         }
     }
-    pub(super) fn timers_action(&mut self, a: Action, cx: &mut Context<Self>) {
+    fn timers_tab(&mut self, tab: Tab, w: Option<&mut Window>, cx: &mut Context<Self>) {
+        if self.timers.tab == tab {
+            return;
+        }
+        self.timers.tab = tab;
+        self.timers.menu = None;
+        self.timers.sound_menu = None;
+        self.timers.update_plan();
+        let placeholder = self.timers_placeholder();
+        self.search.update(cx, |s, cx| {
+            s.configure(FieldOptions {
+                placeholder: placeholder.into(),
+                ..s.options.clone()
+            });
+            cx.notify();
+        });
+        if let Some(w) = w {
+            w.focus(&self.search.focus_handle(cx), cx);
+        }
+        self.timers_reschedule(cx);
+    }
+    fn timers_clear_search(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.search.update(cx, |s, cx| s.clear_silently(w, cx));
+        self.timers_search(String::new());
+    }
+    fn timers_start(&mut self, query: String) -> UtilityRequest {
+        UtilityRequest::StartTimer {
+            query,
+            id: uuid::Uuid::new_v4().to_string(),
+            sound: self.timers.sound.clone(),
+        }
+    }
+    pub(super) fn timers_action(&mut self, a: Action, w: &mut Window, cx: &mut Context<Self>) {
         let request = match a {
             Action::Select(i) => {
                 self.timers.selected = i;
@@ -154,12 +392,65 @@ impl Utilities {
                 None
             }
             Action::TimerMenu => {
+                self.timers.sound_menu = None;
                 self.timers.menu = (self.timers.menu.is_none()
                     && self.timers.selected_entry().is_some())
                 .then_some(0);
                 None
             }
+            Action::TimerTab(i) => {
+                let tab = TABS.get(i).map(|(tab, _)| *tab).unwrap_or_default();
+                self.timers_tab(tab, Some(w), cx);
+                None
+            }
+            Action::TimerSoundMenu => {
+                self.timers.menu = None;
+                self.timers.sound_menu = if self.timers.sound_menu.is_some() {
+                    None
+                } else {
+                    let current = self.timers.sound_id().map(str::to_owned);
+                    Some(
+                        tezbar_host::alarm::sounds()
+                            .iter()
+                            .position(|(id, _)| Some(*id) == current.as_deref())
+                            .unwrap_or(0),
+                    )
+                };
+                None
+            }
+            Action::TimerSound(sound) => {
+                if let Some(i) = tezbar_host::alarm::sounds()
+                    .iter()
+                    .position(|(id, _)| *id == sound)
+                {
+                    self.timers.sound_menu = Some(i);
+                }
+                // Hear it while choosing; the choice itself is durable.
+                self.request(
+                    UtilityRequest::PreviewTimerSound(sound.clone()),
+                    Completion::TimerQuiet,
+                    false,
+                    cx,
+                );
+                self.timers.sound = Some(sound.clone());
+                Some(UtilityRequest::SetTimerSound(sound))
+            }
+            Action::TimerStart(query) => Some(self.timers_start(query)),
+            Action::Activate if self.timers.tab == Tab::Stopwatch => {
+                Some(UtilityRequest::Stopwatch("toggle"))
+            }
+            Action::Activate if self.timers.ringing().is_some() => {
+                Some(UtilityRequest::StopTimer(None))
+            }
+            Action::Activate if self.timers.plan.is_some() => {
+                let (query, _) = self.timers.plan.clone().unwrap();
+                self.timers_clear_search(w, cx);
+                Some(self.timers_start(query))
+            }
             Action::Activate => self.timers.actions().first().map(|(_, r)| r.clone()),
+            Action::Delete if self.timers.tab == Tab::Stopwatch => {
+                Some(UtilityRequest::Stopwatch("reset"))
+            }
             Action::Delete => self
                 .timers
                 .selected_entry()
@@ -196,15 +487,36 @@ impl Utilities {
             .count();
         selected + headers
     }
-    pub(super) fn timers_action_label(&self, primary: bool) -> &'static str {
+    pub(super) fn timers_hints(&self) -> Vec<(&'static str, &'static str)> {
+        let primary = |label| vec![("↵", label), ("Esc", "Back")];
+        if self.timers.tab == Tab::Stopwatch {
+            let toggle = if self.timers.stopwatch.started_ms.is_some() {
+                "Pause"
+            } else {
+                "Start"
+            };
+            return vec![("↵", toggle), ("⌘ L", "Lap"), ("⌘ ⌫", "Reset"), ("Esc", "Back")];
+        }
+        if self.timers.ringing().is_some() {
+            return primary("Stop");
+        }
+        if self.timers.plan.is_some() {
+            return primary(if self.timers.tab == Tab::Alarm {
+                "Set Alarm"
+            } else {
+                "Start Timer"
+            });
+        }
         let actions = self.timers.actions();
-        (if primary {
-            actions.first()
-        } else {
-            actions.last()
-        })
-        .map(|a| a.0)
-        .unwrap_or("")
+        if actions.is_empty() {
+            return vec![("Esc", "Back")];
+        }
+        vec![
+            ("↵", actions.first().map(|a| a.0).unwrap_or("")),
+            ("⌘ ⌫", actions.last().map(|a| a.0).unwrap_or("")),
+            ("⌘ K", "Actions"),
+            ("Esc", "Back"),
+        ]
     }
     pub(super) fn timers_rows(&self) -> Vec<(String, String)> {
         self.timers
@@ -222,12 +534,34 @@ impl Utilities {
         let key = e.keystroke.key.as_str();
         let command = e.keystroke.modifiers.secondary(cx);
         if key == "escape" {
-            if self.timers.menu.is_some() {
+            if self.timers.menu.is_some() || self.timers.sound_menu.is_some() {
                 self.timers.menu = None;
+                self.timers.sound_menu = None;
+                cx.notify();
+            } else if !self.timers.query.is_empty() {
+                self.timers_clear_search(w, cx);
                 cx.notify();
             } else {
                 cx.emit(UtilityEffect::Back);
             }
+            return true;
+        }
+        if let Some(selected) = self.timers.sound_menu {
+            let sounds = tezbar_host::alarm::sounds();
+            match key {
+                "up" => self.timers.sound_menu = Some(selected.saturating_sub(1)),
+                "down" => {
+                    self.timers.sound_menu =
+                        Some((selected + 1).min(sounds.len().saturating_sub(1)))
+                }
+                "enter" => {
+                    if let Some((id, _)) = sounds.get(selected) {
+                        self.act(Action::TimerSound(id.to_string()), w, cx);
+                    }
+                }
+                _ => return false,
+            }
+            cx.notify();
             return true;
         }
         if let Some(selected) = self.timers.menu {
@@ -248,12 +582,14 @@ impl Utilities {
             cx.notify();
             return true;
         }
-        let action = if command && key == "k" {
-            Some(Action::TimerMenu)
-        } else if command && matches!(key, "backspace" | "delete") {
-            Some(Action::Delete)
-        } else {
-            None
+        let action = match key {
+            "k" if command => Some(Action::TimerMenu),
+            "backspace" | "delete" if command => Some(Action::Delete),
+            "1" | "2" | "3" if command => Some(Action::TimerTab(key.parse::<usize>().unwrap() - 1)),
+            "l" if command && self.timers.tab == Tab::Stopwatch => {
+                Some(Action::TimerRequest(UtilityRequest::Stopwatch("lap")))
+            }
+            _ => None,
         };
         if let Some(action) = action {
             self.act(action, w, cx);
@@ -261,7 +597,317 @@ impl Utilities {
         }
         false
     }
-    pub(super) fn timers_list(&self, cx: &mut Context<Self>, t: tokens::Tokens) -> AnyElement {
+    fn timers_chip(
+        &self,
+        id: SharedString,
+        label: &'static str,
+        action: Action,
+        cx: &mut Context<Self>,
+        t: tokens::Tokens,
+    ) -> Stateful<Div> {
+        controls::button(id, label, controls::ButtonTone::Quiet, self.timers.busy, t)
+            .px(px(10. * t.zoom))
+            .py(px(5. * t.zoom))
+            .hover(move |d| d.bg(t.hover))
+            .on_click(cx.listener(move |this, _, w, cx| this.act(action.clone(), w, cx)))
+    }
+    /// Tabs, sound picker, presets and the ringing banner.
+    pub(super) fn timers_header(&self, cx: &mut Context<Self>, t: tokens::Tokens) -> AnyElement {
+        let mut tabs = div()
+            .flex()
+            .items_center()
+            .gap(px(4. * t.zoom))
+            .text_size(px(12. * t.zoom));
+        for (i, (tab, label)) in TABS.iter().enumerate() {
+            tabs = tabs.child(
+                controls::segment(
+                    SharedString::from(format!("timer-tab-{i}")),
+                    *label,
+                    self.timers.tab == *tab,
+                    t,
+                )
+                .debug_selector(move || format!("timer-tab-{i}"))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _, w, cx| this.act(Action::TimerTab(i), w, cx))),
+            );
+        }
+        let sound = controls::dropdown(
+            "timer-sound",
+            format!("♪ {}", sound_title(self.timers.sound_id())),
+            self.timers.sound_menu.is_some(),
+            t,
+        )
+        .debug_selector(|| "timer-sound".into())
+        .aria_label("Alarm sound")
+        .on_click(cx.listener(|this, _, w, cx| this.act(Action::TimerSoundMenu, w, cx)));
+        let mut header = div()
+            .flex()
+            .flex_col()
+            .gap(px(8. * t.zoom))
+            .px(px(12. * t.zoom))
+            .pb(px(8. * t.zoom))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .child(tabs)
+                    .child(div().flex_1())
+                    .when(self.timers.tab != Tab::Stopwatch, |d| d.child(sound)),
+            );
+        if let Some(e) = self.timers.ringing() {
+            let id = e.id.clone();
+            header = header.child(
+                div()
+                    .id("timer-ringing")
+                    .debug_selector(|| "timer-ringing".into())
+                    .role(Role::Alert)
+                    .flex()
+                    .items_center()
+                    .gap(px(10. * t.zoom))
+                    .p(px(12. * t.zoom))
+                    .rounded(px(10. * t.zoom))
+                    .bg(t.accent)
+                    .child(super::super::command_bar::icons::timer_glyph(22. * t.zoom, t.text1))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(e.label.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11. * t.zoom))
+                                    .text_color(t.text2)
+                                    .child(format!("{} · Time is up", kind(e))),
+                            ),
+                    )
+                    .child(
+                        controls::button(
+                            "timer-snooze",
+                            "Snooze 9 min",
+                            controls::ButtonTone::Quiet,
+                            self.timers.busy,
+                            t,
+                        )
+                        .on_click(cx.listener({
+                            let id = id.clone();
+                            move |this, _, w, cx| {
+                                this.act(
+                                    Action::TimerRequest(UtilityRequest::SnoozeTimer(id.clone())),
+                                    w,
+                                    cx,
+                                )
+                            }
+                        })),
+                    )
+                    .child(
+                        controls::button(
+                            "timer-stop",
+                            "Stop",
+                            controls::ButtonTone::Primary,
+                            self.timers.busy,
+                            t,
+                        )
+                        .debug_selector(|| "timer-stop".into())
+                        .on_click(cx.listener(|this, _, w, cx| {
+                            this.act(Action::TimerRequest(UtilityRequest::StopTimer(None)), w, cx)
+                        })),
+                    ),
+            );
+        }
+        let presets: &[(&'static str, &'static str)] = match self.timers.tab {
+            Tab::Timer => &TIMER_PRESETS,
+            Tab::Alarm => &ALARM_PRESETS,
+            Tab::Stopwatch => &[],
+        };
+        if !presets.is_empty() {
+            let mut row = div().flex().flex_wrap().items_center().gap(px(6. * t.zoom));
+            for (i, (label, query)) in presets.iter().enumerate() {
+                row = row.child(self.timers_chip(
+                    SharedString::from(format!("timer-preset-{i}")),
+                    *label,
+                    Action::TimerStart((*query).into()),
+                    cx,
+                    t,
+                ));
+            }
+            header = header.child(row);
+        }
+        if let Some((_, plan)) = &self.timers.plan {
+            let text = match self.timers.tab {
+                Tab::Alarm => format!("↵  Set alarm for {}", due_text(plan.due_ms, false)),
+                _ => format!(
+                    "↵  Start {} timer · {}",
+                    duration_label(plan.duration_ms.unwrap_or(0)),
+                    due_text(plan.due_ms, true)
+                ),
+            };
+            let label = (!plan.label.is_empty()
+                && !plan.label.eq_ignore_ascii_case(plan.kind.title()))
+            .then(|| format!(" · {}", plan.label))
+            .unwrap_or_default();
+            header = header.child(
+                div()
+                    .id("timer-composer")
+                    .debug_selector(|| "timer-composer".into())
+                    .text_size(px(12. * t.zoom))
+                    .text_color(t.text2)
+                    .child(format!("{text}{label}")),
+            );
+        }
+        header.into_any_element()
+    }
+    /// The list, its empty state, or the stopwatch.
+    pub(super) fn timers_content(&self, cx: &mut Context<Self>, t: tokens::Tokens) -> AnyElement {
+        if self.timers.tab == Tab::Stopwatch {
+            return self.timers_stopwatch(cx, t);
+        }
+        if self.timers.visible().is_empty() {
+            return div()
+                .id("utility-empty")
+                .debug_selector(|| "utility-empty".into())
+                .p(px(16.))
+                .text_color(t.text3)
+                .child(if !self.timers.entries.is_empty() {
+                    "No timers match your search."
+                } else if self.timers.tab == Tab::Alarm {
+                    EMPTY_ALARMS
+                } else {
+                    EMPTY
+                })
+                .into_any_element();
+        }
+        self.timers_list(cx, t)
+    }
+    fn timers_stopwatch(&self, cx: &mut Context<Self>, t: tokens::Tokens) -> AnyElement {
+        let mono = tokens::font_family(cx, true);
+        let now = self.now() as i64;
+        let sw = &self.timers.stopwatch;
+        let total = sw.total_ms(now);
+        let running = sw.started_ms.is_some();
+        let fresh = total == 0 && !running;
+        let button = |id: &'static str, label: &'static str, tone, disabled: bool, request| {
+            controls::button(id, label, tone, disabled || self.timers.busy, t)
+                .min_w(px(96. * t.zoom))
+                .py(px(9. * t.zoom))
+                .debug_selector(move || id.into())
+                .on_click(cx.listener(move |this, _, w, cx| {
+                    if !disabled {
+                        this.act(Action::TimerRequest(UtilityRequest::Stopwatch(request)), w, cx)
+                    }
+                }))
+        };
+        let mut laps = div()
+            .id("stopwatch-laps")
+            .flex()
+            .flex_col()
+            .w_full()
+            .max_w(px(420. * t.zoom))
+            .overflow_y_scroll()
+            .flex_1()
+            .min_h_0();
+        let count = sw.laps.len();
+        for (i, lap) in sw.laps.iter().enumerate().rev() {
+            let split = lap - if i == 0 { 0 } else { sw.laps[i - 1] };
+            laps = laps.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .py(px(6. * t.zoom))
+                    .border_b_1()
+                    .border_color(t.hairline)
+                    .text_size(px(12. * t.zoom))
+                    .child(div().w(px(80. * t.zoom)).text_color(t.text3).child(format!("Lap {}", i + 1)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .font_family(mono.clone())
+                            .child(stopwatch_label(split)),
+                    )
+                    .child(
+                        div()
+                            .font_family(mono.clone())
+                            .text_color(t.text3)
+                            .child(stopwatch_label(*lap)),
+                    ),
+            );
+        }
+        if running {
+            let split = total - sw.laps.last().copied().unwrap_or(0);
+            laps = laps.when(count > 0, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .py(px(6. * t.zoom))
+                        .text_size(px(12. * t.zoom))
+                        .text_color(t.text2)
+                        .child(div().w(px(80. * t.zoom)).child(format!("Lap {}", count + 1)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .font_family(mono.clone())
+                                .child(stopwatch_label(split)),
+                        ),
+                )
+            });
+        }
+        div()
+            .id("stopwatch")
+            .debug_selector(|| "stopwatch".into())
+            .flex_1()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(16. * t.zoom))
+            .pt(px(24. * t.zoom))
+            .px(px(16. * t.zoom))
+            .child(
+                div()
+                    .debug_selector(|| "stopwatch-time".into())
+                    .font_family(mono.clone())
+                    .text_size(px(56. * t.zoom))
+                    .line_height(px(64. * t.zoom))
+                    .font_weight(FontWeight::LIGHT)
+                    .text_color(t.text1)
+                    .child(stopwatch_label(total)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(10. * t.zoom))
+                    .child(button(
+                        "stopwatch-reset",
+                        "Reset",
+                        controls::ButtonTone::Quiet,
+                        fresh,
+                        "reset",
+                    ))
+                    .child(button(
+                        "stopwatch-lap",
+                        "Lap",
+                        controls::ButtonTone::Quiet,
+                        !running,
+                        "lap",
+                    ))
+                    .child(button(
+                        "stopwatch-toggle",
+                        if running { "Pause" } else if fresh { "Start" } else { "Resume" },
+                        controls::ButtonTone::Primary,
+                        false,
+                        "toggle",
+                    )),
+            )
+            .child(laps)
+            .into_any_element()
+    }
+    fn timers_list(&self, cx: &mut Context<Self>, t: tokens::Tokens) -> AnyElement {
         // Section headers are list items, not cards; bounded store, shared virtual list/scroll owner.
         let entries: Vec<_> = self.timers.visible().into_iter().cloned().collect();
         let mut display = Vec::new();
@@ -316,7 +962,7 @@ impl Utilities {
                         .text_color(t.text1)
                         .child(super::super::command_bar::icons::timer_glyph(
                             18. * t.zoom,
-                            t.text3,
+                            if e.ringing { t.accent_strong } else { t.text3 },
                         ))
                         .child(
                             div()
@@ -347,15 +993,7 @@ impl Utilities {
                                 row = row.child(
                                     this.action_button_with_id(
                                         SharedString::from(format!("timer-{}-{label}", e.id)),
-                                        if label == "Pause" {
-                                            "Ⅱ"
-                                        } else if label == "Resume" {
-                                            "▷"
-                                        } else if label == "Delete" {
-                                            "×"
-                                        } else {
-                                            "✓"
-                                        },
+                                        glyph(label),
                                         Action::TimerRequest(request),
                                         this.timers.busy,
                                         cx,
@@ -365,13 +1003,7 @@ impl Utilities {
                                     .p_0()
                                     .text_color(t.text3)
                                     .hover(move |d| d.bg(t.hover))
-                                    .aria_label(
-                                        if label == "Dismiss" {
-                                            "Dismiss timer".to_string()
-                                        } else {
-                                            format!("{label} timer")
-                                        },
-                                    ),
+                                    .aria_label(format!("{label} timer")),
                                 );
                             }
                         }
@@ -392,6 +1024,47 @@ impl Utilities {
         .into_any_element()
     }
     pub(super) fn timers_menu(&self, cx: &mut Context<Self>, t: tokens::Tokens) -> AnyElement {
+        if let Some(highlighted) = self.timers.sound_menu {
+            let current = self.timers.sound_id().map(str::to_owned);
+            return controls::popover("timer-sounds", "Alarm sound", t)
+                .debug_selector(|| "timer-sounds".into())
+                .role(Role::Menu)
+                .absolute()
+                .right(px(12.))
+                .top(px(96.))
+                .w(px(220.))
+                .max_h(px(320.))
+                .overflow_y_scroll()
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    this.timers.sound_menu = None;
+                    cx.notify();
+                }))
+                .children(tezbar_host::alarm::sounds().into_iter().enumerate().map(
+                    |(i, (id, title))| {
+                        let chosen = current.as_deref() == Some(id);
+                        controls::button(
+                            SharedString::from(format!("timer-sound-{id}")),
+                            format!("{}{title}", if chosen { "✓ " } else { "   " }),
+                            if i == highlighted {
+                                controls::ButtonTone::Quiet
+                            } else {
+                                controls::ButtonTone::Ghost
+                            },
+                            false,
+                            t,
+                        )
+                        .role(Role::MenuItemRadio)
+                        .aria_toggled(if chosen { Toggled::True } else { Toggled::False })
+                        .justify_start()
+                        .w_full()
+                        .hover(move |d| d.bg(t.hover))
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.act(Action::TimerSound(id.to_string()), w, cx)
+                        }))
+                    },
+                ))
+                .into_any_element();
+        }
         let Some(selected) = self.timers.menu else {
             return div().into_any_element();
         };
@@ -430,5 +1103,52 @@ impl Utilities {
                     }),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{composer, reminder, stopwatch_label, Tab, ALARM_PRESETS, TIMER_PRESETS};
+    use chrono::{DateTime, Local, TimeZone};
+    fn noon() -> DateTime<Local> {
+        Local.with_ymd_and_hms(2026, 12, 14, 12, 0, 0).unwrap()
+    }
+    #[test]
+    fn composer_reads_bare_minutes_durations_and_clock_times() {
+        let now = noon();
+        let (query, plan) = composer(Tab::Timer, "10", now).unwrap();
+        assert_eq!(query, "timer 10 min");
+        assert_eq!(plan.duration_ms, Some(600_000));
+        assert_eq!(
+            composer(Tab::Timer, "1h 30m", now).unwrap().1.duration_ms,
+            Some(5_400_000)
+        );
+        let (_, alarm) = composer(Tab::Alarm, "7:30", now).unwrap();
+        assert_eq!(alarm.duration_ms, None);
+        let due = chrono::DateTime::from_timestamp_millis(alarm.due_ms)
+            .unwrap()
+            .with_timezone(&Local);
+        assert_eq!(due.format("%d %H:%M").to_string(), "15 07:30");
+        assert!(composer(Tab::Timer, "tea", now).is_none(), "plain words filter");
+        assert!(composer(Tab::Alarm, "10 min", now).is_none(), "a duration is not an alarm");
+        assert!(composer(Tab::Stopwatch, "10", now).is_none());
+    }
+    #[test]
+    fn every_preset_parses_as_its_tab() {
+        let now = noon();
+        for (_, query) in TIMER_PRESETS {
+            let plan = reminder::parse(query, now).unwrap_or_else(|| panic!("{query}"));
+            assert!(plan.duration_ms.is_some(), "{query}");
+        }
+        for (_, query) in ALARM_PRESETS {
+            let plan = reminder::parse(query, now).unwrap_or_else(|| panic!("{query}"));
+            assert!(plan.duration_ms.is_none(), "{query}");
+        }
+    }
+    #[test]
+    fn stopwatch_label_shows_centiseconds_and_hours_only_when_needed() {
+        assert_eq!(stopwatch_label(0), "00:00.00");
+        assert_eq!(stopwatch_label(61_234), "01:01.23");
+        assert_eq!(stopwatch_label(3_723_450), "1:02:03.45");
     }
 }

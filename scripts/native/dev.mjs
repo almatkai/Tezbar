@@ -34,23 +34,27 @@ fail rather than download, build web assets, or silently fall back to another UI
 `
 
 export function parseDev(args) {
-  const options = {help:false, check:false, command:false, release:false, minimal:false, resources:null, uiResources:null, theme:'system'}
+  const options = {help:false, check:false, command:false, release:false, minimal:false, resources:null, uiResources:null, theme:'system', launcherShortcut:null}
   const seen = new Set()
   for (let i = 0; i < args.length; i++) {
     const flag = args[i]
     if (seen.has(flag)) throw Error(`Duplicate native dev argument: ${flag}`)
     seen.add(flag)
     if (['--help','--check','--command','--release','--minimal'].includes(flag)) options[flag.slice(2)] = true
-    else if (['--resources','--ui-resources','--theme'].includes(flag)) {
+    else if (['--resources','--ui-resources','--theme','--launcher-shortcut'].includes(flag)) {
       const value = args[++i]
       if (!value || value.startsWith('-') || value.includes('\0')) throw Error(`Value required for ${flag}`)
-      options[flag === '--ui-resources' ? 'uiResources' : flag.slice(2)] = value
+      options[{'--ui-resources':'uiResources','--launcher-shortcut':'launcherShortcut'}[flag] ?? flag.slice(2)] = value
     } else throw Error(`Unknown native dev argument: ${flag}; use --help`)
   }
   if (!['system','light','dark'].includes(options.theme)) throw Error('Theme must be system, light or dark')
   if (options.resources && (options.minimal || options.uiResources)) throw Error('--resources conflicts with --minimal/--ui-resources')
   if (options.help && args.length !== 1) throw Error('--help must be used alone')
   return options
+}
+
+export function shortcutArgs(options) {
+  return options.launcherShortcut ? ['--launcher-shortcut', options.launcherShortcut] : []
 }
 
 export function cargoCommand(options) {
@@ -124,7 +128,7 @@ export async function nativeDev(args, dependencies = {}) {
     const stage = path.join(osTemp, '<fresh-tezbar-native-dev-directory>')
     log(JSON.stringify({kind:'local-native-preview-plan', mode:input.mode, sourceCommit, publishable:false,
       preflight:{command:'rustup', args:['run','1.98.1','rustc','--version']}, build:{...build, cwd:root},
-      launch:options.check ? null : {command:'<Cargo-reported tezbar executable>', args:['--profile',path.join(stage,'profile'),'--resources',options.resources ? input.source : path.join(stage,'resources'),'--show','--theme',options.theme]},
+      launch:options.check ? null : {command:'<Cargo-reported tezbar executable>', args:['--profile',path.join(stage,'profile'),'--resources',options.resources ? input.source : path.join(stage,'resources'),'--show','--theme',options.theme,...shortcutArgs(options)]},
       uiSource:input.source, note:'Paths in angle brackets are allocated after a successful build; no files created.'}, null, 2))
     return {exitCode:0}
   }
@@ -144,7 +148,7 @@ export async function nativeDev(args, dependencies = {}) {
   try {
     if (await source(root, {io, env:environment}) !== sourceCommit) throw Error('Git HEAD changed during preview preparation; retry')
     log(`Ephemeral preview profile: ${preview.profile}\nPreview resources: ${preview.resources}\nBuild dirty: ${embedded.dirty}; local only, not publishable.`)
-    return await launch(executable, ['--profile',preview.profile,'--resources',preview.resources,'--show','--theme',options.theme], {cwd:root, env:environment})
+    return await launch(executable, ['--profile',preview.profile,'--resources',preview.resources,'--show','--theme',options.theme,...shortcutArgs(options)], {cwd:root, env:environment})
   } finally {
     await io.rm(preview.stage, {recursive:true, force:true})
   }

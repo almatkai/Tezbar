@@ -61,6 +61,8 @@ static VIEW_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU6
 pub(super) const LAUNCHER_KEY_CONTEXT: &str = "TezbarLauncher";
 /// Minimum gap between update checks started by typing "update" in the launcher.
 const AUTO_UPDATE_CHECK_COOLDOWN_MS: u64 = 60_000;
+/// How long a failed search or command stays in the footer (other notices use 4–9 s).
+const MODEL_ERROR_MS: u64 = 8_000;
 struct Form {
     row: Row,
     args: Arguments,
@@ -232,6 +234,8 @@ pub struct Launcher {
     message_kind: Option<String>,
     message_document: Entity<MarkdownView>,
     notice_timer: Option<Task<()>>,
+    /// Expires a search/activation failure shown in the footer (see `adopt_model_error`).
+    error_timer: Option<Task<()>>,
     /// Inline feedback for one result row (Vault Cmd+C), drawn in place of its kind badge.
     row_status: Option<RowStatus>,
     row_status_timer: Option<Task<()>>,
@@ -608,6 +612,7 @@ impl Launcher {
             message_kind: None,
             message_document,
             notice_timer: None,
+            error_timer: None,
             row_status: None,
             row_status_timer: None,
             answer,
@@ -704,8 +709,35 @@ impl Launcher {
         }
         self.sync_input(cx);
         if self.error.is_none() {
-            self.error = self.model.error.clone();
+            self.adopt_model_error(cx);
         }
+        cx.notify();
+    }
+    /// Shows a search/activation failure in the footer for a while. It used to stay until the
+    /// next keystroke — even across hide/show — so a failed command left a red line the user
+    /// could not dismiss.
+    fn adopt_model_error(&mut self, cx: &mut Context<Self>) {
+        let Some(message) = self.model.error.clone() else {
+            return;
+        };
+        self.error = Some(message.clone());
+        self.error_timer = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(MODEL_ERROR_MS))
+                .await;
+            let _ = this.update(cx, |this, cx| this.dismiss_model_error(&message, cx));
+        }));
+    }
+    /// Clears a footer failure that came from the launcher model, leaving app errors
+    /// (core start, preferences recovery) alone.
+    pub(super) fn dismiss_model_error(&mut self, message: &str, cx: &mut Context<Self>) {
+        if self.error.as_deref() == Some(message) {
+            self.error = None;
+        }
+        if self.model.error.as_deref() == Some(message) {
+            self.model.error = None;
+        }
+        self.error_timer = None;
         cx.notify();
     }
     pub fn query(&mut self, text: String, cx: &mut Context<Self>) {
@@ -910,6 +942,10 @@ impl Launcher {
         self.notice_timer = None;
         self.notice = None;
         self.message_kind = None;
+        // A failed command's message belongs to that open; don't bring it back on the next one.
+        if let Some(message) = self.model.error.clone() {
+            self.dismiss_model_error(&message, cx);
+        }
         self.row_status_timer = None;
         self.row_status = None;
         self.answer_revision += 1;

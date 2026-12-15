@@ -340,7 +340,10 @@ impl SettingsContent {
                 let _ = weak.update(cx, |v, cx| v.action(action.clone(), w, cx));
             })
             .on_key_down(move |event, w, cx| {
-                if !event.is_held && matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                if !event.is_held
+                    && !event.keystroke.modifiers.modified()
+                    && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                {
                     let _ = key_view.update(cx, |v, cx| v.action(key_action.clone(), w, cx));
                     cx.stop_propagation();
                 }

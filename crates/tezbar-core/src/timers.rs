@@ -1,7 +1,7 @@
 //! Core-owned bounded durable schedules. Never reads extension timer/PID files.
 use crate::{
     common::{write_json_atomic, CoreContext},
-    host::{NotificationSpec, TimerTrigger},
+    host::{AlarmOp, NotificationSpec, SurfaceOp, TimerTrigger},
     instant::reminder,
 };
 use chrono::{Local, Utc};
@@ -10,6 +10,38 @@ use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::{Mutex, Notify};
 const MAX_BYTES: u64 = 524_288;
+/// A finished timer or alarm rings until stopped, like a clock app, but never forever.
+pub const RING_LIMIT_MS: i64 = 600_000;
+pub const SNOOZE_MS: i64 = 540_000;
+const MAX_LAPS: usize = 100;
+/// Only alerts that fire on time ring; a deadline missed while Tezbar was closed stays silent.
+const FRESH_MS: i64 = 60_000;
+fn valid_sound(sound: &str) -> bool {
+    !sound.is_empty()
+        && sound.len() <= 64
+        && sound
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.'))
+        && !sound.contains("..")
+}
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stopwatch {
+    /// Wall-clock start of the current run; `None` while stopped.
+    pub started_ms: Option<i64>,
+    /// Time accumulated by earlier runs.
+    pub elapsed_ms: i64,
+    /// Cumulative split times, oldest first.
+    pub laps: Vec<i64>,
+}
+impl Stopwatch {
+    pub fn total_ms(&self, now: i64) -> i64 {
+        self.elapsed_ms
+            + self
+                .started_ms
+                .map(|s| now.saturating_sub(s).max(0))
+                .unwrap_or(0)
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum State {
@@ -37,6 +69,12 @@ pub struct Entry {
     /// Durable intent to remove an OS request before a paused timer may resume.
     #[serde(default)]
     pub pause_cleanup: bool,
+    /// Alert sound chosen when the timer was set; `None` uses the default sound.
+    #[serde(default)]
+    pub sound: Option<String>,
+    /// A fired timer or alarm whose sound is still playing until Stop.
+    #[serde(default)]
+    pub ringing: bool,
 }
 impl Entry {
     pub fn pausable(&self) -> bool {
@@ -52,12 +90,19 @@ impl Entry {
 struct Store {
     version: u32,
     entries: Vec<Entry>,
+    /// Default alert sound for new timers and alarms.
+    #[serde(default)]
+    sound: Option<String>,
+    #[serde(default)]
+    stopwatch: Stopwatch,
 }
 impl Default for Store {
     fn default() -> Self {
         Self {
             version: 1,
             entries: vec![],
+            sound: None,
+            stopwatch: Stopwatch::default(),
         }
     }
 }
@@ -66,6 +111,17 @@ struct Inner {
     task: Option<tokio::task::JoinHandle<()>>,
     scheduling: std::collections::HashSet<String>,
     cleaning: std::collections::HashSet<String>,
+    /// The ringing alert whose sound the host is currently looping: (entry id, sound).
+    ringing: Option<(String, Option<String>)>,
+}
+/// The newest ringing entry owns the speaker.
+fn ringing_alert(store: &Store) -> Option<(String, Option<String>)> {
+    store
+        .entries
+        .iter()
+        .filter(|e| e.ringing && !e.cancel_requested)
+        .max_by_key(|e| e.fired_ms.unwrap_or(0))
+        .map(|e| (e.id.clone(), e.sound.clone().or_else(|| store.sound.clone())))
 }
 #[derive(Clone)]
 pub struct Timers {
@@ -86,6 +142,7 @@ impl Timers {
                 task: None,
                 scheduling: Default::default(),
                 cleaning: Default::default(),
+                ringing: None,
             })),
             changed: Arc::new(Notify::new()),
             #[cfg(test)]
@@ -135,9 +192,16 @@ impl Timers {
                     || e.due_ms <= e.created_ms
                     || e.duration_ms
                         .is_some_and(|d| !(1000..=86_400_000).contains(&d))
+                    || e.sound.as_deref().is_some_and(|s| !valid_sound(s))
+                    || (e.ringing && e.fired_ms.is_none())
                 {
                     return Err("Invalid timer entry".into());
                 }
+            }
+            if store.sound.as_deref().is_some_and(|s| !valid_sound(s))
+                || store.stopwatch.laps.len() > MAX_LAPS
+            {
+                return Err("Invalid timer settings".into());
             }
             Ok(store)
         })
@@ -210,8 +274,13 @@ impl Timers {
         Ok(())
     }
     pub async fn shutdown(&self) {
-        if let Some(task) = self.inner.lock().await.task.take() {
+        let mut inner = self.inner.lock().await;
+        if let Some(task) = inner.task.take() {
             task.abort();
+        }
+        if inner.ringing.take().is_some() {
+            drop(inner);
+            let _ = self.ctx.host.alarm(AlarmOp::Stop).await;
         }
     }
     pub async fn entries(&self) -> Result<Vec<Entry>, String> {
@@ -222,12 +291,34 @@ impl Timers {
         Ok(entries)
     }
     pub async fn create(&self, query: &str, id: &str) -> Result<Value, String> {
+        self.create_with(query, id, None).await
+    }
+    /// Same grammar as search, with the alert sound picked on the Timers screen.
+    pub async fn create_with(
+        &self,
+        query: &str,
+        id: &str,
+        sound: Option<String>,
+    ) -> Result<Value, String> {
         uuid::Uuid::parse_str(id).map_err(|_| "Invalid timer identity")?;
         let activation_now = Local::now();
         let plan = reminder::parse(query, activation_now)
             .ok_or("Enter a valid future timer, alarm or reminder")?;
+        self.create_plan(plan, id, activation_now.timestamp_millis(), sound)
+            .await
+    }
+    async fn create_plan(
+        &self,
+        plan: reminder::Plan,
+        id: &str,
+        created_ms: i64,
+        sound: Option<String>,
+    ) -> Result<Value, String> {
         if plan.label.len() > 256 {
             return Err("Reminder label is too long".into());
+        }
+        if sound.as_deref().is_some_and(|s| !valid_sound(s)) {
+            return Err("Unknown alert sound".into());
         }
         self.start().await?;
         let mut inner = self.inner.lock().await;
@@ -266,7 +357,7 @@ impl Timers {
             id: id.into(),
             kind: plan.kind,
             label: plan.label,
-            created_ms: activation_now.timestamp_millis(),
+            created_ms,
             due_ms: plan.due_ms,
             duration_ms: plan.duration_ms,
             state: State::Pending,
@@ -275,6 +366,8 @@ impl Timers {
             cancel_requested: false,
             paused_remaining_ms: None,
             pause_cleanup: false,
+            sound,
+            ringing: false,
         };
         // Durability precedes host scheduling. Failure never acknowledges a lost timer.
         next.entries.push(e.clone());
@@ -464,9 +557,148 @@ impl Timers {
         inner.store = Some(next);
         drop(inner);
         self.changed.notify_one();
+        // Silence first: a failed OS cleanup must not leave a deleted alarm ringing.
+        self.sync_alarm().await;
         self.finish_cancel(id).await?;
         self.ctx.emit("background-tasks:changed", json!({}));
         Ok(json!({"ok":true,"keepOpen":true}))
+    }
+    /// Stop ringing: one alert, or every ringing alert when `id` is `None`.
+    pub async fn stop(&self, id: Option<&str>) -> Result<Value, String> {
+        let mut inner = self.inner.lock().await;
+        self.load(&mut inner).await?;
+        let mut next = inner.store.as_ref().unwrap().clone();
+        let mut changed = false;
+        for e in &mut next.entries {
+            if e.ringing && id.is_none_or(|id| id == e.id) {
+                e.ringing = false;
+                changed = true;
+            }
+        }
+        if changed {
+            self.save(&next).await?;
+            inner.store = Some(next);
+        }
+        drop(inner);
+        self.sync_alarm().await;
+        self.ctx.emit("background-tasks:changed", json!({}));
+        Ok(json!({"ok":true,"keepOpen":true}))
+    }
+    /// Stop a ringing alert and ring again after the snooze interval.
+    pub async fn snooze(&self, id: &str) -> Result<Value, String> {
+        let entry = {
+            let mut inner = self.inner.lock().await;
+            self.load(&mut inner).await?;
+            inner
+                .store
+                .as_ref()
+                .unwrap()
+                .entries
+                .iter()
+                .find(|e| e.id == id)
+                .cloned()
+                .ok_or("Timer no longer exists")?
+        };
+        self.stop(Some(id)).await?;
+        let now = Utc::now().timestamp_millis();
+        let plan = reminder::Plan {
+            kind: reminder::Kind::Timer,
+            label: entry.label,
+            due_ms: now + SNOOZE_MS,
+            duration_ms: Some(SNOOZE_MS),
+        };
+        self.create_plan(plan, &uuid::Uuid::new_v4().to_string(), now, entry.sound)
+            .await?;
+        Ok(json!({"ok":true,"keepOpen":true,"message":"Snoozed for 9 minutes"}))
+    }
+    pub async fn set_sound(&self, sound: &str) -> Result<Value, String> {
+        if !valid_sound(sound) {
+            return Err("Unknown alert sound".into());
+        }
+        let mut inner = self.inner.lock().await;
+        self.load(&mut inner).await?;
+        let mut next = inner.store.as_ref().unwrap().clone();
+        next.sound = Some(sound.into());
+        self.save(&next).await?;
+        inner.store = Some(next);
+        Ok(json!({"ok":true,"keepOpen":true}))
+    }
+    /// Play a sound once so it can be chosen by ear.
+    pub async fn preview(&self, sound: &str) -> Result<Value, String> {
+        if !valid_sound(sound) {
+            return Err("Unknown alert sound".into());
+        }
+        self.ctx
+            .host
+            .alarm(AlarmOp::Chime {
+                sound: Some(sound.into()),
+            })
+            .await?;
+        Ok(json!({"ok":true,"keepOpen":true}))
+    }
+    /// `toggle` starts or pauses, `lap` records a split, `reset` clears.
+    pub async fn stopwatch(&self, action: &str) -> Result<Value, String> {
+        let now = Utc::now().timestamp_millis();
+        let mut inner = self.inner.lock().await;
+        self.load(&mut inner).await?;
+        let mut next = inner.store.as_ref().unwrap().clone();
+        let sw = &mut next.stopwatch;
+        match action {
+            "toggle" => {
+                if let Some(started) = sw.started_ms.take() {
+                    sw.elapsed_ms += now.saturating_sub(started).max(0);
+                } else {
+                    sw.started_ms = Some(now);
+                }
+            }
+            "lap" => {
+                if sw.started_ms.is_none() {
+                    return Err("Start the stopwatch first".into());
+                }
+                if sw.laps.len() >= MAX_LAPS {
+                    sw.laps.remove(0);
+                }
+                let total = sw.total_ms(now);
+                sw.laps.push(total);
+            }
+            "reset" => *sw = Stopwatch::default(),
+            _ => return Err("Unknown stopwatch action".into()),
+        }
+        self.save(&next).await?;
+        inner.store = Some(next);
+        Ok(json!({"ok":true,"keepOpen":true}))
+    }
+    /// Everything the Timers screen renders: schedules, default sound and stopwatch.
+    pub async fn state(&self) -> Result<Value, String> {
+        let entries = self.entries().await?;
+        let inner = self.inner.lock().await;
+        let store = inner.store.as_ref().unwrap();
+        Ok(json!({
+            "entries": entries,
+            "sound": store.sound,
+            "stopwatch": store.stopwatch,
+            "now": Utc::now().timestamp_millis(),
+        }))
+    }
+    /// Bring the host speaker in line with the durable ringing state.
+    async fn sync_alarm(&self) {
+        let mut inner = self.inner.lock().await;
+        let Some(store) = inner.store.as_ref() else {
+            return;
+        };
+        let wanted = ringing_alert(store);
+        if wanted == inner.ringing {
+            return;
+        }
+        inner.ringing = wanted.clone();
+        drop(inner);
+        let op = match wanted {
+            Some((_, sound)) => AlarmOp::Ring { sound },
+            None => AlarmOp::Stop,
+        };
+        if let Err(error) = self.ctx.host.alarm(op).await {
+            log::warn!("Timer alarm sound failed: {error}");
+        }
     }
     async fn finish_cancel(&self, id: &str) -> Result<(), String> {
         let mut inner = self.inner.lock().await;
@@ -550,6 +782,7 @@ impl Timers {
                     .is_none_or(|f| now.saturating_sub(f) < 43_200_000)
         });
         let mut due = Vec::new();
+        let mut silenced = false;
         for e in &mut next.entries {
             if !e.cancel_requested
                 && e.state == State::Pending
@@ -559,10 +792,20 @@ impl Timers {
             {
                 e.state = State::Fired;
                 e.fired_ms = Some(now);
+                // Timers and alarms ring until stopped; reminders chime once.
+                e.ringing = e.kind != reminder::Kind::Reminder
+                    && now.saturating_sub(e.due_ms) <= FRESH_MS;
                 due.push(e.clone());
+            } else if e.ringing
+                && e
+                    .fired_ms
+                    .is_some_and(|f| now.saturating_sub(f) >= RING_LIMIT_MS)
+            {
+                e.ringing = false;
+                silenced = true;
             }
         }
-        if !due.is_empty() || next.entries.len() != old.entries.len() {
+        if !due.is_empty() || silenced || next.entries.len() != old.entries.len() {
             // Claim durably before delivery: at most once, including restart.
             self.save(&next).await?;
             inner.store = Some(next.clone());
@@ -593,10 +836,33 @@ impl Timers {
                     && !inner.scheduling.contains(&e.id)
                     && e.fired_ms.is_none()
             })
-            .map(|e| e.due_ms.saturating_sub(now).max(1) as u64)
+            .map(|e| e.due_ms.saturating_sub(now).max(1))
+            .chain(next.entries.iter().filter(|e| e.ringing).map(|e| {
+                (e.fired_ms.unwrap_or(now) + RING_LIMIT_MS)
+                    .saturating_sub(now)
+                    .max(1)
+            }))
             .min()
             .unwrap_or(60_000)
-            .min(60_000);
+            .min(60_000) as u64;
+        let ring = due.iter().any(|e| e.ringing);
+        let chime = due
+            .iter()
+            .find(|e| e.kind == reminder::Kind::Reminder && now.saturating_sub(e.due_ms) <= FRESH_MS)
+            .map(|e| e.sound.clone().or_else(|| next.sound.clone()));
+        drop(inner);
+        if ring {
+            // A real alarm: bring Tezbar forward on the Timers screen with Stop at hand.
+            if let Err(error) = self.ctx.host.surface(SurfaceOp::ShowLauncher).await {
+                log::info!("Timer could not show the launcher: {error}");
+            }
+            self.ctx.emit("app:open-surface", json!("timers"));
+        } else if let Some(sound) = chime {
+            if let Err(error) = self.ctx.host.alarm(AlarmOp::Chime { sound }).await {
+                log::warn!("Reminder chime failed: {error}");
+            }
+        }
+        self.sync_alarm().await;
         Ok(Duration::from_millis(ms))
     }
 }
@@ -646,12 +912,14 @@ mod tests {
             cancel_requested: false,
             paused_remaining_ms: None,
             pause_cleanup: false,
+            sound: None,
+            ringing: false,
         }
     }
     async fn seed(t: &Timers, entries: Vec<Entry>) {
         let store = Store {
-            version: 1,
             entries,
+            ..Store::default()
         };
         t.save(&store).await.unwrap();
         t.inner.lock().await.store = Some(store);
@@ -918,17 +1186,15 @@ mod tests {
         e.duration_ms = None;
         let id = e.id.clone();
         let mut legacy = json!(Store {
-            version: 1,
-            entries: vec![e]
+            entries: vec![e],
+            ..Store::default()
         });
-        legacy["entries"][0]
-            .as_object_mut()
-            .unwrap()
-            .remove("paused_remaining_ms");
-        legacy["entries"][0]
-            .as_object_mut()
-            .unwrap()
-            .remove("pause_cleanup");
+        for key in ["paused_remaining_ms", "pause_cleanup", "sound", "ringing"] {
+            legacy["entries"][0].as_object_mut().unwrap().remove(key);
+        }
+        for key in ["sound", "stopwatch"] {
+            legacy.as_object_mut().unwrap().remove(key);
+        }
         std::fs::create_dir_all(t.path.parent().unwrap()).unwrap();
         std::fs::write(&t.path, serde_json::to_vec(&legacy).unwrap()).unwrap();
         assert_eq!(t.entries().await.unwrap()[0].state, State::Pending);
@@ -1259,7 +1525,13 @@ mod tests {
         e.scheduled = true;
         seed(&t, vec![e]).await;
         t.reconcile_at(now).await.unwrap();
-        assert!(host.calls.lock().unwrap().is_empty());
+        // The OS owns the banner; Tezbar only adds its own ringing, never a second banner.
+        assert!(!host
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.starts_with("notify:")));
         t.reconcile_at(now + 43_200_000).await.unwrap();
         assert!(t
             .inner
@@ -1270,6 +1542,140 @@ mod tests {
             .unwrap()
             .entries
             .is_empty());
+        assert_eq!(host.alarms.lock().unwrap().last(), Some(&AlarmOp::Stop));
+    }
+    #[tokio::test]
+    async fn fired_timer_rings_with_its_sound_until_stopped_and_shows_timers() {
+        let (_dir, t, host) = fixture();
+        let now = Utc::now().timestamp_millis();
+        let mut e = entry(now, -500);
+        e.sound = Some("Glass".into());
+        let id = e.id.clone();
+        seed(&t, vec![e]).await;
+        t.reconcile_at(now).await.unwrap();
+        t.reconcile_at(now + 1000).await.unwrap();
+        assert_eq!(
+            *host.alarms.lock().unwrap(),
+            vec![AlarmOp::Ring {
+                sound: Some("Glass".into())
+            }],
+            "one ring, not restarted by later reconciles"
+        );
+        assert!(host
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c == "surface:ShowLauncher"));
+        assert!(host
+            .events
+            .lock()
+            .unwrap()
+            .contains(&("app:open-surface".into(), json!("timers"))));
+        assert!(t.entries().await.unwrap()[0].ringing);
+        t.stop(Some(&id)).await.unwrap();
+        assert_eq!(host.alarms.lock().unwrap().last(), Some(&AlarmOp::Stop));
+        let e = t.entries().await.unwrap().remove(0);
+        assert!(!e.ringing && e.fired_ms.is_some());
+        t.shutdown().await;
+    }
+    #[tokio::test]
+    async fn ringing_stops_by_itself_and_missed_or_reminder_alerts_never_ring() {
+        let (_dir, t, host) = fixture();
+        let now = Utc::now().timestamp_millis();
+        let fresh = entry(now, -500);
+        let missed = entry(now, -(FRESH_MS + 5000));
+        let mut reminder = entry(now, -500);
+        reminder.kind = reminder::Kind::Reminder;
+        let (fresh_id, missed_id, reminder_id) =
+            (fresh.id.clone(), missed.id.clone(), reminder.id.clone());
+        seed(&t, vec![fresh, missed, reminder]).await;
+        t.reconcile_at(now).await.unwrap();
+        let ringing = |entries: &[Entry], id: &str| entries.iter().find(|e| e.id == id).unwrap().ringing;
+        let entries = t.inner.lock().await.store.as_ref().unwrap().entries.clone();
+        assert!(ringing(&entries, &fresh_id));
+        assert!(!ringing(&entries, &missed_id));
+        assert!(!ringing(&entries, &reminder_id));
+        t.reconcile_at(now + RING_LIMIT_MS).await.unwrap();
+        let entries = t.inner.lock().await.store.as_ref().unwrap().entries.clone();
+        assert!(!ringing(&entries, &fresh_id));
+        assert_eq!(host.alarms.lock().unwrap().last(), Some(&AlarmOp::Stop));
+        // A reminder on its own chimes once with its sound and never opens the launcher.
+        let (_dir, t, host) = fixture();
+        let mut reminder = entry(now, -500);
+        reminder.kind = reminder::Kind::Reminder;
+        reminder.sound = Some("Ping".into());
+        seed(&t, vec![reminder]).await;
+        t.reconcile_at(now).await.unwrap();
+        assert_eq!(
+            *host.alarms.lock().unwrap(),
+            vec![AlarmOp::Chime {
+                sound: Some("Ping".into())
+            }]
+        );
+        assert!(!host.calls.lock().unwrap().iter().any(|c| c.starts_with("surface:")));
+    }
+    #[tokio::test]
+    async fn dismissing_a_ringing_alarm_silences_it_and_snooze_rings_again_later() {
+        let (_dir, t, host) = fixture();
+        let now = Utc::now().timestamp_millis();
+        let a = entry(now, -500);
+        let b = entry(now, -500);
+        let (a_id, b_id) = (a.id.clone(), b.id.clone());
+        seed(&t, vec![a, b]).await;
+        t.reconcile_at(now).await.unwrap();
+        t.remove(&a_id, true).await.unwrap();
+        assert!(matches!(
+            host.alarms.lock().unwrap().last(),
+            Some(AlarmOp::Ring { .. })
+        ), "the other alarm keeps ringing");
+        t.snooze(&b_id).await.unwrap();
+        assert_eq!(host.alarms.lock().unwrap().last(), Some(&AlarmOp::Stop));
+        t.shutdown().await;
+        let entries = t.entries().await.unwrap();
+        let snoozed = entries.iter().find(|e| e.fired_ms.is_none()).unwrap();
+        assert_eq!(snoozed.duration_ms, Some(SNOOZE_MS));
+        assert!(snoozed.due_ms >= now + SNOOZE_MS);
+    }
+    #[tokio::test]
+    async fn sound_choice_and_stopwatch_persist() {
+        let (_dir, t, host) = fixture();
+        assert!(t.set_sound("../../etc/passwd").await.is_err());
+        t.set_sound("Submarine").await.unwrap();
+        t.preview("Ping").await.unwrap();
+        assert_eq!(
+            host.alarms.lock().unwrap().last(),
+            Some(&AlarmOp::Chime {
+                sound: Some("Ping".into())
+            })
+        );
+        t.stopwatch("toggle").await.unwrap();
+        t.stopwatch("lap").await.unwrap();
+        t.stopwatch("toggle").await.unwrap();
+        assert!(t.stopwatch("lap").await.is_err());
+        let restarted = Timers::new(t.ctx.clone());
+        let state = restarted.state().await.unwrap();
+        assert_eq!(state["sound"], "Submarine");
+        assert!(state["stopwatch"]["started_ms"].is_null());
+        assert_eq!(state["stopwatch"]["laps"].as_array().unwrap().len(), 1);
+        restarted.stopwatch("reset").await.unwrap();
+        let state = restarted.state().await.unwrap();
+        assert_eq!(state["stopwatch"], json!(Stopwatch::default()));
+        // The chosen default applies to alarms set without an explicit sound.
+        let id = uuid::Uuid::new_v4().to_string();
+        restarted
+            .create_with("timer 10 minutes", &id, None)
+            .await
+            .unwrap();
+        restarted.shutdown().await;
+        let store = restarted.inner.lock().await.store.clone().unwrap();
+        let mut ringing = store.clone();
+        ringing.entries[0].fired_ms = Some(1);
+        ringing.entries[0].ringing = true;
+        assert_eq!(
+            ringing_alert(&ringing),
+            Some((id, Some("Submarine".into())))
+        );
     }
     #[tokio::test]
     async fn cancel_and_dismiss_are_fenced() {
@@ -1363,7 +1769,6 @@ mod recovery_tests {
         let now = Utc::now().timestamp_millis();
         let id = uuid::Uuid::new_v4().to_string();
         let store = Store {
-            version: 1,
             entries: vec![Entry {
                 id: id.clone(),
                 kind: reminder::Kind::Timer,
@@ -1377,7 +1782,10 @@ mod recovery_tests {
                 cancel_requested: false,
                 paused_remaining_ms: None,
                 pause_cleanup: false,
+                sound: None,
+                ringing: false,
             }],
+            ..Store::default()
         };
         t.save(&store).await.unwrap();
         host.timer_notification_ids

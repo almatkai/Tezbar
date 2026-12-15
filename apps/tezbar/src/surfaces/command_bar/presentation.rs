@@ -199,7 +199,7 @@ pub fn instant_rows(query: &str) -> Vec<Row> {
     }
     rows
 }
-pub(super) fn duration_label(ms: i64) -> String {
+pub(crate) fn duration_label(ms: i64) -> String {
     let seconds = ms.max(0) as f64 / 1000.;
     let hours = (seconds / 3600.).floor() as u64;
     let minutes = (seconds / 60.).floor() as u64 % 60;

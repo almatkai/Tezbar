@@ -10,8 +10,9 @@ actions!(
     ]
 );
 /// Presses that no focusable control claimed (text fields focus and prevent
-/// default) ask the window owner to arm a move.
-fn arm_window_move(_: &MouseDownEvent, w: &mut Window, cx: &mut App) {
+/// default) ask the window owner to arm a move. Screens with their own chrome
+/// attach it to empty regions (`.on_mouse_down(MouseButton::Left, arm_window_move)`).
+pub fn arm_window_move(_: &MouseDownEvent, w: &mut Window, cx: &mut App) {
     if !w.default_prevented() {
         w.dispatch_action(Box::new(ArmWindowMove), cx);
     }

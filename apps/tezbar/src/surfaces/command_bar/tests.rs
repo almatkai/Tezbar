@@ -995,6 +995,34 @@ fn answer_stream_uses_preinstalled_subscription_and_hide_discards_updates(cx: &m
     assert!(!view.read_with(cx, |v, _| v.answer_text.ends_with("late")));
 }
 #[gpui::test]
+fn save_shortcut_files_generated_password_in_vault(cx: &mut TestAppContext) {
+    let _rt = runtime(cx);
+    cx.update(|cx| tezbar_ui::text_input::bind_keys(cx));
+    let adapter = Arc::new(Fixture::default());
+    let (relay, _rx) = Relay::new();
+    let (view, cx) =
+        cx.add_window_view(|w, cx| Launcher::with_adapter(adapter, relay, None, w, cx));
+    cx.update(|w, cx| {
+        view.update(cx, |v, cx| {
+            seed(v, vec![]);
+            v.input.focus_handle(cx).focus(w, cx);
+            v.card_message("e34}yvivHhjPD{NJ!EMR".into(), Some("password".into()), 9000, cx);
+        })
+    });
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-s" } else { "ctrl-s" });
+    cx.run_until_parked();
+    view.read_with(cx, |v, _| {
+        let nav = v.navigation.as_ref().expect("navigated");
+        assert_eq!(nav.surface, Surface::Vault);
+        assert_eq!(
+            nav.payload,
+            Payload::VaultSeed(super::navigation::SecretText("e34}yvivHhjPD{NJ!EMR".into()))
+        );
+        assert!(!format!("{:?}", nav.payload).contains("e34}"));
+        assert!(v.notice.is_none());
+    });
+}
+#[gpui::test]
 fn password_result_expires_and_releases_document_text(cx: &mut TestAppContext) {
     let _rt = runtime(cx);
     let adapter = Arc::new(Fixture::default());
@@ -2639,7 +2667,7 @@ fn timer_rows_are_typed_ephemeral_and_never_pinnable() {
     assert!(matches!(&row.action,Action::CreateTimer{query,..} if query=="timer 10 minutes"));
     assert!(presentation::instant_rows("timer").is_empty());
     assert!(!presentation::menu(row).iter().any(|(_,action)|matches!(action,presentation::RowAction::Pin)));
-    let e=tezbar_core::timers::Entry{id:uuid::Uuid::new_v4().to_string(),kind:tezbar_core::instant::reminder::Kind::Reminder,label:"Stretch".into(),created_ms:1,due_ms:2,duration_ms:None,state:tezbar_core::timers::State::Fired,fired_ms:Some(2),scheduled:false,cancel_requested:false,paused_remaining_ms:None,pause_cleanup:false};
+    let e=tezbar_core::timers::Entry{id:uuid::Uuid::new_v4().to_string(),kind:tezbar_core::instant::reminder::Kind::Reminder,label:"Stretch".into(),created_ms:1,due_ms:2,duration_ms:None,state:tezbar_core::timers::State::Fired,fired_ms:Some(2),scheduled:false,cancel_requested:false,paused_remaining_ms:None,pause_cleanup:false,sound:None,ringing:false};
     let list=presentation::timer_rows(json!([e])).unwrap();assert!(!list[0].pinnable());
     assert!(matches!(list[0].action,Action::DismissTimer{..}));
 }
@@ -2763,4 +2791,64 @@ fn timer_fallback_notice_survives_permission_focus_hide_and_is_neutral(cx: &mut 
     assert!(view.read_with(cx,|v,_|v.notice.as_ref().is_some_and(|n|n.contains("Only while"))));
     assert!(view.read_with(cx,|v,_|v.error.is_none()));
     assert_eq!(view.read_with(cx,|v,_|v.model.input.clone()),"timers");
+}
+
+#[gpui::test]
+fn failed_command_message_expires_and_does_not_survive_hide(cx: &mut TestAppContext) {
+    let _runtime = runtime(cx);
+    let adapter = Arc::new(Fixture::default());
+    let (relay, _rx) = Relay::new();
+    let (view, cx) =
+        cx.add_window_view(|w, cx| Launcher::with_adapter(adapter.clone(), relay, None, w, cx));
+    cx.update(|w, cx| {
+        view.update(cx, |v, cx| {
+            seed(v, vec![Row::command("git-root", "Git: Copy Repo Root")]);
+            v.model.error = Some("not a git repository".into());
+            v.dispatch(Input::Tick, cx);
+            assert_eq!(v.error.as_deref(), Some("not a git repository"));
+            // Esc on an empty query hides; the failure must not come back on the next open.
+            v.hide(w, cx);
+            assert!(v.error.is_none() && v.model.error.is_none());
+            v.show(w, cx);
+            assert!(v.error.is_none());
+            v.model.error = Some("still failing".into());
+            v.dispatch(Input::Tick, cx);
+            assert!(v.error.is_some());
+        })
+    });
+    cx.executor()
+        .advance_clock(Duration::from_millis(MODEL_ERROR_MS + 1));
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.error.is_none() && v.model.error.is_none()));
+}
+#[gpui::test]
+fn pin_shortcut_works_right_after_the_focused_pin_is_removed(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let adapter = Arc::new(Fixture::default());
+    let (relay, _rx) = Relay::new();
+    let (view, cx) =
+        cx.add_window_view(|w, cx| Launcher::with_adapter(adapter.clone(), relay, None, w, cx));
+    view.update(cx, |v, _| {
+        seed(v, vec![Row::command("home", "Home")]);
+        ui_state::insert_pin(&mut v.state.pins, &Row::command("first", "First"), None);
+        ui_state::insert_pin(&mut v.state.pins, &Row::command("second", "Second"), None);
+        // Unpin the first: "Second" now sits in slot ⌥1.
+        v.state.pins.remove(0);
+        ui_state::normalize_pins(&mut v.state.pins);
+    });
+    // The pressed pin owned focus and is gone, as after dragging it to the trash.
+    let orphan = cx.update(|_, cx| cx.focus_handle());
+    cx.update(|w, cx| orphan.focus(w, cx));
+    drop(orphan);
+    cx.run_until_parked();
+    adapter.calls.lock().unwrap().clear();
+    cx.simulate_keystrokes("alt-1");
+    settle(&rt, cx);
+    let calls = adapter.calls.lock().unwrap().clone();
+    assert!(
+        calls.iter().any(|(channel, args)| channel == "search:execute"
+            && serde_json::to_string(args).unwrap().contains("second")),
+        "⌥1 must run the pin now in slot 1 without reopening: {calls:?}"
+    );
+    assert!(cx.update(|w, cx| view.read(cx).input.focus_handle(cx).is_focused(w)));
 }

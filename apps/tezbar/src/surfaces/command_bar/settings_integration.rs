@@ -46,6 +46,9 @@ impl Launcher {
                 OnboardingEffect::Finished => {
                     let _ = this.relay.send(Event::OnboardingFinished(view.entity_id()));
                 }
+                OnboardingEffect::Hide => {
+                    let _ = this.relay.send(Event::Hide);
+                }
                 OnboardingEffect::Settings(effect) => {
                     let origin = view.read(cx).content.entity_id();
                     let _ = this

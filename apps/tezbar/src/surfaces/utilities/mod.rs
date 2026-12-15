@@ -116,6 +116,13 @@ pub enum Action {
     NoteList(bool),
     TimerRequest(UtilityRequest),
     TimerMenu,
+    /// Timers: Timer, Alarm or Stopwatch tab by index.
+    TimerTab(usize),
+    TimerSoundMenu,
+    /// Timers: choose (and hear) the default alert sound.
+    TimerSound(String),
+    /// Timers: start a preset, in the search grammar.
+    TimerStart(String),
 }
 #[derive(Clone)]
 enum Completion {
@@ -130,6 +137,8 @@ enum Completion {
     Vault(vault::Completion),
     Timers(u64),
     TimerMutation,
+    /// Reports only failures (sound previews).
+    TimerQuiet,
     Simple,
 }
 struct Job {
@@ -376,8 +385,8 @@ impl Utilities {
         }
         self.epoch += 1;
         self.clipboard_ui = Default::default();
-        self.timers.query.clear();
-        self.timers.menu = None;
+        self.timers_search(String::new());
+        self.timers.sound_menu = None;
         self.confirmation = None;
         self.note_actions = None;
         self.fields.clear();
@@ -387,7 +396,7 @@ impl Utilities {
         let vault = self.surface == Surface::Vault;
         let placeholder = match self.surface {
             Surface::Clipboard => "Search clipboard history…",
-            Surface::Timers => "Filter timers",
+            Surface::Timers => self.timers_placeholder(),
             Surface::Notes => "Search notes...",
             Surface::Snippets => "Search snippets…",
             Surface::Emoji => "Search emojis by name, mood, or slang...",
@@ -420,6 +429,10 @@ impl Utilities {
         if let Payload::Vault { item_id } = &navigation.payload {
             self.vault.requested = Some(item_id.clone());
         }
+        let vault_seed = match &navigation.payload {
+            Payload::VaultSeed(secret) => Some(secret.0.clone()),
+            _ => None,
+        };
         if self.surface == Surface::Vault {
             self.vault.query.clear();
             self.vault.kind = None;
@@ -428,6 +441,8 @@ impl Utilities {
                 if let Some(d) = &mut self.vault.model.draft {
                     d.clipboard_entry_id = Some(id);
                 }
+            } else if let Some(secret) = vault_seed {
+                self.vault.model.paste_draft(secret);
             }
         }
         self.set_visible(true, window, cx);
@@ -509,7 +524,11 @@ impl Utilities {
         if self.timer.is_some() {
             return;
         }
-        let delay = if self.visible && self.surface == Surface::Timers { 1000 } else { 80 };
+        let delay = match (self.visible, &self.surface) {
+            (true, Surface::Timers) if self.timers_fast() => 50,
+            (true, Surface::Timers) => 1000,
+            _ => 80,
+        };
         self.timer = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -691,7 +710,12 @@ impl Utilities {
                 }
             }
             Completion::Vault(c) => self.vault_complete(c, r, cx),
-            Completion::Timers(g) => self.timers_complete(g, r),
+            Completion::Timers(g) => self.timers_complete(g, r, cx),
+            Completion::TimerQuiet => {
+                if let Err(e) = r.and_then(success) {
+                    self.error = Some(e);
+                }
+            }
             Completion::TimerMutation => {
                 self.timers.busy = false;
                 self.message = r.as_ref().ok().and_then(|v| v["message"].as_str()).map(str::to_owned);
@@ -707,11 +731,7 @@ impl Utilities {
     }
     fn search_changed(&mut self, q: String, cx: &mut Context<Self>) {
         match self.surface {
-            Surface::Timers => {
-                self.timers.query = q;
-                self.timers.selected = 0;
-                self.timers.menu = None;
-            }
+            Surface::Timers => self.timers_search(q),
             Surface::Clipboard => {
                 if let Some(e) = self.clipboard.set_query(q) {
                     self.clipboard_effect(e, cx);

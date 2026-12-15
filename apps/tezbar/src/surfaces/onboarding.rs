@@ -29,6 +29,8 @@ impl Step {
 }
 pub enum OnboardingEffect {
     Finished,
+    /// Esc with nothing left to cancel: hide the window, keeping setup where it was.
+    Hide,
     Settings(super::settings::SettingsEffect),
 }
 impl EventEmitter<OnboardingEffect> for Onboarding {}
@@ -362,11 +364,15 @@ impl Onboarding {
         }
         self.practice.focus_handle(cx).focus(w, cx);
     }
-    fn key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
+    /// Whether keyboard focus is anywhere inside onboarding (its own keys reach `key`).
+    pub(crate) fn owns_focus(&self, w: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(w, cx)
+    }
+    pub(crate) fn key(&mut self, e: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         if e.is_held {
             return;
         }
-        if self.splash && !self.recording {
+        if self.splash && !self.recording && e.keystroke.key != "escape" {
             self.splash = false;
             w.focus(&self.focus, cx);
             cx.stop_propagation();
@@ -403,7 +409,9 @@ impl Onboarding {
             && self.practice.read(cx).marked_range.is_none()
         {
             let key = e.keystroke.key.as_str();
-            if key == "escape" {
+            if key == "escape"
+                && (self.practice_terminal || !self.practice.read(cx).content.is_empty())
+            {
                 self.practice_terminal = false;
                 self.practice_cwd = None;
                 self.practice.update(cx, |v, cx| v.set_text("", w, cx));
@@ -476,6 +484,11 @@ impl Onboarding {
             if let Some(hotkey) = super::settings::view::accelerator(&e.keystroke) {
                 self.save_hotkey(hotkey, cx);
             }
+            return;
+        }
+        if e.keystroke.key == "escape" && !e.keystroke.modifiers.modified() {
+            cx.emit(OnboardingEffect::Hide);
+            cx.stop_propagation();
             return;
         }
         if e.keystroke.key == "tab" {
@@ -813,6 +826,8 @@ impl Render for Onboarding {
             .border_color(t.hairline)
             .px(px(12.))
             .py(px(20.))
+            // Empty rail space drags the window, like header chrome on other screens.
+            .on_mouse_down(MouseButton::Left, controls::arm_window_move)
             .child(
                 div()
                     .flex()
@@ -1075,6 +1090,7 @@ impl Render for Onboarding {
         let last = self.step + 1 == self.steps.len();
         let done = self.step_done(step, cx);
         let footer = div().debug_selector(|| "onboarding-footer".into())
+            .on_mouse_down(MouseButton::Left, controls::arm_window_move)
             .flex()
             .items_center()
             .justify_between()
@@ -1277,6 +1293,44 @@ mod tests {
             fixture.config.lock().unwrap()["hasCompletedOnboarding"],
             true
         );
+    }
+    // Real keystrokes on an embedded settings step: the focused settings panel must not
+    // swallow ⌘↵ (Continue) or Esc (hide the window).
+    #[gpui::test]
+    fn settings_step_keeps_continue_and_escape_shortcuts(cx: &mut TestAppContext) {
+        let rt = runtime(cx);
+        let fixture = Arc::new(Fixture {
+            config: Mutex::new(json!({})),
+            ..Default::default()
+        });
+        let store = SettingsStore::new(fixture);
+        let hides = std::rc::Rc::new(std::cell::Cell::new(0));
+        let count = hides.clone();
+        let (view, cx) = cx.add_window_view(|w, cx| {
+            let mut v = Onboarding::new(store, &UiState::default(), true, w, cx);
+            let sub = cx.subscribe(&cx.entity(), move |_, _, e: &OnboardingEffect, _| {
+                if matches!(e, OnboardingEffect::Hide) {
+                    count.set(count.get() + 1)
+                }
+            });
+            v._subscriptions.push(sub);
+            v
+        });
+        cx.update(|w, cx| {
+            view.update(cx, |v, cx| {
+                v.activate(w, cx);
+                v.go(2, w, cx);
+                v.go(3, w, cx);
+            })
+        });
+        settle(&rt, cx);
+        assert_eq!(view.read_with(cx, |v, _| v.steps[v.step]), Step::Knowledge);
+        cx.simulate_keystrokes(if cfg!(target_os = "macos") { "cmd-enter" } else { "ctrl-enter" });
+        settle(&rt, cx);
+        assert_eq!(view.read_with(cx, |v, _| v.steps[v.step]), Step::Permissions);
+        cx.simulate_keystrokes("escape");
+        settle(&rt, cx);
+        assert_eq!(hides.get(), 1);
     }
     #[gpui::test]
     fn late_initialization_cannot_replace_a_new_native_shortcut(cx: &mut TestAppContext) {

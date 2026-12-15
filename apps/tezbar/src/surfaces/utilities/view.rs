@@ -330,7 +330,7 @@ impl Utilities {
                     }
                 }
             }
-            Action::Delete if self.surface == Surface::Timers => self.timers_action(a, cx),
+            Action::Delete if self.surface == Surface::Timers => self.timers_action(a, w, cx),
             Action::Delete | Action::Clear => {
                 self.confirmation = Some((a, self.confirmation_keys()))
             }
@@ -353,7 +353,7 @@ impl Utilities {
     fn dispatch(&mut self, a: Action, w: &mut Window, cx: &mut Context<Self>) {
         match self.surface {
             Surface::Clipboard => self.clipboard_action(a, cx),
-            Surface::Timers => self.timers_action(a, cx),
+            Surface::Timers => self.timers_action(a, w, cx),
             Surface::Snippets => self.snippet_action(a, w, cx),
             Surface::Notes => self.note_action(a, w, cx),
             Surface::Vault => self.vault_action(a, w, cx),
@@ -991,9 +991,12 @@ impl Utilities {
         }))
     }
     fn footer_hints(&self, t: tokens::Tokens) -> Vec<Div> {
+        let timer_hints;
         let hints: &[(&str, &str)] = match self.surface {
-            Surface::Timers if self.rows().is_empty() => &[("Esc", "Back")],
-            Surface::Timers => &[("↵", self.timers_action_label(true)), ("⌘ ⌫", self.timers_action_label(false)), ("⌘ K", "Actions"), ("Esc", "Back")],
+            Surface::Timers => {
+                timer_hints = self.timers_hints();
+                &timer_hints
+            }
             Surface::Clipboard => &[
                 ("↵", "Copy"),
                 ("P", "Pin"),
@@ -2185,14 +2188,7 @@ impl Render for Utilities {
                 .text_color(t.text3)
                 .overflow_hidden()
                 .px(px(20. * t.zoom))
-                .py(px(16. * t.zoom))
-                .child(
-                    div()
-                        .mb(px(12. * t.zoom))
-                        .text_size(px(12. * t.zoom))
-                        .text_color(t.text3)
-                        .child("Release notes for your Tezbar version."),
-                );
+                .py(px(16. * t.zoom));
             body = match &self.release.model.state {
                 tezbar_update::notes::State::Ready(n) => body
                     .when(n.body.trim().is_empty(), |d| {
@@ -2446,10 +2442,15 @@ impl Render for Utilities {
                 }
                 body = body.child(tabs);
             }
+            if self.surface == Surface::Timers {
+                body = body.child(self.timers_header(cx, t));
+            }
             let rows = self.rows();
             let count = rows.len();
             let mut split = div().flex().flex_1().min_h_0().gap(px(12. * t.zoom));
-            if count == 0 {
+            if self.surface == Surface::Timers {
+                split = split.child(self.timers_content(cx, t));
+            } else if count == 0 {
                 if self.surface == Surface::Vault {
                     let filtered = !self.vault.query.trim().is_empty() || self.vault.kind.is_some();
                     split = split.items_center().justify_center().child(
@@ -2489,7 +2490,6 @@ impl Render for Utilities {
                         "Loading…"
                     } else {
                         match self.surface {
-                            Surface::Timers=>timers::EMPTY,
                             Surface::Clipboard=>"Clipboard is empty",
                             Surface::Snippets=>"No snippets match your search.",
                             Surface::Notes=>"No notes found",
@@ -2503,8 +2503,6 @@ impl Render for Utilities {
                     },
                 ));
                 }
-            } else if self.surface == Surface::Timers {
-                split = split.child(self.timers_list(cx, t));
             } else if self.surface == Surface::Emoji {
                 let visible = self.emoji.visible();
                 let mut sections: Vec<(String, Vec<(usize, String)>)> = Vec::new();

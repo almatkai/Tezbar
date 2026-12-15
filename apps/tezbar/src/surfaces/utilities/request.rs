@@ -55,6 +55,18 @@ pub enum UtilityRequest {
         id: String,
         fired: bool,
     },
+    /// Set a timer or alarm from the Timers screen, in the search grammar.
+    StartTimer {
+        query: String,
+        id: String,
+        sound: Option<String>,
+    },
+    /// Stop one ringing alert, or all of them.
+    StopTimer(Option<String>),
+    SnoozeTimer(String),
+    SetTimerSound(String),
+    PreviewTimerSound(String),
+    Stopwatch(&'static str),
     Open(String),
 }
 impl std::fmt::Debug for UtilityRequest {
@@ -112,7 +124,15 @@ impl UtilityRequest {
             Self::Permissions => ("permissions:snapshot", vec![]),
             Self::Permission(id) => ("permissions:request", vec![json!(id)]),
             Self::BackgroundTasks => ("background-tasks:list", vec![]),
-            Self::Timers => ("timers:list", vec![]),
+            Self::Timers => ("timers:state", vec![]),
+            Self::StartTimer { query, id, sound } => {
+                ("timers:start", vec![json!(query), json!(id), json!(sound)])
+            }
+            Self::StopTimer(id) => ("timers:stop", id.map(|id| vec![json!(id)]).unwrap_or_default()),
+            Self::SnoozeTimer(id) => ("timers:snooze", vec![json!(id)]),
+            Self::SetTimerSound(sound) => ("timers:set-sound", vec![json!(sound)]),
+            Self::PreviewTimerSound(sound) => ("timers:preview-sound", vec![json!(sound)]),
+            Self::Stopwatch(action) => ("timers:stopwatch", vec![json!(action)]),
             Self::PauseTimer(id) => ("timers:pause", vec![json!(id)]),
             Self::ResumeTimer(id) => ("timers:resume", vec![json!(id)]),
             Self::DeleteTimer { id, fired } => (

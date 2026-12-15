@@ -1,4 +1,5 @@
 //! Portable desktop implementation. Nothing starts until explicitly called by a host.
+pub mod alarm;
 pub mod input;
 pub mod layout;
 pub mod notifications;

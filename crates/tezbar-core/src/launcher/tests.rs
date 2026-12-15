@@ -306,6 +306,44 @@ async fn settings_shortcut_failure_is_atomic_and_toggles_preserve_concurrent_key
     core.shutdown().await.unwrap();
 }
 #[tokio::test]
+async fn snippet_search_result_pastes_into_the_previous_app() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = Arc::new(crate::host::TestHost {
+        allow_interaction: true,
+        desktop: true,
+        ..Default::default()
+    });
+    let ctx = CoreContext::new(profile(dir.path()).paths, Some(host));
+    let search = ctx.paths.data_dir.join("search");
+    std::fs::create_dir_all(&search).unwrap();
+    write_json_atomic(&search.join("snippets.json"),&json!({"snippets":[{"id":"snippet:user:ip","trigger":"ip","body":"ipconfig getifaddr en0","createdAt":1}]})).unwrap();
+    let calls = Arc::new(Mutex::new(vec![]));
+    let sink = calls.clone();
+    ctx.set_router(Arc::new(move |c, a| {
+        let sink = sink.clone();
+        Box::pin(async move {
+            sink.lock().unwrap().push((c, a));
+            Ok(json!({"ok":true,"message":"Pasted text"}))
+        })
+    }))
+    .unwrap();
+    let core = LauncherCore::new(ctx);
+    let result = core
+        .dispatch(
+            "search:execute",
+            &[json!({"action":{"type":"copy-text","text":"stale"},"context":{"resultId":"snippet:user:ip","query":"ip","rank":1}})],
+        )
+        .await
+        .unwrap();
+    assert_eq!(result["ok"], true, "{result}");
+    let calls = calls.lock().unwrap();
+    assert!(
+        calls.iter().any(|(c, _)| c == "core:platform:paste"),
+        "{calls:?}"
+    );
+    core.shutdown().await.unwrap();
+}
+#[tokio::test]
 async fn local_stores_keep_legacy_ids_and_never_index_clipboard_secrets() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = profile(dir.path());

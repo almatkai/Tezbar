@@ -222,7 +222,10 @@ impl SettingsContent {
                 let _ = weak.update(cx, |v, cx| v.action(Action::Tab(tab), w, cx));
             })
             .on_key_down(move |event, w, cx| {
-                if !event.is_held && matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                if !event.is_held
+                    && !event.keystroke.modifiers.modified()
+                    && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                {
                     let _ = key_view.update(cx, |v, cx| v.action(Action::Tab(tab), w, cx));
                     cx.stop_propagation();
                 }
@@ -642,9 +645,15 @@ impl SettingsContent {
                 cx.notify();
             } else if !self.embedded {
                 self.action(Action::Close, w, cx);
+            } else {
+                // Embedded in onboarding: the host decides what Esc does (it hides the window).
+                return;
             }
             cx.stop_propagation();
-        } else if key == "enter" && w.focused(cx).as_ref() == Some(&self.focus) {
+        } else if key == "enter"
+            && !e.keystroke.modifiers.modified()
+            && w.focused(cx).as_ref() == Some(&self.focus)
+        {
             self.action(Action::Save, w, cx);
             cx.stop_propagation();
         } else if matches!(key, "left" | "right" | "home" | "end")

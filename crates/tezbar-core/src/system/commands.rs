@@ -263,12 +263,34 @@ impl SystemCore {
                         folder
                     }
                 } else {
-                    apple("tell application \"Finder\" to get POSIX path of (target of front Finder window as alias)").await?
+                    apple("tell application \"Finder\" to get POSIX path of (target of front Finder window as alias)")
+                        .await
+                        .unwrap_or_default()
                 };
+                let manager = if cfg!(windows) { "File Explorer" } else { "Finder" };
+                let path = path.trim().to_owned();
+                if path.is_empty() {
+                    // Without a folder, git would run in Tezbar's own working directory.
+                    return Ok(result(false, format!("Open a folder in {manager} first.")));
+                }
                 let value = if id == "git-root" {
                     let mut c = Command::new("git");
                     c.args(["rev-parse", "--show-toplevel"]).current_dir(&path);
-                    output(c, Duration::from_secs(10)).await?
+                    match output(c, Duration::from_secs(10)).await {
+                        Ok(root) => root,
+                        Err(error) => {
+                            let folder = std::path::Path::new(&path)
+                                .file_name()
+                                .map(|name| name.to_string_lossy().into_owned())
+                                .unwrap_or(path.clone());
+                            let message = if error.contains("not a git repository") {
+                                format!("“{folder}” in {manager} is not inside a git repository.")
+                            } else {
+                                format!("Could not read the git repository: {error}")
+                            };
+                            return Ok(result(false, message));
+                        }
+                    }
                 } else {
                     path
                 };
