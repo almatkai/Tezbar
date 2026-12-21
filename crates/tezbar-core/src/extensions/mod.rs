@@ -81,6 +81,33 @@ pub(crate) async fn v3_cli_import(
     process_install::install(ctx, manifest, Some(zip)).await
 }
 
+const ARCHIVE_SUFFIXES: &[&str] = &[
+    ".zip", ".rar", ".7z", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tbz", ".tar.xz",
+    ".txz", ".tar.zst", ".tzst", ".gz", ".bz2", ".xz", ".zst", ".cbz", ".cbr",
+];
+
+/// Whether a file name looks like an archive the Archives extension opens.
+pub fn is_archive_name(path: &std::path::Path) -> bool {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    ARCHIVE_SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
+}
+
+/// Archives selected in Finder / File Explorer, judged by name. Errors (no
+/// file manager, no Automation permission) read as no selection.
+pub async fn selected_archives() -> Vec<std::path::PathBuf> {
+    let Ok(value) = process_host::selected_files(false, false).await else {
+        return Vec::new();
+    };
+    serde_json::from_value::<Vec<std::path::PathBuf>>(value)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|path| is_archive_name(path))
+        .collect()
+}
+
 pub const CHANNELS: &[&str] = &[
     "get-extensions",
     "extensions:listInstalled",

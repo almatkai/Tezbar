@@ -911,7 +911,7 @@ fn selected_path(path: &std::path::Path, include_directories: bool) -> bool {
 }
 
 /// Generic selected files API; no extension identity/domain decisions.
-async fn selected_files(include_directories: bool, fallback_to_current_directory: bool) -> CoreResult {
+pub(super) async fn selected_files(include_directories: bool, fallback_to_current_directory: bool) -> CoreResult {
     #[cfg(target_os = "macos")]
     let mut command = {
         let mut cmd = tokio::process::Command::new("/usr/bin/osascript");

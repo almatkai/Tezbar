@@ -184,6 +184,8 @@ impl Owner {
         self.idle = None;
         self.blur = None;
         let was_visible = self.lifecycle.visible;
+        // Captured before Tezbar takes focus.
+        let file_manager_context = !was_visible && tezbar_host::monitors::file_manager_frontmost();
         if !was_visible {
             self.previous_foreground = native::foreground();
         }
@@ -244,6 +246,7 @@ impl Owner {
                 view.zoom = profile.zoom as f32;
                 placed = true;
                 let _ = native::visible(w, true);
+                view.file_manager_context = file_manager_context;
                 view.show(w, cx);
                 #[cfg(windows)]
                 {

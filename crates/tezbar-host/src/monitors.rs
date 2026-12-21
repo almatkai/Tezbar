@@ -149,6 +149,56 @@ pub fn frontmost<T>(mut resolve: impl FnMut(f64, f64) -> Option<T>) -> Option<T>
     None
 }
 
+/// Whether the frontmost app window, before Tezbar shows, is Finder.
+/// Cheap: reads the window list only, no Automation request.
+#[cfg(target_os = "macos")]
+pub fn file_manager_frontmost() -> bool {
+    let Some(window_infos) = copy_window_info(
+        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+        0,
+    ) else {
+        return false;
+    };
+    let layer_key = cf_type_for_static_key(unsafe { kCGWindowLayer });
+    let alpha_key = cf_type_for_static_key(unsafe { kCGWindowAlpha });
+    let owner_key = cf_type_for_static_key(unsafe { kCGWindowOwnerName });
+    for item in window_infos.iter() {
+        let dictionary = unsafe {
+            CFDictionary::<CFType, CFType>::wrap_under_get_rule(*item as CFDictionaryRef)
+        };
+        if dictionary_number_for_key(&dictionary, &layer_key).map(|l| l.round() as i32) != Some(0)
+            || dictionary_number_for_key(&dictionary, &alpha_key).unwrap_or(0.0) <= 0.0
+        {
+            continue;
+        }
+        let owner = dictionary_string_for_key(&dictionary, &owner_key).unwrap_or_default();
+        if matches!(owner.as_str(), "" | "Tezbar" | "Raymes" | "Dock" | "Window Server") {
+            continue;
+        }
+        return owner == "Finder";
+    }
+    false
+}
+
+/// Whether the foreground window, before Tezbar shows, is a File Explorer window.
+#[cfg(target_os = "windows")]
+pub fn file_manager_frontmost() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow};
+    let window = unsafe { GetForegroundWindow() };
+    if window.is_null() {
+        return false;
+    }
+    let mut class = [0u16; 64];
+    let len = unsafe { GetClassNameW(window, class.as_mut_ptr(), class.len() as i32) };
+    let class = String::from_utf16_lossy(&class[..len.max(0) as usize]);
+    matches!(class.as_str(), "CabinetWClass" | "ExploreWClass")
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+pub fn file_manager_frontmost() -> bool {
+    false
+}
+
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn frontmost<T>(_resolve: impl FnMut(f64, f64) -> Option<T>) -> Option<T> {
     None

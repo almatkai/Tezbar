@@ -4,6 +4,7 @@ pub(crate) mod chat_integration;
 mod extension_integration;
 #[cfg(test)]
 mod extension_integration_tests;
+mod file_context;
 pub(crate) mod icons;
 #[cfg(test)]
 mod m9_followup_tests;
@@ -248,6 +249,8 @@ pub struct Launcher {
     answer_flush_pending: bool,
     answer_active: bool,
     answer_busy: bool,
+    /// Finder / File Explorer was frontmost when the launcher was summoned.
+    pub(crate) file_manager_context: bool,
     _events: Option<EventSubscription>,
     _subscriptions: Vec<Subscription>,
 }
@@ -624,6 +627,7 @@ impl Launcher {
             answer_flush_pending: false,
             answer_active: false,
             answer_busy: false,
+            file_manager_context: false,
             _events: events,
             _subscriptions: vec![
                 task_subscription,
@@ -1193,6 +1197,9 @@ impl Launcher {
         let prefs = self.state.clone();
         let status = self.update_status.clone();
         let checked = self.checked_update;
+        // Read the file-manager selection only on the home list of a launcher
+        // summoned over Finder / File Explorer: no Automation request otherwise.
+        let file_context = self.file_manager_context && kind == 0 && query.is_empty();
         self.tasks.push(cx.spawn(async move|this,cx| {
             let q=query.clone();
             let result=gpui_tokio::Tokio::spawn(cx,async move {
@@ -1230,6 +1237,15 @@ impl Launcher {
                         Err(error) => log::warn!("Timer search rows unavailable: {error}"),
                     }
                 }
+                if file_context {
+                    // Installed extension first: without it the selection (and its
+                    // macOS Automation prompt) is never touched.
+                    let commands:Vec<Row>=adapter.send(Request::Search(file_context::COMMAND_QUERY.into())).await.ok().and_then(|v|serde_json::from_value(v).ok()).unwrap_or_default();
+                    if file_context::installed(&commands) {
+                        let archives=tokio::time::timeout(Duration::from_millis(1500),tezbar_core::extensions::selected_archives()).await.unwrap_or_default();
+                        for (i,row) in file_context::archive_rows(&commands,&archives).into_iter().enumerate(){rows.insert(i,row);}
+                    }
+                }
                 Ok::<_,String>((rows,HashMap::new()))
             }).await.unwrap_or_else(|e|Err(e.to_string()));
             let _=this.update(cx,|this,cx| {
@@ -1241,7 +1257,7 @@ impl Launcher {
                 });
                 this.dispatch(Input::SearchComplete{generation,result},cx);
                 if kind==1 {this.path_list.reset(this.rows.len());}
-                if kind==0&&query.is_empty()&&generation==this.model.session.generation {this.home=this.model.session.rows.clone();}
+                if kind==0&&query.is_empty()&&generation==this.model.session.generation {this.remember_home();}
                 this.icons.clear();
                 this.icon_admitted.clear();
                 this.defer_icon_viewport(cx);
@@ -1249,6 +1265,17 @@ impl Launcher {
 
             });
         }));
+    }
+    /// Suggestions for a file selected right now must not reappear on the next open.
+    fn remember_home(&mut self) {
+        self.home = self
+            .model
+            .session
+            .rows
+            .iter()
+            .filter(|row| !row.id.starts_with(file_context::ROW_PREFIX))
+            .cloned()
+            .collect();
     }
     fn currency(&mut self, query: String, generation: u64, cx: &mut Context<Self>) {
         let mut conversion = tezbar_core::instant::currency::Conversion::default();
@@ -1645,7 +1672,7 @@ impl Launcher {
                         if let Action::RunExtensionCommand { extension_id, .. } = &a.row.action {
                             launcher::record_recent(
                                 &mut this.state.recent_extension_commands,
-                                &a.row.id,
+                                &file_context::usage_id(&a.row),
                                 20,
                             );
                             this.persist(cx);
@@ -1761,7 +1788,7 @@ impl Launcher {
             action: json!(a.row.action),
             query: a.query.clone(),
             rank: a.rank,
-            result_id: a.row.id.clone(),
+            result_id: file_context::usage_id(&a.row),
         };
         self.writes.push(cx.spawn(async move |_, cx| {
             let _ = gpui_tokio::Tokio::spawn(cx, async move { adapter.send(req).await }).await;
@@ -2021,7 +2048,7 @@ impl Launcher {
         }
         self.rows = self.model.display_rows();
         if self.model.input.is_empty() {
-            self.home = self.model.session.rows.clone();
+            self.remember_home();
         }
         cx.notify();
     }
