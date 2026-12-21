@@ -2,11 +2,11 @@
 //!
 //! JavaScript extensions install from the catalog's pre-built bundle, so a bundle
 //! rebuilt after the extension was installed is an update. Native Rust packages are
-//! pinned in the bundled release catalog, so a newer pinned version is an update.
+//! pinned in the release catalog (`own_catalog`), so a newer pinned version is an update.
 //! JavaScript updates are offered in the Store. Native packages pinned (with SHA-256)
-//! in the catalog this app ships with are applied automatically through the Store's
-//! own `extensions:install` path, so an app update also brings its bundled extensions.
-use super::{acquisition, catalog::Catalog, process_install, registry, v2_catalog};
+//! in the catalog this app ships with, or in the signed copy published after it, are
+//! applied automatically through the Store's own `extensions:install` path.
+use super::{acquisition, catalog::Catalog, own_catalog, process_install, registry, v2_catalog};
 use crate::common::{now_ms, read_json, write_json_atomic, CoreContext, CoreResult};
 use serde_json::{json, Map, Value};
 use std::{collections::HashMap, path::PathBuf, time::Duration};
@@ -51,17 +51,12 @@ fn applies(installed: &Value, update: &Value) -> bool {
 
 /// Attach `update` to installed extensions that still have one.
 ///
-/// Native packages are pinned in the catalog this app ships with, so their updates are
+/// Native packages are pinned in the catalog already in use, so their updates are
 /// known without any network check: an app update that bundles a newer package offers it
 /// at once instead of at the next 12-hour check. JavaScript bundle updates still come
 /// from the last persisted check.
 pub(super) fn annotate(ctx: &CoreContext, installed: &mut [Value]) {
-    static NATIVES: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
-    let natives = detect(
-        installed,
-        &HashMap::new(),
-        NATIVES.get_or_init(v2_catalog::source),
-    );
+    let natives = detect(installed, &HashMap::new(), &own_catalog::current().native);
     let stored = stored(ctx);
     for value in installed {
         let Some(id) = value["id"].as_str() else {
@@ -184,8 +179,13 @@ pub(super) fn spawn(ctx: CoreContext, catalog: Catalog) -> Option<tokio::task::J
     let runtime = tokio::runtime::Handle::try_current().ok()?;
     Some(runtime.spawn(async move {
         tokio::time::sleep(FIRST_CHECK_DELAY).await;
+        own_catalog::sync(&ctx, own_catalog::BACKGROUND_MAX_AGE_MS).await;
         apply_native(&ctx).await;
         loop {
+            // Newly published extension releases do not wait for the 12-hour check.
+            if own_catalog::sync(&ctx, own_catalog::BACKGROUND_MAX_AGE_MS).await {
+                apply_native(&ctx).await;
+            }
             let due = stored(&ctx)["checkedAt"]
                 .as_u64()
                 .unwrap_or(0)

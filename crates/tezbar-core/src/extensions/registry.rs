@@ -781,8 +781,8 @@ pub(crate) fn hotkey_edit_owner(ctx: &CoreContext, requested: &str) -> (String, 
     };
     if id.starts_with("com.tezbar.native.") { return (requested.into(), None); }
     let slug = super::v2_runtime::slug(id).unwrap_or_else(|| id.strip_prefix("raycast.")
-        .or_else(|| id.strip_prefix("com.tezbar.")).unwrap_or(id));
-    let canonical = super::v2_runtime::canonical_id(slug);
+        .or_else(|| id.strip_prefix("com.tezbar.")).unwrap_or(id).to_owned());
+    let canonical = super::v2_runtime::canonical_id(&slug);
     let target = format!("extcmd:{canonical}:{command}");
     if !super::command_hotkey_aliases(&target).iter().any(|alias| alias == requested) {
         return (requested.into(), None);
@@ -1344,7 +1344,8 @@ pub(super) fn handle(ctx: &CoreContext, channel: &str, args: &[Value]) -> CoreRe
                             item["healthError"] = json!(error);
                             item["commands"] = json!([]);
                             if let Some(meta) =
-                                super::v2_runtime::slug(&id).and_then(super::v2_catalog::manifest)
+                                super::v2_runtime::slug(&id)
+                                    .and_then(|slug| super::v2_catalog::manifest(&slug))
                             {
                                 item["nativeV2"] = meta;
                             }

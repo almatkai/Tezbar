@@ -648,7 +648,7 @@ impl NativeSessions {
         let canonical = if requested.starts_with("com.tezbar.native.") {
             requested.to_string()
         } else {
-            v2_runtime::canonical_id(v2_runtime::slug(requested).ok_or("Unknown extension")?)
+            v2_runtime::canonical_id(&v2_runtime::slug(requested).ok_or("Unknown extension")?)
         };
         let slot = self.slot(&canonical);
         let mut generation = slot.generation.subscribe();

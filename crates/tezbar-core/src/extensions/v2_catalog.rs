@@ -1,20 +1,21 @@
-//! Bundled trusted release references. Metadata is never proof of installation.
-use super::{acquisition, process_install};
+//! Trusted release references. Metadata is never proof of installation.
+use super::{acquisition, own_catalog, process_install};
 use crate::common::{CoreContext, CoreResult};
 use serde_json::{json, Value};
 
 pub(super) fn source() -> Vec<Value> {
-    serde_json::from_str(include_str!("v2_catalog.json")).expect("bundled extension catalog")
+    own_catalog::current().native.clone()
+}
+fn find(slug: &str) -> Option<Value> {
+    let lists = own_catalog::current();
+    lists.native.iter().find(|m| m["slug"] == slug).cloned()
 }
 pub(super) fn slug(id: &str) -> Option<&str> {
     let slug = id.strip_prefix("com.tezbar.native.")?;
-    source().iter().any(|m| m["slug"] == slug).then_some(slug)
+    find(slug).map(|_| slug)
 }
 pub(super) fn manifest(slug: &str) -> Option<Value> {
-    Some(describe_for(
-        source().into_iter().find(|m| m["slug"] == slug)?,
-        false,
-    ))
+    Some(describe_for(find(slug)?, false))
 }
 // Installed local packages retain their normal coverage. Uninstalled local-only
 // references must not suppress a working legacy package before import.
@@ -140,7 +141,11 @@ mod store_icon_tests {
         let prefix = format!(
             "https://raw.githubusercontent.com/raycast/extensions/{RAYCAST_ASSETS_COMMIT}/extensions/"
         );
-        for native in source() {
+        // Extensions that replace nothing on Raycast have no artwork to borrow.
+        let replaces_raycast = |m: &Value| m["replaces"].as_array().is_some_and(|ids| {
+            ids.iter().filter_map(Value::as_str).any(|id| id.starts_with("raycast."))
+        });
+        for native in source().into_iter().filter(replaces_raycast) {
             let url = store_icon_url(&native).unwrap_or_else(|| panic!("{}", native["id"]));
             assert!(url.starts_with(&prefix), "{url}");
         }
@@ -156,8 +161,7 @@ pub(super) fn installed(ctx: &CoreContext, id: &str) -> bool {
     process_install::resolve(ctx, id).is_ok()
 }
 pub(super) async fn install(ctx: &CoreContext, id: &str) -> Option<CoreResult> {
-    let slug = slug(id)?;
-    let item = source().into_iter().find(|m| m["slug"] == slug)?;
+    let item = find(slug(id)?)?;
     Some(process_install::install(ctx, item, None).await)
 }
 pub(crate) fn cli_list(ctx: &CoreContext) -> CoreResult {

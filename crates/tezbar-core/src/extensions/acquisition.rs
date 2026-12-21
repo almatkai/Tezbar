@@ -1,6 +1,7 @@
 //! Host catalog routing metadata, deliberately outside hash-bound release policy.
+use super::own_catalog::Derived;
 use serde_json::{json, Value};
-use std::{collections::HashMap, sync::OnceLock};
+use std::collections::HashMap;
 
 pub(super) const LOCAL_GUIDANCE: &str = "Import the trusted release manifest and ZIP with --extensions-v3-import, then close and reopen Tezbar. Use local import again to update or repair.";
 
@@ -124,15 +125,13 @@ fn expand_rules(raw: &Value, manifests: &[Value]) -> Result<HashMap<String, Valu
 pub(super) fn for_id(id: &str) -> Result<Rule, String> {
     // Catalog searches may contain thousands of legacy entries. Expand routing
     // aliases once, rather than parsing release manifests for every result row.
-    static RULES: OnceLock<Result<HashMap<String, Value>, String>> = OnceLock::new();
-    let rules = RULES
-        .get_or_init(|| {
-            let raw: Value = serde_json::from_str(include_str!("acquisition.json"))
-                .map_err(|_| "Invalid catalog acquisition metadata")?;
-            expand_rules(&raw, &super::v2_catalog::source())
-        })
-        .as_ref()
-        .map_err(Clone::clone)?;
+    static RULES: Derived<Result<HashMap<String, Value>, String>> = Derived::new();
+    let rules = RULES.get(|lists| {
+        let raw: Value = serde_json::from_str(include_str!("acquisition.json"))
+            .map_err(|_| "Invalid catalog acquisition metadata")?;
+        expand_rules(&raw, &lists.native)
+    });
+    let rules = rules.as_ref().as_ref().map_err(Clone::clone)?;
     parse(rules.get(&reference_key(id)))
 }
 

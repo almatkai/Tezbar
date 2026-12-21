@@ -12,7 +12,7 @@
     "native:preview:package": "node scripts/native/build.mjs --local-preview",
     "build:windows": "node scripts/build-windows.mjs",
     "release:build": "node scripts/native/release.mjs",
-    "release:test": "node --test scripts/release-policy.test.mjs scripts/embedding-runtime-policy.test.mjs scripts/macos-signing.test.mjs scripts/native/release.test.mjs",
+    "release:test": "node --test scripts/release-policy.test.mjs scripts/extension-lists.test.mjs scripts/embedding-runtime-policy.test.mjs scripts/macos-signing.test.mjs scripts/native/release.test.mjs",
     "preview": "node scripts/native/dev.mjs --release",
     "lint": "eslint .",
     "format": "prettier --write .",

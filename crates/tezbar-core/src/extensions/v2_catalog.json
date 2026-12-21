@@ -23212,5 +23212,126 @@
       }
     },
     "files": {}
+  },
+  {
+    "schemaVersion": 3,
+    "id": "com.tezbar.native.archives",
+    "slug": "archives",
+    "name": "Archives",
+    "description": "See inside the archive selected in Finder or File Explorer, extract all of it or one file, and zip your selection. ZIP, RAR, 7-Zip, TAR, GZIP, BZIP2, XZ and Zstandard.",
+    "version": "0.1.0",
+    "author": "Tezbar",
+    "runtime": "rust",
+    "execution": "process",
+    "protocolVersion": 1,
+    "repository": "https://github.com/almatkai/archives",
+    "platforms": [
+      "macOS",
+      "Windows"
+    ],
+    "replaces": [],
+    "commands": [
+      {
+        "name": "browse-archive",
+        "title": "Browse Archive",
+        "subtitle": "Archives",
+        "description": "Show what is inside the selected archive, preview or open single files, and extract all or part of it",
+        "mode": "view",
+        "keywords": [
+          "archive",
+          "unzip",
+          "unrar",
+          "extract",
+          "zip",
+          "rar",
+          "7z",
+          "tar",
+          "open archive",
+          "look inside"
+        ],
+        "runtime": "rust",
+        "platforms": [
+          "macOS",
+          "Windows"
+        ],
+        "concurrency": "serialize",
+        "timeoutMs": 300000,
+        "refreshMs": null,
+        "launcher": {
+          "recommendation": 0
+        }
+      },
+      {
+        "name": "extract-selection",
+        "title": "Extract Selected Archives",
+        "subtitle": "Archives",
+        "description": "Extract every selected archive next to itself",
+        "mode": "no-view",
+        "keywords": [
+          "unzip",
+          "unrar",
+          "extract here",
+          "decompress",
+          "unarchive"
+        ],
+        "runtime": "rust",
+        "platforms": [
+          "macOS",
+          "Windows"
+        ],
+        "concurrency": "reject-while-busy",
+        "timeoutMs": 300000,
+        "refreshMs": null,
+        "launcher": {
+          "recommendation": 0
+        }
+      },
+      {
+        "name": "compress-selection",
+        "title": "Compress Selection to ZIP",
+        "subtitle": "Archives",
+        "description": "Zip the selected files and folders next to them",
+        "mode": "no-view",
+        "keywords": [
+          "zip",
+          "compress",
+          "archive",
+          "pack"
+        ],
+        "runtime": "rust",
+        "platforms": [
+          "macOS",
+          "Windows"
+        ],
+        "concurrency": "reject-while-busy",
+        "timeoutMs": 300000,
+        "refreshMs": null,
+        "launcher": {
+          "recommendation": 0
+        }
+      }
+    ],
+    "preferences": [],
+    "capabilities": [
+      "selection.read",
+      "shell.open",
+      "shell.reveal",
+      "clipboard.write"
+    ],
+    "artifacts": {
+      "aarch64-apple-darwin": {
+        "sha256": "0aab2d58cf8fa301b9a76e0a6f661a3cf9e41b947d17cfc71919ce17f223c96f",
+        "executable": "bin/archives",
+        "executableSha256": "61d86cec6c6cc4e68355a617136e65077278534cc3a51911e7b4d15c30aca3a9",
+        "url": "https://github.com/almatkai/archives/releases/download/v0.1.0/archives-aarch64-apple-darwin.zip"
+      },
+      "x86_64-pc-windows-msvc": {
+        "sha256": "a14c11783b2ba03f49db3329fd674108b0ac74bbd16670540a3f73158ff36c9f",
+        "executable": "bin/archives.exe",
+        "executableSha256": "b6eb66893b865da4c63a026d78e3befe40b3957617e136fb917ddeaf604984d7",
+        "url": "https://github.com/almatkai/archives/releases/download/v0.1.0/archives-x86_64-pc-windows-msvc.zip"
+      }
+    },
+    "files": {}
   }
 ]

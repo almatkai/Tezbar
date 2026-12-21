@@ -6,6 +6,7 @@ pub(crate) mod google_oauth;
 mod command_list_tests;
 mod launcher;
 mod native;
+mod own_catalog;
 mod process;
 pub(crate) mod process_host;
 mod process_install;
@@ -62,10 +63,13 @@ pub(crate) fn retire_legacy_command_hotkeys(config: &mut Value, id: &str) -> Res
 }
 
 pub(crate) fn v2_cli_list(ctx: &CoreContext) -> super::common::CoreResult {
+    own_catalog::init(ctx);
     v2_catalog::cli_list(ctx)
 }
 
 pub(crate) async fn v2_cli_install(ctx: &CoreContext, id: &str) -> super::common::CoreResult {
+    own_catalog::init(ctx);
+    own_catalog::sync(ctx, own_catalog::STORE_MAX_AGE_MS).await;
     v2_catalog::cli_install(ctx, id).await
 }
 pub(crate) async fn v3_cli_import(
@@ -137,6 +141,7 @@ impl ExtensionsCore {
     }
 
     pub fn new(ctx: CoreContext) -> Self {
+        own_catalog::init(&ctx);
         Self {
             worker: ExtensionWorker::new(ctx.clone()),
             catalog: catalog::Catalog::new(ctx.clone()),

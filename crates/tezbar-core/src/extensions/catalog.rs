@@ -1,3 +1,4 @@
+use super::own_catalog::{self, Derived};
 use crate::common::{now_ms, read_json, write_json_atomic, CoreContext, CoreResult};
 use serde_json::{json, Value};
 use std::{
@@ -171,7 +172,14 @@ impl Catalog {
         let offset = options["offset"].as_u64().unwrap_or(0).min(1_000_000) as usize;
         let limit = options["limit"].as_u64().unwrap_or(25).clamp(1, 1000) as usize;
 
-        if options["refresh"].as_bool().unwrap_or(false) {
+        let refresh = options["refresh"].as_bool().unwrap_or(false);
+        // Newer published Tezbar lists arrive in the background and reload the Store.
+        let ctx = self.ctx.clone();
+        tokio::spawn(async move {
+            let max_age = if refresh { 0 } else { own_catalog::STORE_MAX_AGE_MS };
+            own_catalog::sync(&ctx, max_age).await;
+        });
+        if refresh {
             let this = self.clone();
             tokio::spawn(async move {
                 let _ = this.refresh().await;
@@ -185,7 +193,7 @@ impl Catalog {
             .as_str()
             .filter(|s| matches!(*s, "tezbar" | "raycast"))
             .map(str::to_owned);
-        // The Tezbar tab is available immediately from bundled metadata. Keep the
+        // The Tezbar tab is available immediately from the lists in use. Keep the
         // existing Windows default for callers that have not selected a source.
         let with_raycast = source.as_deref() != Some("tezbar")
             && (!cfg!(target_os = "windows") || source.as_deref() == Some("raycast"));
@@ -196,11 +204,8 @@ impl Catalog {
         };
         let ctx = self.ctx.clone();
         let entries = tokio::task::spawn_blocking(move || {
-            static LOVED: OnceLock<Vec<Value>> = OnceLock::new();
-            let loved = LOVED.get_or_init(|| {
-                serde_json::from_str(include_str!("loved_extensions.json"))
-                    .expect("bundled extension catalog")
-            });
+            let lists = own_catalog::current();
+            let loved = &lists.loved;
             let entries = if !with_raycast {
                 loved
                     .iter()
@@ -252,11 +257,10 @@ impl Catalog {
 }
 
 pub(super) fn source_for_id(id: &str) -> &'static str {
-    static OWN_IDS: OnceLock<std::collections::HashSet<String>> = OnceLock::new();
-    let ids = OWN_IDS.get_or_init(|| {
-        let loved: Vec<Value> = serde_json::from_str(include_str!("loved_extensions.json"))
-            .expect("bundled extension catalog");
-        loved
+    static OWN_IDS: Derived<std::collections::HashSet<String>> = Derived::new();
+    let ids = OWN_IDS.get(|lists| {
+        lists
+            .loved
             .iter()
             .filter_map(|v| v["id"].as_str().map(str::to_owned))
             .collect()

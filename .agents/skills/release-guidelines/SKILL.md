@@ -52,7 +52,8 @@ Release authorization covers the requested release; do not ask again for already
 2. Push the source branch and tag at the exact build SHA. Publish both platforms together. `gh release create` and `node scripts/publish-feed.mjs --channel <channel> --version <version> --source-commit <SHA> --artifacts <staging-directory>` must run continuously in one command chain: a visible release without its new feed triggers manual/browser installation fallback.
 3. Preserve all required feed entries: `darwin-aarch64`, `windows-x86_64`, and `windows-x86_64-nsis`. Follow the repository's channel-promotion policy. Copy the generated manifest to `updates/<channel>.json`, commit and push it in the selected release branch.
 4. Download the published version/channel manifests and verify version, complete platform entries, URLs, and signatures. Compare GitHub artifact SHA256 digests with the staged checksums, verify tag/build SHA, and check download availability. Reconcile any failed publication step before reporting completion.
-5. Report the actual published version and link, included changes, supported platforms, and updater state. A local merge, prepared branch, build, and published release are distinct outcomes.
+5. If the release changes `loved_extensions.json` or `v2_catalog.json`, run `node scripts/publish-extension-lists.mjs` and, when its summary is right, repeat with `--publish`. A published entry outranks the same entry built into the app. See `docs/EXTENSION_LISTS.md`.
+6. Report the actual published version and link, included changes, supported platforms, and updater state. A local merge, prepared branch, build, and published release are distinct outcomes.
 
 ## 4. Repair an erroneous release when explicitly authorized
 

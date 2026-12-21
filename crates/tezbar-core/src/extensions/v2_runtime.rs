@@ -1,10 +1,11 @@
 //! Metadata-only compatibility names. Execution still requires a verified installed package.
-use std::{collections::HashMap, sync::OnceLock};
+use super::own_catalog::Derived;
+use std::{collections::HashMap, sync::Arc};
 
-fn aliases() -> &'static HashMap<String, Option<String>> {
-    static ALIASES: OnceLock<HashMap<String, Option<String>>> = OnceLock::new();
-    ALIASES.get_or_init(|| {
-        let source = super::v2_catalog::source();
+fn aliases() -> Arc<HashMap<String, Option<String>>> {
+    static ALIASES: Derived<HashMap<String, Option<String>>> = Derived::new();
+    ALIASES.get(|lists| {
+        let source = &lists.native;
         let mut aliases = HashMap::new();
         let mut insert = |id: String, slug: &str| {
             aliases
@@ -16,7 +17,7 @@ fn aliases() -> &'static HashMap<String, Option<String>> {
                 })
                 .or_insert_with(|| Some(slug.to_owned()));
         };
-        for manifest in &source {
+        for manifest in source {
             let Some(slug) = manifest["slug"].as_str() else {
                 continue;
             };
@@ -39,10 +40,7 @@ fn aliases() -> &'static HashMap<String, Option<String>> {
         }
         // Loved identities can differ from their native slug. Keep this mapping
         // outside release manifests so pinned historical ZIP metadata stays exact.
-        let loved: Vec<serde_json::Value> =
-            serde_json::from_str(include_str!("loved_extensions.json"))
-                .expect("bundled Loved catalog");
-        for row in loved {
+        for row in &lists.loved {
             let Some(owner) = row["nativePort"]["id"].as_str() else {
                 continue;
             };
@@ -56,8 +54,8 @@ fn aliases() -> &'static HashMap<String, Option<String>> {
         aliases
     })
 }
-pub(super) fn slug(id: &str) -> Option<&str> {
-    aliases().get(id).and_then(Option::as_deref)
+pub(super) fn slug(id: &str) -> Option<String> {
+    aliases().get(id).cloned().flatten()
 }
 pub(super) fn compatible_ids(slug: &str) -> Vec<String> {
     aliases()
@@ -75,9 +73,9 @@ mod tests {
     use super::*;
     #[test]
     fn declared_loved_alias_is_exact_and_preserves_release_identity() {
-        assert_eq!(slug("raycast.tezbar-color-picker"), Some("color-picker"));
-        assert_eq!(slug("com.tezbar.color-picker"), Some("color-picker"));
-        assert_eq!(slug("raycast.color-picker"), Some("color-picker"));
+        assert_eq!(slug("raycast.tezbar-color-picker"), Some("color-picker".into()));
+        assert_eq!(slug("com.tezbar.color-picker"), Some("color-picker".into()));
+        assert_eq!(slug("raycast.color-picker"), Some("color-picker".into()));
         for bad in [
             "Raycast.tezbar-color-picker",
             "evil.raycast.tezbar-color-picker",
