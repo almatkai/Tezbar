@@ -14,7 +14,7 @@ pub fn bounds(parent: Bounds<Pixels>) -> Bounds<Pixels> {
         ),
     )
 }
-#[derive(Clone, Debug, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 pub struct SessionRow {
     pub id: String,
     pub title: String,

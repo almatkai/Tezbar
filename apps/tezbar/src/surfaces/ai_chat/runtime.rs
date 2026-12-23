@@ -1058,7 +1058,7 @@ impl ChatView {
                 let _ = cx.update_window(window, |_, w, cx| {
                     let _ = this.update(cx, |v, cx| {
                         v.frame = None;
-                        v.refresh_documents(cx);
+                        v.refresh_transcript(true, cx);
                         if v.follow {
                             v.transcript.scroll_to_end();
                         }
@@ -1105,9 +1105,17 @@ impl ChatView {
         }
     }
     pub(super) fn refresh_documents(&mut self, cx: &mut Context<Self>) {
+        self.refresh_transcript(false, cx);
+    }
+    /// `streaming` is the per-frame refresh while a response arrives: only rows that
+    /// differ from the previous projection (the live turn) are remeasured and
+    /// re-fed to their Markdown documents. Every other caller remeasures all rows,
+    /// because UI state such as expanded tools or loaded images can change heights.
+    pub(super) fn refresh_transcript(&mut self, streaming: bool, cx: &mut Context<Self>) {
         if !self.controller.visible {
             return;
         }
+        let previous = std::mem::take(&mut self.projection);
         let turns = self
             .active()
             .map(|c| {
@@ -1126,7 +1134,26 @@ impl ChatView {
             self.active().map(|c| c.timeline.as_slice()).unwrap_or(&[]),
         );
         let count = self.projection.len();
-        if self.transcript.item_count() != count {
+        let listed = self.transcript.item_count();
+        // Rows before `unchanged` are the same turn allocations in the same order.
+        let unchanged = if streaming && listed == previous.len() {
+            previous
+                .iter()
+                .zip(&self.projection)
+                .take_while(|(a, b)| a.same(b))
+                .count()
+        } else {
+            0
+        };
+        if streaming && listed == previous.len() && unchanged > 0 {
+            if listed == count {
+                if unchanged < count {
+                    self.transcript.remeasure_items(unchanged..count);
+                }
+            } else {
+                self.transcript.splice(unchanged..listed, count - unchanged);
+            }
+        } else if listed != count {
             self.transcript.reset(count);
         } else {
             self.transcript.remeasure();
@@ -1134,7 +1161,8 @@ impl ChatView {
         let texts = self
             .projection
             .iter()
-            .filter_map(|r| {
+            .enumerate()
+            .filter_map(|(index, r)| {
                 if let view::Row::Text {
                     id,
                     turn,
@@ -1142,15 +1170,19 @@ impl ChatView {
                     settled,
                 } = r
                 {
-                    Some((id.clone(), turn.clone(), range.clone(), *settled))
+                    Some((index, id.clone(), turn.clone(), range.clone(), *settled))
                 } else {
                     None
                 }
             })
             .collect::<Vec<_>>();
-        let ids = texts.iter().map(|t| t.0.clone()).collect::<BTreeSet<_>>();
+        let ids = texts.iter().map(|t| t.1.clone()).collect::<BTreeSet<_>>();
         self.documents.retain(|id, _| ids.contains(id));
-        for (id, turn, range, settled) in texts {
+        for (index, id, turn, range, settled) in texts {
+            // An unchanged row already holds exactly this text: skip re-hashing it.
+            if index < unchanged && self.documents.contains_key(&id) {
+                continue;
+            }
             if !self.documents.contains_key(&id) {
                 let view = cx.new(|_| MarkdownView::default());
                 let document_id = id.clone();

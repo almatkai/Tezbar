@@ -13,6 +13,9 @@ pub(super) struct TerminalIntegration {
     observation: Option<Subscription>,
     admitted: Option<Navigation>,
     disposed: bool,
+    /// Last rows sent to the sessions panel. Output signals far outnumber row
+    /// changes, so unchanged rows are not re-sent through the control queue.
+    panel_rows: Option<Vec<crate::windows::terminal_sessions::SessionRow>>,
 }
 struct Transport(Arc<dyn RequestAdapter>);
 impl TerminalTransport for Transport {
@@ -123,7 +126,10 @@ impl Launcher {
                     }
                     if this.terminal_mounted() {
                         let rows = this.terminal_panel_rows(cx);
-                        let _ = this.relay.send(Event::TerminalRows(rows));
+                        if this.terminal.panel_rows.as_ref() != Some(&rows) {
+                            this.terminal.panel_rows = Some(rows.clone());
+                            let _ = this.relay.send(Event::TerminalRows(rows));
+                        }
                     }
                 }));
             view.update(cx, |v, cx| v.listeners_ready(true, true, cx));
