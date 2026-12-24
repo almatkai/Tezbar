@@ -1,21 +1,21 @@
 {
-  "version": "0.3.0-beta.35",
+  "version": "0.3.0-beta.36",
   "channel": "beta",
   "appIdentifier": "com.tezbar.app",
-  "notes": "# Tezbar 0.3.0-beta.35\r\n\r\nNew extensions now reach you without an app update. The Tezbar tab of the Store refreshes itself when we publish one, and extensions you have installed update on their own.\r\n\r\nThe first is Archives. Find it in the Store under Tezbar. It shows what is inside a ZIP, RAR, 7-Zip, TAR, GZIP, BZIP2, XZ or Zstandard archive, opens a single file, extracts all of it or one part, and compresses your selection to a ZIP.\r\n\r\nWith Archives installed, select an archive in Finder or File Explorer and open Tezbar: Browse and Extract for that archive are at the top of the list.\r\n",
-  "pub_date": "2026-12-21T16:14:18.718Z",
+  "notes": "# Tezbar 0.3.0-beta.36\n\nYour saved terminals stay in the list. Type `>` and they are there by name; keep typing to narrow them by name, folder or last command. Before, the list could load and then vanish, leaving \"No saved terminal sessions yet\".\n\nOn Windows, a restored terminal opens in an ordinary folder path again, so `cmd` and tools such as `npm` run where you expect. Sessions you already saved are repaired the first time you open this version, and names you chose yourself are kept.\n\nThe terminal and AI chat do less work while text is arriving. Full-screen terminal programs repaint with fewer steps, and scrolling up to read earlier messages during an answer no longer jumps you back to the top.\n",
+  "pub_date": "2026-12-24T09:49:53.909Z",
   "platforms": {
     "darwin-aarch64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.35/Tezbar_0.3.0-beta.35_aarch64.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNExPeFZBUVhpWmJPSko1UU1iREdKVlRGbzNiblQ4endGV1B0dktuOFNmM0xRMTdEekEwckh2U1Z5WHVTcE9ETGp3L1VwUDgyTHE2TUFIa2thUUcyWEFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODY3Mzk5CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzVfYWFyY2g2NC5hcHAudGFyLmd6CkV6V1N6WkpMZGxyYm5lU29RRHphTDAxUGdMNnRuQkowWU1vQnVJUWpuaE5zOTc1VTEvbkRjYkJhNVROZWZqZTJ0dTJrSkU4SmhoOUk0VjBpTVRoY0RBPT0K"
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.36/Tezbar_0.3.0-beta.36_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNElPd2dIeGpGL1Q5ZytjcGhMaGVZTXZSbk5hUDluUkxvSGVBU2lBYSt1Sm9WL0ZnVDVJSW1PdkxlR0wyWE9WVEhnTEdHS29yelZkV0hOazhLU0RLTWdVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk0OTQzCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzZfYWFyY2g2NC5hcHAudGFyLmd6CmRWbnVGZ0x2VzVDM2ppMERhTmtFSGZYUVY2VU5ZWE42U0dKb2Y5Z3BkSlNCUXBIOFNJa3VFK3VyNkkzeStiS0ZtTVRsWVUzVzgwd3dxYmNNTE9UV0RBPT0K"
     },
     "windows-x86_64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.35/Tezbar_0.3.0-beta.35_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEtqQmxSeXo1TlFtZDdqaC93cXcvOEQ3NG1GNWxkOVlwQnRGbGZjd2Y4Q1g0aFRCcy9VRy9mSnVzaHc4NjVYZ3ZEV2dSMEkxR01uV0xrR3lxWGJ6d0FRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODY5NTA2CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzVfeDY0LXNldHVwLmV4ZQppWWx2TGlzOWQ2MjdsMUkvbXE1aUU3bEcycXBnZmkxM0UvNHdWWXhKRXoyQjhXbG1UcVFQOFY1K3RGbCtXS09pRmtQKytjeHhGSGVWZGhXRllWVThBUT09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.36/Tezbar_0.3.0-beta.36_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEROZGdTVm82LzZnMmFoLzY4c2toNjZFZE50aUpxdG80MmRhOVY1U1NWY1pJU29XaS94U1ZZU1Fka0VoTlVtNzFYUXJJRFpjQzdrbDU2NlA1VS9aeEFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk0MTY1CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzZfeDY0LXNldHVwLmV4ZQpWOEpvM3NDVWhvTm1HRTlOQ0F6UlhNSEpKMXEyZ0xpWVBsTmpNcDlqZ2orQmZWa0JGMlJISHJvdERLMHNiZGI0MFZKbXJ0a1FNTWNwQ0ZIUEVyYVVDQT09Cg=="
     },
     "windows-x86_64-nsis": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.35/Tezbar_0.3.0-beta.35_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEtqQmxSeXo1TlFtZDdqaC93cXcvOEQ3NG1GNWxkOVlwQnRGbGZjd2Y4Q1g0aFRCcy9VRy9mSnVzaHc4NjVYZ3ZEV2dSMEkxR01uV0xrR3lxWGJ6d0FRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3ODY5NTA2CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzVfeDY0LXNldHVwLmV4ZQppWWx2TGlzOWQ2MjdsMUkvbXE1aUU3bEcycXBnZmkxM0UvNHdWWXhKRXoyQjhXbG1UcVFQOFY1K3RGbCtXS09pRmtQKytjeHhGSGVWZGhXRllWVThBUT09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.36/Tezbar_0.3.0-beta.36_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEROZGdTVm82LzZnMmFoLzY4c2toNjZFZE50aUpxdG80MmRhOVY1U1NWY1pJU29XaS94U1ZZU1Fka0VoTlVtNzFYUXJJRFpjQzdrbDU2NlA1VS9aeEFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk0MTY1CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzZfeDY0LXNldHVwLmV4ZQpWOEpvM3NDVWhvTm1HRTlOQ0F6UlhNSEpKMXEyZ0xpWVBsTmpNcDlqZ2orQmZWa0JGMlJISHJvdERLMHNiZGI0MFZKbXJ0a1FNTWNwQ0ZIUEVyYVVDQT09Cg=="
     }
   }
 }
