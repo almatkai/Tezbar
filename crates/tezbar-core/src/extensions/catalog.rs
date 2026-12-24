@@ -634,11 +634,24 @@ mod tests {
             .unwrap()
             .iter()
             .all(|e| e["source"] == "tezbar"));
-        assert!(own["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|e| e["runtime"] == "javascript"));
+        // The JavaScript ones follow the native ones, which alone can fill a whole page.
+        let total = own["total"].as_u64().unwrap();
+        let (mut seen, mut javascript) = (0, false);
+        while seen < total {
+            let page = catalog
+                .search(
+                    "extension:search-store",
+                    &[json!({"source":"tezbar","offset":seen,"limit":1000})],
+                )
+                .await
+                .unwrap();
+            let items = page["items"].as_array().unwrap();
+            assert!(!items.is_empty());
+            seen += items.len() as u64;
+            assert_eq!(page["hasMore"], seen < total);
+            javascript |= items.iter().any(|e| e["runtime"] == "javascript");
+        }
+        assert!(javascript);
         let raycast = catalog
             .search(
                 "extension:search-store",

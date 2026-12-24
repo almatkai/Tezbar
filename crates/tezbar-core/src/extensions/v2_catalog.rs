@@ -137,17 +137,21 @@ pub(super) fn store_item(native: Value) -> Value {
 mod store_icon_tests {
     use super::*;
     #[test]
-    fn every_native_store_item_has_pinned_upstream_artwork() {
+    fn every_native_store_item_has_pinned_upstream_or_own_artwork() {
         let prefix = format!(
             "https://raw.githubusercontent.com/raycast/extensions/{RAYCAST_ASSETS_COMMIT}/extensions/"
         );
+        // Packages with artwork of their own name it by address, next to their sources.
+        const OWN: &str = "https://raw.githubusercontent.com/almatkai/tezbar-rust-extensions/main/icons/";
         // Extensions that replace nothing on Raycast have no artwork to borrow.
         let replaces_raycast = |m: &Value| m["replaces"].as_array().is_some_and(|ids| {
             ids.iter().filter_map(Value::as_str).any(|id| id.starts_with("raycast."))
         });
-        for native in source().into_iter().filter(replaces_raycast) {
+        // Released without any artwork; the Store shows initials.
+        let bare = |m: &Value| m["id"] == "com.tezbar.native.google-meet" && m["icon"].is_null();
+        for native in source().into_iter().filter(replaces_raycast).filter(|m| !bare(m)) {
             let url = store_icon_url(&native).unwrap_or_else(|| panic!("{}", native["id"]));
-            assert!(url.starts_with(&prefix), "{url}");
+            assert!(url.starts_with(&prefix) || url.starts_with(OWN), "{url}");
         }
         let assets = json!({"icon":"assets/extension-icon.png","replaces":["raycast.language-tool"]});
         assert_eq!(store_icon_url(&assets), Some(format!("{prefix}language-tool/assets/extension-icon.png")));
