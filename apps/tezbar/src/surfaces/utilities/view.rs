@@ -2727,6 +2727,10 @@ impl Render for Utilities {
                             range
                                 .map(|i| {
                                     let (id, label) = &rows[i];
+                                    // The Vault marks its chosen row without the accent fill.
+                                    let filled =
+                                        this.selected() == i && this.surface != Surface::Vault;
+                                    let ink = if filled { t.on_accent() } else { t };
                                     tezbar_ui::virtual_list::row(
                                         SharedString::from(id.clone()),
                                         SharedString::from(label.clone()),
@@ -2759,7 +2763,7 @@ impl Render for Utilities {
                                     } else {
                                         36.
                                     } * t.zoom))
-                                    .child(this.list_content(id, label, t))
+                                    .child(this.list_content(id, label, ink))
                                     .on_mouse_move(cx.listener(
                                         move |this, e: &MouseMoveEvent, w, cx| {
                                             this.hover(i, e, w, cx)

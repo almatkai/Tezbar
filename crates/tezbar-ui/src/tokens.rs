@@ -95,6 +95,26 @@ impl Tokens {
     pub fn card(self, flat: f32) -> f32 {
         if self.glass { 16. } else { flat }
     }
+    /// What lies on a row filled with the accent colour: the greys of the sheet vanish there.
+    /// A chosen row on glass has no such fill.
+    pub fn on_accent(self) -> Self {
+        if self.glass {
+            return self;
+        }
+        let white = |alpha: f32| Hsla {
+            a: alpha,
+            ..gpui::white()
+        };
+        Self {
+            text1: white(1.),
+            text2: white(0.94),
+            text3: white(0.88),
+            text4: white(0.88),
+            field: white(0.16),
+            hairline: white(0.2),
+            ..self
+        }
+    }
     /// Solid fills would hide the glass, and the dimmer greys do not survive on it.
     fn on_glass(self) -> Self {
         let ink = |alpha: f32| {
@@ -414,5 +434,16 @@ mod repair_tests {
             cx.set_reduce_motion(true);
             assert!(Metrics::for_window(w, cx).surface_duration().is_zero());
         });
+    }
+    #[::core::prelude::v1::test]
+    fn small_text_reads_on_a_chosen_row() {
+        for light in [true, false] {
+            let t = palette(light, 1.).on_accent();
+            let fill = gpui::Rgba::from(t.accent);
+            for ink in [t.text1, t.text2, t.text3, t.text4] {
+                let ratio = contrast(fill.blend(ink.into()).into(), fill);
+                assert!(ratio >= 4.5, "contrast {ratio}");
+            }
+        }
     }
 }
