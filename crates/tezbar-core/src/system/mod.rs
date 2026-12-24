@@ -18,6 +18,7 @@ mod stats_windows;
 mod windows_wmi;
 #[cfg(test)]
 mod tests;
+pub(crate) use assets::legacy_spelling;
 
 pub const CHANNELS: &[&str] = &[
     "permissions:snapshot",

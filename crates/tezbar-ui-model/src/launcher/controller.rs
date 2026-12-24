@@ -64,6 +64,10 @@ pub enum Effect {
         generation: u64,
         query: String,
     },
+    SearchTerminals {
+        generation: u64,
+        query: String,
+    },
     Schedule {
         at_ms: u64,
     },
@@ -95,6 +99,9 @@ pub enum Effect {
     Hide,
     RecordQuery(String),
 }
+fn terminal_query(input: &str) -> &str {
+    input.trim().trim_start_matches('>').trim()
+}
 #[derive(Debug, Default)]
 pub struct Launcher {
     pub session: SearchSession<Arc<Row>>,
@@ -102,6 +109,7 @@ pub struct Launcher {
     // AI history and ordinary home can both request "". They must never share
     // speculative rows or candidate lists; only current session rows authorize clicks.
     ai_cache: ResultCache,
+    terminal_cache: ResultCache,
     pub error: Option<String>,
     pub visible: bool,
     pub composing: bool,
@@ -119,12 +127,13 @@ pub struct Launcher {
 impl Launcher {
     pub fn display_rows(&self) -> Vec<Arc<Row>> {
         if self.session.pending() {
-            let cache = if input_mode(&self.input, self.terminal_mode).mode == Mode::Ai {
-                &self.ai_cache
-            } else {
-                &self.cache
-            };
-            cache.preview(&request_input(&self.session.query))
+            match input_mode(&self.input, self.terminal_mode).mode {
+                Mode::Ai => self.ai_cache.preview(&request_input(&self.session.query)),
+                Mode::Terminal => self
+                    .terminal_cache
+                    .preview(terminal_query(&self.session.query)),
+                _ => self.cache.preview(&request_input(&self.session.query)),
+            }
         } else {
             self.session.rows.clone()
         }
@@ -221,6 +230,11 @@ impl Launcher {
         out
     }
     fn drain(&mut self, now: u64, out: &mut Vec<Effect>) {
+        if input_mode(&self.input, self.terminal_mode).mode == Mode::Terminal {
+            // Saved terminals are a cheap local read. They never queue behind a slow home
+            // search, whose late completion is dropped by its generation.
+            self.session.reset_transport();
+        }
         if let Some((generation, query)) = self.session.take_request(now) {
             let mode = input_mode(&self.input, self.terminal_mode);
             match mode.mode {
@@ -230,9 +244,10 @@ impl Launcher {
                 }),
                 Mode::Path => out.push(Effect::CompletePath { generation, query }),
                 Mode::Applications => out.push(Effect::CompleteApplications { generation, query }),
-                Mode::Terminal => {
-                    self.session.fail(generation, now);
-                }
+                Mode::Terminal => out.push(Effect::SearchTerminals {
+                    generation,
+                    query: terminal_query(&query).to_owned(),
+                }),
                 Mode::Basic if query.encode_utf16().count() == 1 => {
                     // This synchronous, current-generation local result is activation authority.
                     let rows = self.cache.preview(&query);
@@ -299,13 +314,14 @@ impl Launcher {
                             .map(Arc::new)
                             .collect();
                         if generation == self.session.generation {
-                            let cache =
-                                if input_mode(&self.input, self.terminal_mode).mode == Mode::Ai {
-                                    &mut self.ai_cache
-                                } else {
-                                    &mut self.cache
-                                };
-                            cache.accept(&self.session.query, rows.clone());
+                            let query = &self.session.query;
+                            match input_mode(&self.input, self.terminal_mode).mode {
+                                Mode::Ai => self.ai_cache.accept(query, rows.clone()),
+                                Mode::Terminal => self
+                                    .terminal_cache
+                                    .accept(terminal_query(query), rows.clone()),
+                                _ => self.cache.accept(query, rows.clone()),
+                            }
                         }
                         self.session.complete(generation, rows, now)
                     }
@@ -455,11 +471,13 @@ impl Launcher {
                 }
             }
             Input::Invalidate { text } => {
-                if input_mode(&self.input, self.terminal_mode).mode != Mode::Deep
-                    && text.as_ref().is_none_or(|t| {
-                        *t == request_input(&self.input) || self.argument_value.as_ref() == Some(t)
-                    })
-                {
+                // Saved terminals are not indexed: a refresh would only drop the selection.
+                if !matches!(
+                    input_mode(&self.input, self.terminal_mode).mode,
+                    Mode::Deep | Mode::Terminal
+                ) && text.as_ref().is_none_or(|t| {
+                    *t == request_input(&self.input) || self.argument_value.as_ref() == Some(t)
+                }) {
                     self.list_selection_active = false;
                     self.dirty = true;
                     if self.visible {
@@ -823,6 +841,40 @@ mod mode_tests {
             }]
         );
         assert_eq!(history_entry(&l.input, false), Some(" explain".into()));
+    }
+    #[test]
+    fn terminal_requests_saved_sessions_without_waiting_for_or_sharing_home_results() {
+        let mut l = Launcher::default();
+        l.update(Input::Show, 0);
+        l.update(Input::Tick, 8);
+        let home = l.session.generation;
+        l.terminal_mode = true;
+        l.update(Input::Edit("> git".into()), 9);
+        let generation = l.session.generation;
+        assert_eq!(
+            l.update(Input::Tick, 17),
+            vec![Effect::SearchTerminals {
+                generation,
+                query: "git".into()
+            }]
+        );
+        l.update(
+            Input::SearchComplete {
+                generation: home,
+                result: Ok(vec![Row::command("home", "Home")]),
+            },
+            18,
+        );
+        assert!(l.session.pending());
+        l.update(
+            Input::SearchComplete {
+                generation,
+                result: Ok(vec![Row::command("saved", "git status")]),
+            },
+            19,
+        );
+        assert_eq!(l.session.rows[0].title, "git status");
+        assert!(l.cache.preview("git").is_empty());
     }
     #[test]
     fn hide_interrupts_ime_and_backend_restart_does_not_block() {

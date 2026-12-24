@@ -184,6 +184,7 @@ pub fn directory_label(cwd: &str) -> String {
     match p.as_slice() {
         [] => "/".into(),
         ["Users", _] => "~".into(),
+        [drive, "Users", _] if drive.ends_with(':') => "~".into(),
         ["Users", _, leaf] => format!("~/{leaf}"),
         [drive, "Users", _, rest @ ..] if drive.ends_with(':') && !rest.is_empty() => {
             format!("~/{}", rest.join("/"))
@@ -300,6 +301,7 @@ mod tests {
             "aml/aml-space"
         );
         assert_eq!(directory_label("/Users/test"), "~");
+        assert_eq!(directory_label("C:\\Users\\test"), "~");
         assert_eq!(directory_label("/"), "/");
         assert_eq!(
             command_from_line("test@mac ~ % cd Downloads"),

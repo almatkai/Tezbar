@@ -6,6 +6,8 @@ use std::sync::Mutex;
 struct Fixture {
     calls: Mutex<Vec<(&'static str, Vec<Value>)>>,
     bytes: Mutex<Vec<u8>>,
+    sessions: Mutex<Option<Value>>,
+    home_search_hangs: bool,
 }
 fn row(id: &str) -> Value {
     json!({"sessionId":id,"name":id,"status":"running","cwd":"/fixture"})
@@ -22,7 +24,15 @@ impl RequestAdapter for Fixture {
             bytes.extend(b"test");
         }
         let v = match c {
-            "terminal:list" => json!([row("a"), row("b")]),
+            "terminal:list" => self
+                .sessions
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or_else(|| json!([row("a"), row("b")])),
+            "search:all" if self.home_search_hangs => {
+                return Box::pin(std::future::pending());
+            }
             "core:terminal:stream-attach" => {
                 json!({"sessionId":args[0]["sessionId"],"summary":row(args[0]["sessionId"].as_str().unwrap()),"generation":"g","replay":"t","watermark":bytes.len()})
             }
@@ -240,6 +250,99 @@ fn review_m10_panel_projects_active_session_and_cwd(cx: &mut TestAppContext) {
 
 #[path = "m810_review_pin.rs"]
 mod m810_review_pin;
+fn saved_sessions() -> Value {
+    json!([
+        {"sessionId":"native-terminal-1","name":"~/Desktop · ls","cwd":"/fixture/Desktop","lastCommand":"ls","status":"exited"},
+        {"sessionId":"native-terminal-2","name":"~ · git status","cwd":"/fixture","lastCommand":"git status","status":"exited"},
+    ])
+}
+fn open_launcher(
+    fixture: Fixture,
+    cx: &mut TestAppContext,
+) -> (
+    tokio::runtime::Runtime,
+    Entity<Launcher>,
+    &mut VisualTestContext,
+) {
+    let rt = crate::surfaces::settings::tests::runtime(cx);
+    let (relay, _rx) = Relay::new();
+    cx.update(|cx| cx.set_global(CoreEvents::new(relay.clone())));
+    let (launcher, cx) =
+        cx.add_window_view(|w, cx| Launcher::with_adapter(Arc::new(fixture), relay, None, w, cx));
+    cx.update(|w, cx| {
+        launcher.update(cx, |v, cx| {
+            v.ready = true;
+            v.show(w, cx);
+        })
+    });
+    settle(&rt, cx);
+    (rt, launcher, cx)
+}
+fn titles(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Vec<String> {
+    launcher.read_with(cx, |v, _| {
+        assert!(!v.model.session.pending());
+        v.rows.iter().map(|r| r.title.clone()).collect()
+    })
+}
+#[gpui::test]
+fn typing_the_terminal_prefix_lists_saved_sessions_by_name(cx: &mut TestAppContext) {
+    let fixture = Fixture {
+        sessions: Mutex::new(Some(saved_sessions())),
+        ..Default::default()
+    };
+    let (rt, launcher, cx) = open_launcher(fixture, cx);
+    cx.simulate_input(">");
+    settle(&rt, cx);
+    assert_eq!(titles(&launcher, cx), ["~/Desktop · ls", "~ · git status"]);
+}
+#[gpui::test]
+fn typing_after_the_terminal_prefix_filters_saved_sessions(cx: &mut TestAppContext) {
+    let fixture = Fixture {
+        sessions: Mutex::new(Some(saved_sessions())),
+        ..Default::default()
+    };
+    let (rt, launcher, cx) = open_launcher(fixture, cx);
+    cx.simulate_input(">");
+    settle(&rt, cx);
+    cx.simulate_input("GIT");
+    settle(&rt, cx);
+    assert_eq!(titles(&launcher, cx), ["~ · git status"]);
+    cx.simulate_input("zzz");
+    settle(&rt, cx);
+    assert!(titles(&launcher, cx).is_empty());
+    cx.simulate_keystrokes("backspace backspace backspace backspace backspace backspace");
+    settle(&rt, cx);
+    assert_eq!(titles(&launcher, cx).len(), 2);
+}
+#[gpui::test]
+fn an_index_refresh_keeps_the_terminal_list_and_its_selection(cx: &mut TestAppContext) {
+    let (rt, launcher, cx) = open_launcher(Fixture::default(), cx);
+    cx.simulate_input(">");
+    settle(&rt, cx);
+    launcher.update(cx, |v, cx| {
+        v.dispatch(Input::Move(1), cx);
+        v.dispatch(Input::Invalidate { text: None }, cx);
+    });
+    settle(&rt, cx);
+    assert_eq!(titles(&launcher, cx), ["a", "b"]);
+    launcher.read_with(cx, |v, _| {
+        assert_eq!(v.model.session.selected, 1);
+        assert!(v.model.list_selection_active);
+    });
+}
+#[gpui::test]
+fn a_hanging_home_search_does_not_hold_back_the_terminal_list(cx: &mut TestAppContext) {
+    let fixture = Fixture {
+        home_search_hangs: true,
+        ..Default::default()
+    };
+    let (rt, launcher, cx) = open_launcher(fixture, cx);
+    cx.simulate_input(">");
+    settle(&rt, cx);
+    cx.simulate_input("b");
+    settle(&rt, cx);
+    assert_eq!(titles(&launcher, cx), ["b"]);
+}
 #[gpui::test]
 fn backspace_on_empty_terminal_query_returns_home(cx: &mut TestAppContext) {
     let rt = crate::surfaces::settings::tests::runtime(cx);

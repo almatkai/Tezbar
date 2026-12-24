@@ -793,6 +793,7 @@ impl Launcher {
         self.icon_frame_pending = false;
         let mode = launcher::input_mode(&self.model.input, self.model.terminal_mode).mode;
         if mode == Mode::Terminal && previous_mode != Mode::Terminal {
+            // Show the prompt and sessions now; the coalesced request then owns filtering.
             self.load_terminal(cx);
         }
         if mode == Mode::Ai && previous_mode != Mode::Ai {
@@ -1044,6 +1045,9 @@ impl Launcher {
                 self.search(generation, query, 2, cx)
             }
             Effect::SearchChats { generation, query } => self.search(generation, query, 3, cx),
+            Effect::SearchTerminals { generation, query } => {
+                self.search_terminals(generation, query, cx)
+            }
             Effect::Execute {
                 ticket,
                 generation,
@@ -2298,38 +2302,72 @@ impl Launcher {
             .update(cx, |v, cx| v.set_content(rev, &text, settled, cx));
         cx.notify();
     }
-    fn load_terminal(&mut self, cx: &mut Context<Self>) {
+    fn terminal_sessions(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> impl std::future::Future<Output = Result<(Vec<Row>, Value), String>> + use<> {
         let adapter = self.adapter.clone();
+        let task = gpui_tokio::Tokio::spawn(cx, async move {
+            let prompt = adapter.send(Request::TerminalPrompt).await?;
+            let rows =
+                presentation::history_rows(adapter.send(Request::TerminalSessions).await?, true)?;
+            Ok::<_, String>((rows, prompt))
+        });
+        async move { task.await.unwrap_or_else(|e| Err(e.to_string())) }
+    }
+    /// Pinned sessions first, narrowed to the ones matching every typed word.
+    fn terminal_rows(&mut self, mut rows: Vec<Row>, prompt: &Value, query: &str) -> Vec<Row> {
+        self.terminal_prompt = presentation::terminal_prompt(prompt, self.terminal_cwd.as_deref());
+        let query = query.to_lowercase();
+        rows.retain(|row| {
+            let text = presentation::terminal_search_text(row);
+            query.split_whitespace().all(|term| text.contains(term))
+        });
+        rows.sort_by_key(|r| {
+            self.state
+                .terminal_pinned_sessions
+                .iter()
+                .position(|id| r.id == format!("terminal:{id}"))
+                .unwrap_or(1000)
+        });
+        rows
+    }
+    fn search_terminals(&mut self, generation: u64, query: String, cx: &mut Context<Self>) {
+        let sessions = self.terminal_sessions(cx);
+        self.tasks.push(cx.spawn(async move |this, cx| {
+            let result = sessions.await;
+            let _ = this.update(cx, |this, cx| {
+                // A stale reply is still delivered: the session drops it and frees its slot.
+                let current = generation == this.model.session.generation;
+                let result = result.map(|(rows, prompt)| {
+                    if current {
+                        this.terminal_rows(rows, &prompt, &query)
+                    } else {
+                        vec![]
+                    }
+                });
+                this.dispatch(Input::SearchComplete { generation, result }, cx);
+                this.icons.clear();
+                this.icon_admitted.clear();
+                this.defer_icon_viewport(cx);
+            });
+        }));
+    }
+    /// Refreshes the shown sessions in place, keeping the selection.
+    fn load_terminal(&mut self, cx: &mut Context<Self>) {
+        let sessions = self.terminal_sessions(cx);
         let generation = self.model.session.generation;
         self.tasks.push(cx.spawn(async move |this, cx| {
-            let result = gpui_tokio::Tokio::spawn(cx, async move {
-                let prompt = adapter.send(Request::TerminalPrompt).await?;
-                let rows = presentation::history_rows(
-                    adapter.send(Request::TerminalSessions).await?,
-                    true,
-                )?;
-                Ok::<_, String>((rows, prompt))
-            })
-            .await
-            .unwrap_or_else(|e| Err(e.to_string()));
+            let result = sessions.await;
             let _ = this.update(cx, |this, cx| {
                 if this.visible
                     && generation == this.model.session.generation
                     && this.model.terminal_mode
                 {
                     match result {
-                        Ok((mut rows, prompt)) => {
-                            this.terminal_prompt = presentation::terminal_prompt(
-                                &prompt,
-                                this.terminal_cwd.as_deref(),
-                            );
-                            rows.sort_by_key(|r| {
-                                this.state
-                                    .terminal_pinned_sessions
-                                    .iter()
-                                    .position(|id| r.id == format!("terminal:{id}"))
-                                    .unwrap_or(1000)
-                            });
+                        Ok((rows, prompt)) => {
+                            let query = this.model.input.trim_start_matches('>').to_owned();
+                            let rows = this.terminal_rows(rows, &prompt, &query);
                             this.model.session.rows = rows.into_iter().map(Arc::new).collect();
                             this.model.session.displayed = Some(generation);
                             this.rows = this.model.session.rows.clone();

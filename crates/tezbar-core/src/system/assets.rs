@@ -23,8 +23,7 @@ fn data(path: &Path) -> Value {
 /// Windows PowerShell 5.1 (.NET Framework) rejects verbatim `\\?\` paths ("path's
 /// format is not supported" / "Invalid URI"), and canonicalized profile and home
 /// roots are verbatim. Hand it the ordinary spelling of the same path.
-#[cfg_attr(not(windows), allow(dead_code))]
-fn legacy_spelling(path: &Path) -> PathBuf {
+pub(crate) fn legacy_spelling(path: &Path) -> PathBuf {
     let text = path.to_string_lossy();
     if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
         PathBuf::from(format!(r"\\{unc}"))

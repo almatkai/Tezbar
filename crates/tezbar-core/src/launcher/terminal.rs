@@ -1,5 +1,6 @@
 use super::stores::string;
 use crate::common::{now_ms, CoreContext, CoreResult};
+use crate::system::legacy_spelling;
 use serde_json::{json, Value};
 
 #[derive(Clone)]
@@ -43,6 +44,8 @@ fn default_name(cwd: &str, cmd: &str) -> String {
         "~".into()
     } else if parts.len() == 3 && parts[0] == "Users" {
         format!("~/{}", parts[2])
+    } else if parts.len() == 3 && parts[0].ends_with(':') && parts[1] == "Users" {
+        "~".into()
     } else if parts.len() >= 4 && parts[0].ends_with(':') && parts[1] == "Users" {
         format!("~/{}", parts[3..].join("/"))
     } else if parts.is_empty() {
@@ -85,6 +88,7 @@ impl TerminalCore {
                         s["sessionId"].is_string() && s["name"].is_string() && s["cwd"].is_string()
                     });
                     for s in sessions.iter_mut() {
+                        repair_verbatim_cwd(s);
                         s["status"] = json!("exited");
                         if let Some(o) = s.as_object_mut() {
                             o.remove("pid");
@@ -246,7 +250,7 @@ impl TerminalCore {
  let Some(summary)=rows.iter_mut().find(|s|s["sessionId"]==id)else{return Ok(())};let mut s=summary.clone();match c.as_str(){"terminal:native-attach"|"terminal:native-restore"=>{s["status"]=json!("running");for k in ["exitCode","signal","pid","keepAliveUntil"]{s.as_object_mut().unwrap().remove(k);}if c=="terminal:native-restore"{s["shell"]=json!(string(&raw,"shell")?);s["cwd"]=json!(resolve_cwd(&ctx,string(&raw,"cwd")?));s["saveUntil"]=deadline(s["saveFor"].as_str().unwrap_or("week"),now,false);}},
  "terminal:native-exit"|"core:terminal:exit"|"terminal:exit"=>{s["status"]=json!("exited");s["exitCode"]=json!(raw["exitCode"].as_i64().unwrap_or(1).max(0));s["signal"]=raw["signal"].clone();s["pid"]=Value::Null;s["keepAliveUntil"]=Value::Null;s["saveUntil"]=deadline(s["saveFor"].as_str().unwrap_or("week"),now,false);},
  "terminal:detach"=>s["keepAliveUntil"]=deadline(s["keepAliveFor"].as_str().unwrap_or("3h"),now,true),
- "terminal:update"=>{if let Some(n)=raw["name"].as_str(){s["name"]=json!(name(Some(n),s["cwd"].as_str().unwrap_or(""),s["initialCommand"].as_str().unwrap_or("")))}if let Some(cwd)=raw["cwd"].as_str(){let raw_path=std::path::PathBuf::from(cwd.trim());let path=if raw_path.is_absolute()&&raw_path.is_dir(){raw_path}else{super::providers::resolve(&ctx.paths.home_dir,cwd)};if path.is_dir(){s["cwd"]=json!(path.canonicalize().unwrap_or(path));}}if let Some(cmd)=raw["lastCommand"].as_str(){let cmd=command(cmd);s["lastCommand"]=if cmd.is_empty(){Value::Null}else{json!(cmd)}}if let Some(save)=raw["saveFor"].as_str(){if !valid(save,false){return Err("Invalid terminal saveFor".into())}s["saveFor"]=json!(save);s["saveUntil"]=deadline(save,now,false);}if let Some(keep)=raw["keepAliveFor"].as_str(){if !valid(keep,true){return Err("Invalid terminal keepAliveFor".into())}s["keepAliveFor"]=json!(keep);if s["keepAliveUntil"].is_number(){s["keepAliveUntil"]=deadline(keep,now,true);}}},_=>return Err(format!("Unknown terminal metadata channel: {c}"))}
+ "terminal:update"=>{if let Some(n)=raw["name"].as_str(){s["name"]=json!(name(Some(n),s["cwd"].as_str().unwrap_or(""),s["initialCommand"].as_str().unwrap_or("")))}if let Some(cwd)=raw["cwd"].as_str(){let raw_path=std::path::PathBuf::from(cwd.trim());let path=if raw_path.is_absolute()&&raw_path.is_dir(){raw_path}else{super::providers::resolve(&ctx.paths.home_dir,cwd)};if path.is_dir(){s["cwd"]=json!(canonical_cwd(path));}}if let Some(cmd)=raw["lastCommand"].as_str(){let cmd=command(cmd);s["lastCommand"]=if cmd.is_empty(){Value::Null}else{json!(cmd)}}if let Some(save)=raw["saveFor"].as_str(){if !valid(save,false){return Err("Invalid terminal saveFor".into())}s["saveFor"]=json!(save);s["saveUntil"]=deadline(save,now,false);}if let Some(keep)=raw["keepAliveFor"].as_str(){if !valid(keep,true){return Err("Invalid terminal keepAliveFor".into())}s["keepAliveFor"]=json!(keep);if s["keepAliveUntil"].is_number(){s["keepAliveUntil"]=deadline(keep,now,true);}}},_=>return Err(format!("Unknown terminal metadata channel: {c}"))}
  s["updatedAt"]=json!(now);s["lastActiveAt"]=json!(now);strip_nulls(&mut s);changed|=*summary!=s;*summary=s.clone();result=s;Ok(())})?;
         if changed {
             ctx.emit("terminal:sessions-changed", json!({}));
@@ -284,6 +288,33 @@ fn valid_id(id: &str) -> bool {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
+/// `canonicalize` returns verbatim `\\?\` paths on Windows. PowerShell shows them raw and
+/// cmd.exe refuses them as a working directory, so keep the ordinary spelling.
+fn canonical_cwd(path: std::path::PathBuf) -> String {
+    legacy_spelling(&path.canonicalize().unwrap_or(path))
+        .to_string_lossy()
+        .into()
+}
+/// Earlier versions stored verbatim paths, and default names derived from them.
+fn repair_verbatim_cwd(session: &mut Value) {
+    let Some(stored) = session["cwd"].as_str() else {
+        return;
+    };
+    let plain = legacy_spelling(std::path::Path::new(stored))
+        .to_string_lossy()
+        .into_owned();
+    if plain == stored {
+        return;
+    }
+    let command = session["lastCommand"]
+        .as_str()
+        .or_else(|| session["initialCommand"].as_str())
+        .unwrap_or("");
+    if session["name"] == default_name(stored, command) {
+        session["name"] = json!(default_name(&plain, command));
+    }
+    session["cwd"] = json!(plain);
+}
 fn resolve_cwd(ctx: &CoreContext, s: &str) -> String {
     let raw = std::path::PathBuf::from(s.trim());
     let p = if raw.is_absolute() && raw.is_dir() {
@@ -292,7 +323,7 @@ fn resolve_cwd(ctx: &CoreContext, s: &str) -> String {
         super::providers::resolve(&ctx.paths.home_dir, s)
     };
     if p.is_dir() {
-        p.canonicalize().unwrap_or(p).to_string_lossy().into()
+        canonical_cwd(p)
     } else {
         ctx.paths.home_dir.to_string_lossy().into()
     }
@@ -348,6 +379,81 @@ mod tests {
                 ("terminal:sessions-changed".to_owned(), json!({})),
                 ("terminal:sessions-changed".to_owned(), json!({})),
                 ("terminal:sessions-changed".to_owned(), json!({})),
+            ]
+        );
+    }
+    fn context(dir: &tempfile::TempDir) -> CoreContext {
+        CoreContext::headless(CorePaths {
+            data_dir: dir.path().into(),
+            config_dir: dir.path().join("config"),
+            resource_dir: dir.path().into(),
+            temp_dir: dir.path().into(),
+            home_dir: dir.path().into(),
+        })
+    }
+    #[test]
+    fn windows_home_is_abbreviated_in_default_names() {
+        assert_eq!(default_name(r"C:\Users\User", "ls"), "~ · ls");
+        assert_eq!(
+            default_name(r"C:\Users\User\Desktop", "ls"),
+            "~/Desktop · ls"
+        );
+    }
+    #[tokio::test]
+    async fn stored_cwd_never_uses_the_windows_verbatim_spelling() {
+        let dir = tempfile::tempdir().unwrap();
+        let next = dir.path().join("next");
+        std::fs::create_dir(&next).unwrap();
+        let terminal = TerminalCore::new(context(&dir));
+        let created = terminal
+            .handle(
+                "terminal:native-create",
+                &[json!({"sessionId":"one","shell":"powershell.exe","cwd":dir.path()})],
+            )
+            .await
+            .unwrap();
+        let updated = terminal
+            .handle("terminal:update", &[json!({"sessionId":"one","cwd":next})])
+            .await
+            .unwrap();
+        for (summary, expected) in [(&created, dir.path()), (&updated, next.as_path())] {
+            let cwd = summary["cwd"].as_str().unwrap();
+            assert!(!cwd.starts_with(r"\\?\"), "{cwd}");
+            assert_eq!(
+                std::path::Path::new(cwd).canonicalize().unwrap(),
+                expected.canonicalize().unwrap()
+            );
+        }
+    }
+    #[tokio::test]
+    async fn startup_repairs_verbatim_paths_and_the_names_derived_from_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let ctx = context(&dir);
+        ctx.config
+            .patch(&json!({"terminalSessions":[
+                {"sessionId":"home","name":"Users/User · ls","cwd":r"\\?\C:\Users\User","lastCommand":"ls"},
+                {"sessionId":"desktop","name":"User/Desktop","cwd":r"\\?\C:\Users\User\Desktop"},
+                {"sessionId":"custom","name":"Deploy","cwd":r"\\?\C:\Users\User\code"},
+                {"sessionId":"share","name":"Share","cwd":r"\\?\UNC\server\share"},
+                {"sessionId":"plain","name":"Users/User","cwd":r"C:\Users\User"},
+            ]}))
+            .unwrap();
+        TerminalCore::new(ctx.clone()).initialize().await.unwrap();
+        let config = ctx.config.read().unwrap();
+        let rows: Vec<_> = config["terminalSessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| (s["cwd"].as_str().unwrap(), s["name"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (r"C:\Users\User", "~ · ls"),
+                (r"C:\Users\User\Desktop", "~/Desktop"),
+                (r"C:\Users\User\code", "Deploy"),
+                (r"\\server\share", "Share"),
+                (r"C:\Users\User", "Users/User"),
             ]
         );
     }

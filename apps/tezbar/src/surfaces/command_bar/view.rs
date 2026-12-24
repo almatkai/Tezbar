@@ -1797,7 +1797,11 @@ impl Render for Launcher {
                         if self.model.session.pending() { "Loading conversations…" }
                         else if !launcher::input_mode(&self.model.input, self.model.terminal_mode).ai_task.trim().is_empty() { "No matching conversations. Press Enter to ask AI as a new chat." }
                         else { "No saved conversations yet. Type a question and press Enter to start one." }
-                    } else if mode == Mode::Terminal { "No saved terminal sessions yet. Press Enter to start a new terminal." } else { "Searching indexed files" };
+                    } else if mode == Mode::Terminal {
+                        if self.model.session.pending() { "Loading terminal sessions…" }
+                        else if !self.model.input.trim_start_matches('>').trim().is_empty() { "No matching terminal sessions. Press Enter to run this in a new terminal." }
+                        else { "No saved terminal sessions yet. Press Enter to start a new terminal." }
+                    } else { "Searching indexed files" };
                     let mut state = div().id("launcher-empty-state").role(Role::Status).flex_1().flex().flex_col().items_center().justify_center().gap(px(8.)).p(px(24.)).text_size(px(12.)).text_color(t.text3).child(text);
                     if mode == Mode::Deep {
                         let skeleton = div().w_full().max_w(px(520. * t.zoom)).mt(px(20.)).flex().flex_col().gap(px(8.))

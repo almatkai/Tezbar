@@ -105,6 +105,7 @@ pub fn history_rows(value: Value, terminal: bool) -> Result<Vec<Row>, String> {
             row.title = v["title"]
                 .as_str()
                 .or_else(|| v["label"].as_str())
+                .or_else(|| v["name"].as_str())
                 .unwrap_or(&id)
                 .to_owned();
             row.subtitle = v[if terminal { "cwd" } else { "preview" }]
@@ -119,6 +120,17 @@ pub fn history_rows(value: Value, terminal: bool) -> Result<Vec<Row>, String> {
             row
         })
         .collect())
+}
+/// Lowercase name, directory and command of a saved terminal row.
+pub fn terminal_search_text(row: &Row) -> String {
+    let command = match &row.action {
+        Action::InvokeCommand { payload, .. } => payload["lastCommand"]
+            .as_str()
+            .or_else(|| payload["initialCommand"].as_str())
+            .unwrap_or_default(),
+        _ => "",
+    };
+    format!("{} {} {command}", row.title, row.subtitle).to_lowercase()
 }
 pub fn instant_rows(query: &str) -> Vec<Row> {
     use tezbar_core::instant::{calculator, color, emoji};
