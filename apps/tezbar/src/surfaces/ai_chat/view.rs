@@ -2,6 +2,7 @@ use super::elements::{self, Icon};
 use super::*;
 use tezbar_ui::{
     controls::{self, ButtonTone},
+    liquid::{Skin, drop, liquid},
     tokens::{self, Tokens},
 };
 #[derive(Clone)]
@@ -83,17 +84,36 @@ impl ChatView {
         t: Tokens,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        self.toned(id, label, ButtonTone::Quiet, action, t, cx)
+    }
+    /// A button of another weight on glass. Elsewhere its callers paint all of them.
+    fn toned(
+        &self,
+        id: impl Into<String>,
+        label: impl Into<SharedString>,
+        tone: ButtonTone,
+        action: Action,
+        t: Tokens,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let view = cx.entity().downgrade();
-        controls::action_button(
-            id.into(),
-            label,
-            ButtonTone::Quiet,
-            false,
-            t,
-            move |w, cx| {
-                let _ = view.update(cx, |v, cx| v.action(action.clone(), w, cx));
-            },
-        )
+        let tone = if t.glass { tone } else { ButtonTone::Quiet };
+        controls::action_button(id.into(), label, tone, false, t, move |w, cx| {
+            let _ = view.update(cx, |v, cx| v.action(action.clone(), w, cx));
+        })
+    }
+    /// A row that acts like a button and brings a look of its own.
+    fn plain(
+        &self,
+        id: impl Into<String>,
+        action: Action,
+        t: Tokens,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let view = cx.entity().downgrade();
+        controls::plain_action(id.into(), "", false, t, move |w, cx| {
+            let _ = view.update(cx, |v, cx| v.action(action.clone(), w, cx));
+        })
     }
     /// shadcn `Button variant="ghost" size="icon"`: the label is the accessible name only.
     fn icon_button(
@@ -105,15 +125,17 @@ impl ChatView {
         t: Tokens,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        self.b(id, "", action, t, cx)
+        self.toned(id, "", ButtonTone::Ghost, action, t, cx)
             .aria_label(label)
             .p_0()
             .size(px(28. * t.zoom))
             .flex_shrink_0()
-            .rounded(px(7. * t.zoom))
-            .bg(transparent_black())
-            .hover(|d| d.bg(t.hover))
             .cursor_pointer()
+            .when(!t.glass, |d| {
+                d.rounded(px(7. * t.zoom))
+                    .bg(transparent_black())
+                    .hover(|d| d.bg(t.hover))
+            })
             .child(elements::icon(glyph, 15. * t.zoom, t.text3))
     }
     /// shadcn `Button variant="ghost" size="sm"`.
@@ -125,14 +147,16 @@ impl ChatView {
         t: Tokens,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        self.b(id, label, action, t, cx)
+        self.toned(id, label, ButtonTone::Ghost, action, t, cx)
             .h(px(28. * t.zoom))
             .px(px(9. * t.zoom))
             .py_0()
             .gap(px(6. * t.zoom))
-            .rounded(px(7. * t.zoom))
-            .bg(transparent_black())
-            .hover(|d| d.bg(t.hover))
+            .when(!t.glass, |d| {
+                d.rounded(px(7. * t.zoom))
+                    .bg(transparent_black())
+                    .hover(|d| d.bg(t.hover))
+            })
             .text_color(t.text2)
             .cursor_pointer()
     }
@@ -146,16 +170,18 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         self.b(id, label, action, t, cx)
-            .h(px(30. * t.zoom))
-            .px(px(12. * t.zoom))
-            .py_0()
-            .rounded(px(8. * t.zoom))
-            .border_color(t.rim)
-            .bg(elements::surface(t))
-            .hover(|d| d.bg(t.hover))
+            .when(!t.glass, |d| {
+                d.h(px(30. * t.zoom))
+                    .px(px(12. * t.zoom))
+                    .py_0()
+                    .rounded(px(8. * t.zoom))
+                    .border_color(t.rim)
+                    .bg(elements::surface(t))
+                    .hover(|d| d.bg(t.hover))
+            })
             .cursor_pointer()
     }
-    /// shadcn `Button` (default/primary): neutral fill, inverse text.
+    /// shadcn `Button` (default/primary): neutral fill, inverse text; on glass the accent.
     fn primary(
         &self,
         id: impl Into<String>,
@@ -164,14 +190,16 @@ impl ChatView {
         t: Tokens,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        self.b(id, label, action, t, cx)
-            .h(px(30. * t.zoom))
-            .px(px(12. * t.zoom))
-            .py_0()
-            .rounded(px(8. * t.zoom))
-            .bg(t.text1)
-            .text_color(elements::on_primary(t))
-            .hover(|d| d.opacity(0.9))
+        self.toned(id, label, ButtonTone::Primary, action, t, cx)
+            .when(!t.glass, |d| {
+                d.h(px(30. * t.zoom))
+                    .px(px(12. * t.zoom))
+                    .py_0()
+                    .rounded(px(8. * t.zoom))
+                    .bg(t.text1)
+                    .text_color(elements::on_primary(t))
+                    .hover(|d| d.opacity(0.9))
+            })
             .cursor_pointer()
     }
     /// A content-sized floating menu anchored above the composer.
@@ -181,10 +209,12 @@ impl ChatView {
             .absolute()
             .bottom(gpui::relative(1.))
             .mb(px(6. * t.zoom))
-            .rounded(px(12. * t.zoom))
-            .border_color(t.hairline)
-            .bg(t.popover_solid)
-            .shadow_lg()
+            .when(!t.glass, |d| {
+                d.rounded(px(12. * t.zoom))
+                    .border_color(t.hairline)
+                    .bg(t.popover_solid)
+                    .shadow_lg()
+            })
             .flex()
             .flex_col()
             .gap(px(1. * t.zoom))
@@ -198,7 +228,7 @@ impl ChatView {
         t: Tokens,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        self.b(id, "", action, t, cx)
+        self.plain(id, action, t, cx)
             .aria_label(label)
             .w_full()
             .h_auto()
@@ -207,7 +237,8 @@ impl ChatView {
             .py(px(5. * t.zoom))
             .justify_start()
             .gap(px(8. * t.zoom))
-            .rounded(px(7. * t.zoom))
+            .rounded(px(if t.glass { 15. } else { 7. } * t.zoom))
+            .when(t.glass, |d| d.px(px(12. * t.zoom)))
             .line_height(gpui::relative(1.35))
             .font_weight(FontWeight::NORMAL)
             .bg(transparent_black())
@@ -283,15 +314,15 @@ impl ChatView {
                                     .aria_label(row.title.clone())
                                     .aria_position_in_set(i + 1)
                                     .aria_size_of_set(count)
+                                    .w_full()
                                     .flex()
                                     .items_center()
                                     .h(px(52. * t.zoom))
                                     .px(px(6. * t.zoom))
                                     .gap(px(2. * t.zoom))
                                     .child(
-                                        this.b(
+                                        this.plain(
                                             format!("resume-{}", row.id),
-                                            "",
                                             Action::Resume(row.id.clone()),
                                             t,
                                             cx,
@@ -301,37 +332,42 @@ impl ChatView {
                                         .min_w_0()
                                         .h(px(46. * t.zoom))
                                         .px(px(8. * t.zoom))
-                                        .flex()
-                                        .flex_col()
-                                        .items_start()
-                                        .justify_center()
-                                        .gap(px(3. * t.zoom))
-                                        .rounded(px(8. * t.zoom))
+                                        .rounded(px(if t.glass { 14. } else { 8. } * t.zoom))
                                         .bg(transparent_black())
                                         .hover(|d| d.bg(t.hover))
                                         .cursor_pointer()
+                                        // One column next to the button's own empty label: stacked with
+                                        // it, the two lines are squeezed until the text is cut off.
                                         .child(
                                             div()
-                                                .w_full()
-                                                .truncate()
-                                                .text_size(px(12.5 * t.zoom))
-                                                .line_height(px(16. * t.zoom))
-                                                .text_color(t.text1)
-                                                .child(row.title.clone()),
-                                        )
-                                        .child(
-                                            div()
-                                                .w_full()
-                                                .truncate()
-                                                .text_size(px(11. * t.zoom))
-                                                .line_height(px(14. * t.zoom))
-                                                .font_weight(FontWeight::NORMAL)
-                                                .text_color(t.text3)
-                                                .child(format!(
-                                                    "{} · {}",
-                                                    relative(row.updated_at),
-                                                    row.preview
-                                                )),
+                                                .flex_1()
+                                                .min_w_0()
+                                                .flex()
+                                                .flex_col()
+                                                .gap(px(3. * t.zoom))
+                                                .child(
+                                                    div()
+                                                        .w_full()
+                                                        .truncate()
+                                                        .text_size(px(12.5 * t.zoom))
+                                                        .line_height(px(16. * t.zoom))
+                                                        .text_color(t.text1)
+                                                        .child(row.title.clone()),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .w_full()
+                                                        .truncate()
+                                                        .text_size(px(11. * t.zoom))
+                                                        .line_height(px(14. * t.zoom))
+                                                        .font_weight(FontWeight::NORMAL)
+                                                        .text_color(t.text3)
+                                                        .child(format!(
+                                                            "{} · {}",
+                                                            relative(row.updated_at),
+                                                            row.preview
+                                                        )),
+                                                ),
                                         ),
                                     )
                                     .child(this.icon_button(
@@ -481,9 +517,8 @@ impl ChatView {
                     chat::StageStatus::Failed => "Error",
                 };
                 let mut header = self
-                    .b(
+                    .plain(
                         format!("stage-{key}"),
-                        "",
                         Action::Expand(key.clone()),
                         t,
                         cx,
@@ -719,37 +754,48 @@ impl ChatView {
                                 .when(user, |d| d.justify_end())
                                 .items_center()
                                 .gap(px(2. * t.zoom))
-                                .when(retry, |d| {
-                                    d.child(self.icon_button(
-                                        format!("retry-{}", turn.id),
-                                        Icon::Retry,
-                                        "Try again",
-                                        Action::Retry(turn.id.clone()),
-                                        t,
-                                        cx,
-                                    ))
-                                })
-                                .when(!live && !turn.text.is_empty(), |d| {
-                                    d.child(self.icon_button(
-                                        format!("copy-{}", turn.id),
-                                        Icon::Copy,
-                                        "Copy",
-                                        Action::Copy(turn.text.clone()),
-                                        t,
-                                        cx,
-                                    ))
-                                })
-                                .when(!live, |d| {
-                                    d.child(
-                                        self.icon_button(
+                                .child({
+                                    let mut row = Vec::new();
+                                    if retry {
+                                        row.push(self.icon_button(
+                                            format!("retry-{}", turn.id),
+                                            Icon::Retry,
+                                            "Try again",
+                                            Action::Retry(turn.id.clone()),
+                                            t,
+                                            cx,
+                                        ));
+                                    }
+                                    if !live && !turn.text.is_empty() {
+                                        row.push(self.icon_button(
+                                            format!("copy-{}", turn.id),
+                                            Icon::Copy,
+                                            "Copy",
+                                            Action::Copy(turn.text.clone()),
+                                            t,
+                                            cx,
+                                        ));
+                                    }
+                                    if !live {
+                                        let delete = self.icon_button(
                                             format!("remove-{}", turn.id),
                                             Icon::Trash,
                                             "Delete message",
                                             Action::DeleteTurn(turn.id.clone()),
                                             t,
                                             cx,
-                                        )
-                                        .debug_selector(move || delete_selector.clone()),
+                                        );
+                                        row.push(
+                                            delete
+                                                .debug_selector(move || delete_selector.clone()),
+                                        );
+                                    }
+                                    controls::group(
+                                        format!("turn-actions-{}", turn.id),
+                                        ButtonTone::Ghost,
+                                        2.,
+                                        t,
+                                        row,
                                     )
                                 })
                                 .when_some(turn.response_meta.clone(), |d, m| {
@@ -836,11 +882,13 @@ impl ChatView {
             .mx(px(12. * t.zoom))
             .mb(px(8. * t.zoom))
             .p(px(12. * t.zoom))
-            .rounded(px(12. * t.zoom))
+            .rounded(px(if t.glass { 18. } else { 12. } * t.zoom))
             .border_1()
             .border_color(t.warning.opacity(0.4))
-            .bg(t.popover_solid)
-            .shadow_md()
+            .map(|d| match t.glass {
+                true => d.bg(t.panel),
+                false => d.bg(t.popover_solid).shadow_md(),
+            })
             .flex()
             .flex_col()
             .gap(px(10. * t.zoom))
@@ -894,7 +942,7 @@ impl ChatView {
                                 t,
                                 cx,
                             )
-                            .h(px(30. * t.zoom))
+                            .when(!t.glass, |d| d.h(px(30. * t.zoom)))
                             .track_focus(&self.always_focus),
                         )
                     })
@@ -929,13 +977,21 @@ impl ChatView {
         let mut body = div()
             .debug_selector(|| "chat-composer".into())
             .relative()
-            .mx(px(12. * t.zoom))
-            .mb(px(10. * t.zoom))
-            .rounded(px(16. * t.zoom))
+            .mx(px(if t.glass { 6. } else { 12. } * t.zoom))
+            .mb(px(if t.glass { 6. } else { 10. } * t.zoom))
             .border_1()
-            .border_color(t.rim)
-            .bg(elements::surface(t))
-            .shadow_sm()
+            // Concentric with the sheet it lies in.
+            .map(|d| match t.glass {
+                true => d
+                    .rounded(px(18. * t.zoom))
+                    .border_color(t.hairline)
+                    .bg(t.field),
+                false => d
+                    .rounded(px(16. * t.zoom))
+                    .border_color(t.rim)
+                    .bg(elements::surface(t))
+                    .shadow_sm(),
+            })
             .flex()
             .flex_col();
 
@@ -1198,7 +1254,7 @@ impl ChatView {
                                     t,
                                     cx,
                                 )
-                                .child(elements::icon(Icon::Sparkles, 14. * t.zoom, t.text3))
+                                .child(elements::icon(Icon::Wrench, 14. * t.zoom, t.text3))
                                 .child(div().text_color(t.text2).child("Manage providers")),
                             ),
                     ),
@@ -1226,7 +1282,7 @@ impl ChatView {
                     .gap(px(6. * t.zoom))
                     .px(px(10. * t.zoom))
                     .py(px(4. * t.zoom))
-                    .rounded(px(8. * t.zoom))
+                    .rounded(px(if t.glass { 14. } else { 8. } * t.zoom))
                     .border_1()
                     .border_color(t.warning.opacity(0.35))
                     .bg(t.warning.opacity(0.08))
@@ -1247,7 +1303,7 @@ impl ChatView {
                             t,
                             cx,
                         )
-                        .h(px(24. * t.zoom))
+                        .when(!t.glass, |d| d.h(px(24. * t.zoom)))
                         .text_color(t.text1),
                     )
                     .child(
@@ -1270,7 +1326,7 @@ impl ChatView {
                 .flex_col()
                 .gap(px(8. * t.zoom))
                 .p(px(10. * t.zoom))
-                .rounded(px(10. * t.zoom))
+                .rounded(px(if t.glass { 14. } else { 10. } * t.zoom))
                 .border_1()
                 .border_color(t.hairline)
                 .bg(t.bar);
@@ -1329,13 +1385,12 @@ impl ChatView {
                     .h(px(26. * t.zoom))
                     .pl(px(8. * t.zoom))
                     .pr(px(2. * t.zoom))
-                    .rounded(px(7. * t.zoom))
+                    .rounded(px(t.capsule(7.) * t.zoom))
                     .border_1()
                     .border_color(t.hairline)
                     .bg(t.pill)
                     .text_size(px(11.5 * t.zoom))
                     .text_color(t.text2)
-                    .child(elements::icon(Icon::Sparkles, 12. * t.zoom, t.text3))
                     .child(format!("Profile · {title}"))
                     .child(
                         self.icon_button(
@@ -1358,7 +1413,7 @@ impl ChatView {
             let preview = self.images.get(blob_id).map(|image| {
                 img(image)
                     .size(px(20. * t.zoom))
-                    .rounded(px(4. * t.zoom))
+                    .rounded(px(t.capsule(4.) * t.zoom))
                     .id(format!("image-preview-{n}"))
                     .aria_label(name.clone())
                     .into_any_element()
@@ -1372,7 +1427,7 @@ impl ChatView {
                     .max_w(px(220. * t.zoom))
                     .pl(px(4. * t.zoom))
                     .pr(px(2. * t.zoom))
-                    .rounded(px(7. * t.zoom))
+                    .rounded(px(t.capsule(7.) * t.zoom))
                     .border_1()
                     .border_color(t.hairline)
                     .bg(t.pill)
@@ -1389,9 +1444,10 @@ impl ChatView {
                     }))
                     .child(div().min_w_0().truncate().child(name.clone()))
                     .child(
-                        self.b(
+                        self.toned(
                             format!("remove-image-{n}"),
                             "",
+                            ButtonTone::Ghost,
                             Action::RemoveImage(n),
                             t,
                             cx,
@@ -1400,10 +1456,12 @@ impl ChatView {
                         .p_0()
                         .size(px(20. * t.zoom))
                         .flex_shrink_0()
-                        .rounded(px(5. * t.zoom))
-                        .bg(transparent_black())
-                        .hover(|d| d.bg(t.hover))
                         .cursor_pointer()
+                        .when(!t.glass, |d| {
+                            d.rounded(px(5. * t.zoom))
+                                .bg(transparent_black())
+                                .hover(|d| d.bg(t.hover))
+                        })
                         .child(elements::icon(
                             Icon::Close,
                             12. * t.zoom,
@@ -1448,30 +1506,51 @@ impl ChatView {
                 .px(px(6. * t.zoom))
                 .pt(px(2. * t.zoom))
                 .pb(px(6. * t.zoom))
-                .child(self.icon_button(
-                    "choose-image",
-                    Icon::Paperclip,
-                    "Attach image",
-                    Action::ChooseImages,
-                    t,
-                    cx,
-                ))
-                .child(self.icon_button(
-                    "clipboard-image",
-                    Icon::Clipboard,
-                    "Paste image",
-                    Action::ClipboardImage,
-                    t,
-                    cx,
-                ))
-                .child(self.icon_button(
-                    "capture",
-                    Icon::Monitor,
-                    "Attach active screen",
-                    Action::Capture,
-                    t,
-                    cx,
-                ))
+                .child(
+                    liquid(
+                        "attach-liquid",
+                        Skin::ghost(t),
+                        t.capsule(7.),
+                        2.,
+                        t.zoom,
+                        vec![
+                            drop(
+                                true,
+                                self.icon_button(
+                                    "choose-image",
+                                    Icon::Paperclip,
+                                    "Attach image",
+                                    Action::ChooseImages,
+                                    t,
+                                    cx,
+                                ),
+                            ),
+                            drop(
+                                true,
+                                self.icon_button(
+                                    "clipboard-image",
+                                    Icon::Clipboard,
+                                    "Paste image",
+                                    Action::ClipboardImage,
+                                    t,
+                                    cx,
+                                ),
+                            ),
+                            drop(
+                                true,
+                                self.icon_button(
+                                    "capture",
+                                    Icon::Monitor,
+                                    "Attach active screen",
+                                    Action::Capture,
+                                    t,
+                                    cx,
+                                ),
+                            ),
+                        ],
+                    )
+                    .still(!t.glass),
+                )
                 .child(
                     self.ghost("cwd", "", Action::DirectoryMenu, t, cx)
                         .aria_label(
@@ -1539,9 +1618,14 @@ impl ChatView {
                         .child(elements::icon(Icon::ChevronDown, 12. * t.zoom, t.text3)),
                 )
                 .child(
-                    self.b(
+                    self.toned(
                         "send",
                         "",
+                        if can_send {
+                            ButtonTone::Primary
+                        } else {
+                            ButtonTone::Quiet
+                        },
                         if busy { Action::Stop } else { Action::Send },
                         t,
                         cx,
@@ -1550,18 +1634,21 @@ impl ChatView {
                     .debug_selector(|| "chat-send".into())
                     .ml(px(4. * t.zoom))
                     .p_0()
-                    .size(px(30. * t.zoom))
+                    .size(px(if t.glass { 28. } else { 30. } * t.zoom))
                     .flex_shrink_0()
-                    .rounded(px(9. * t.zoom))
-                    .bg(if can_send { t.text1 } else { t.pill_strong })
-                    .when(can_send, |d| d.cursor_pointer().hover(|d| d.opacity(0.9)))
+                    .when(can_send, |d| d.cursor_pointer())
+                    .when(!t.glass, |d| {
+                        d.rounded(px(9. * t.zoom))
+                            .bg(if can_send { t.text1 } else { t.pill_strong })
+                            .when(can_send, |d| d.hover(|d| d.opacity(0.9)))
+                    })
                     .child(elements::icon(
                         if busy { Icon::Stop } else { Icon::ArrowUp },
                         15. * t.zoom,
-                        if can_send {
-                            elements::on_primary(t)
-                        } else {
-                            t.text4
+                        match can_send {
+                            true if t.glass => rgb(0xffffff).into(),
+                            true => elements::on_primary(t),
+                            false => t.text4,
                         },
                     )),
                 ),
@@ -1791,22 +1878,8 @@ impl Render for ChatView {
                     .gap(px(6. * t.zoom))
                     .child(
                         div()
-                            .size(px(26. * t.zoom))
-                            .flex_shrink_0()
-                            .rounded(px(8. * t.zoom))
-                            .border_1()
-                            .border_color(t.hairline)
-                            .bg(t.pill)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(elements::icon(Icon::Sparkles, 14. * t.zoom, t.text2)),
-                    )
-                    .child(
-                        div()
                             .flex_1()
                             .min_w_0()
-                            .ml(px(4. * t.zoom))
                             .truncate()
                             .text_size(px(13. * t.zoom))
                             .font_weight(FontWeight::MEDIUM)
@@ -1821,8 +1894,8 @@ impl Render for ChatView {
                                     .unwrap_or_else(|| "Past chats".into()),
                             ),
                     )
-                    .child(
-                        self.icon_button(
+                    .child({
+                        let history = self.icon_button(
                             "history",
                             Icon::History,
                             "Chat history",
@@ -1831,9 +1904,21 @@ impl Render for ChatView {
                             cx,
                         )
                         .aria_expanded(self.history_open)
-                        .when(self.history_open, |d| d.bg(t.selected)),
-                    )
-                    .child(self.icon_button("new", Icon::NewChat, "New chat", Action::New, t, cx))
+                        .when(self.history_open, |d| {
+                            d.bg(t.selected).rounded(px(t.capsule(7.) * t.zoom))
+                        });
+                        let new =
+                            self.icon_button("new", Icon::NewChat, "New chat", Action::New, t, cx);
+                        liquid(
+                            "header-liquid",
+                            Skin::ghost(t),
+                            t.capsule(7.),
+                            if t.glass { 2. } else { 6. },
+                            t.zoom,
+                            vec![drop(true, history), drop(true, new)],
+                        )
+                        .still(!t.glass)
+                    })
                     .child(controls::back_button(
                         self.b("back", "Back", Action::Back, t, cx),
                         t,
@@ -1897,18 +1982,6 @@ impl Render for ChatView {
                     .py(px(24. * t.zoom))
                     .child(
                         div()
-                            .size(px(40. * t.zoom))
-                            .rounded(px(12. * t.zoom))
-                            .border_1()
-                            .border_color(t.hairline)
-                            .bg(t.pill)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(elements::icon(Icon::Sparkles, 18. * t.zoom, t.text2)),
-                    )
-                    .child(
-                        div()
                             .max_w(px(400. * t.zoom))
                             .flex()
                             .flex_col()
@@ -1930,12 +2003,11 @@ impl Render for ChatView {
                             ),
                     )
                     .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .justify_center()
-                            .gap(px(8. * t.zoom))
-                            .children(
+                        controls::wrapping(
+                            "suggestions",
+                            8.,
+                            3,
+                            t,
                                 [
                                     "What is using the most CPU?",
                                     "Show listening ports",
@@ -1951,18 +2023,22 @@ impl Render for ChatView {
                                         t,
                                         cx,
                                     )
-                                    .h(px(30. * t.zoom))
                                     .px(px(14. * t.zoom))
-                                    .py_0()
-                                    .rounded_full()
-                                    .border_color(t.rim)
-                                    .bg(elements::surface(t))
-                                    .hover(|d| d.bg(t.hover))
+                                    .when(!t.glass, |d| {
+                                        d.h(px(30. * t.zoom))
+                                            .py_0()
+                                            .rounded_full()
+                                            .border_color(t.rim)
+                                            .bg(elements::surface(t))
+                                            .hover(|d| d.bg(t.hover))
+                                    })
                                     .font_weight(FontWeight::NORMAL)
                                     .text_color(t.text2)
                                     .cursor_pointer()
-                                }),
-                            ),
+                                })
+                                .collect(),
+                        )
+                        .justify_center(),
                     )
                     .child(
                         self.ghost(
@@ -1999,7 +2075,7 @@ impl Render for ChatView {
                     .occlude()
                     .absolute()
                     .right(px(12. * t.zoom))
-                    .top(px((tokens::HEADER + 6.) * t.zoom))
+                    .top(px((t.header_space() + 6.) * t.zoom))
                     .w(px(360. * t.zoom))
                     .h(px(320. * t.zoom))
                     .rounded(px(12. * t.zoom))
@@ -2007,6 +2083,8 @@ impl Render for ChatView {
                     .border_color(t.hairline)
                     .bg(t.popover_solid)
                     .shadow_lg()
+                    .map(|d| controls::raised(d, t))
+                    .p_0()
                     .flex()
                     .flex_col()
                     .overflow_hidden()
@@ -2017,7 +2095,10 @@ impl Render for ChatView {
                             .items_center()
                             .h(px(36. * t.zoom))
                             .pl(px(12. * t.zoom))
-                            .pr(px(4. * t.zoom))
+                            .pr(px(if t.glass { 5. } else { 4. } * t.zoom))
+                            .when(t.glass, |d| {
+                                d.h(px(38. * t.zoom)).pl(px(16. * t.zoom)).flex_shrink_0()
+                            })
                             .border_b_1()
                             .border_color(t.hairline)
                             .child(
@@ -2051,7 +2132,10 @@ impl Render for ChatView {
                     .items_center()
                     .justify_center()
                     .p(px(24. * t.zoom))
-                    .bg(hsla(0., 0., 0., if t.light { 0.18 } else { 0.45 }))
+                    // A dimmed rectangle would show between the glass capsules.
+                    .when(!t.glass, |d| {
+                        d.bg(hsla(0., 0., 0., if t.light { 0.18 } else { 0.45 }))
+                    })
                     .child(
                         div()
                             .id("chat-delete-confirmation")
@@ -2059,12 +2143,13 @@ impl Render for ChatView {
                             .aria_label("Delete conversations?")
                             .w(px(320. * t.zoom))
                             .max_w_full()
-                            .p(px(16. * t.zoom))
                             .rounded(px(14. * t.zoom))
                             .border_1()
                             .border_color(t.rim)
                             .bg(t.popover_solid)
                             .shadow_lg()
+                            .map(|d| controls::raised(d, t))
+                            .p(px(16. * t.zoom))
                             .flex()
                             .flex_col()
                             .gap(px(6. * t.zoom))
@@ -2101,15 +2186,26 @@ impl Render for ChatView {
                                         .track_focus(&self.cancel_focus),
                                     )
                                     .child(
-                                        self.primary(
-                                            "confirm-delete",
-                                            "Delete",
-                                            Action::ConfirmDelete,
-                                            t,
-                                            cx,
-                                        )
-                                        .bg(t.danger)
-                                        .text_color(rgb(0xffffff))
+                                        if t.glass {
+                                            self.toned(
+                                                "confirm-delete",
+                                                "Delete",
+                                                ButtonTone::Danger,
+                                                Action::ConfirmDelete,
+                                                t,
+                                                cx,
+                                            )
+                                        } else {
+                                            self.primary(
+                                                "confirm-delete",
+                                                "Delete",
+                                                Action::ConfirmDelete,
+                                                t,
+                                                cx,
+                                            )
+                                            .bg(t.danger)
+                                            .text_color(rgb(0xffffff))
+                                        }
                                         .track_focus(&self.confirm_focus),
                                     ),
                             ),
@@ -2118,15 +2214,9 @@ impl Render for ChatView {
         }
         let statuses = self.controller.background();
         let mut footer = controls::footer(t)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(6. * t.zoom))
-                    .flex_1()
-                    .child(elements::icon(Icon::Sparkles, 12. * t.zoom, t.text3))
-                    .child("AI"),
-            )
+            .child(div().flex_1().child("AI"))
+            // Before the hints: a button at the end would have to end where the bar does.
+            .when(t.glass, |d| d.children(self.footer.clone()))
             .child(div().text_size(px(10. * t.zoom)).text_color(t.text4).child(
                 if cfg!(target_os = "macos") {
                     "Attach screen  ⌘⇧S    Send  ↵    New line  ⇧↵"
@@ -2154,7 +2244,7 @@ impl Render for ChatView {
                     t,
                     cx,
                 )
-                .h(px(22. * t.zoom))
+                .when(!t.glass, |d| d.h(px(22. * t.zoom)))
                 .text_size(px(10.5 * t.zoom))
                 .when(
                     status.activity == chat::RunActivity::WaitingForApproval,
@@ -2162,7 +2252,7 @@ impl Render for ChatView {
                 ),
             );
         }
-        if let Some(indicator) = self.footer.clone() {
+        if let Some(indicator) = self.footer.clone().filter(|_| !t.glass) {
             footer = footer.child(indicator);
         }
         root.child(footer)

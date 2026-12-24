@@ -253,6 +253,8 @@ impl Render for TaskIndicator {
             .aria_label(format!("{label}. Show all background tasks"))
             .aria_expanded(self.open)
             .debug_selector(|| "background-task-toggle".into())
+            // As far from the ends of the footer as from its edges.
+            .when(t.glass, |d| d.px(px(12. * t.zoom)))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.open = !this.open;
                 cx.notify();
@@ -261,7 +263,7 @@ impl Render for TaskIndicator {
         if self.open {
             let mut menu = controls::popover("background-task-menu", "Background tasks", t)
                 .absolute()
-                .bottom(px(32. * t.zoom))
+                .bottom(px(if t.glass { 44. } else { 32. } * t.zoom))
                 .right_0()
                 .w(px(300. * t.zoom))
                 .on_mouse_down_out(cx.listener(|this, _, _, cx| {
@@ -273,7 +275,7 @@ impl Render for TaskIndicator {
             for task in tasks {
                 let id = task.id.clone();
                 let mut row = div().flex().items_center().gap(px(4. * t.zoom)).child(
-                    controls::button(
+                    controls::menu_item(
                         SharedString::from(format!("background-task-{}", task.id)),
                         format!(
                             "{} {} · {}",
@@ -281,7 +283,7 @@ impl Render for TaskIndicator {
                             value(&task),
                             task.display_detail()
                         ),
-                        controls::ButtonTone::Ghost,
+                        false,
                         false,
                         t,
                     )
@@ -305,7 +307,7 @@ impl Render for TaskIndicator {
                             controls::button(
                                 SharedString::from(format!("task-toggle-{id}")),
                                 glyph,
-                                controls::ButtonTone::Quiet,
+                                controls::ButtonTone::Ghost,
                                 self.mutation.is_some(),
                                 t,
                             )
@@ -314,7 +316,7 @@ impl Render for TaskIndicator {
                             .flex_shrink_0()
                             .bg(transparent_black())
                             .text_color(t.text3)
-                            .hover(move |d| d.bg(t.hover))
+                            .when(!t.glass, |d| d.hover(move |d| d.bg(t.hover)))
                             .aria_label(label)
                             .debug_selector(move || label.into())
                             .on_click(cx.listener(
@@ -333,7 +335,7 @@ impl Render for TaskIndicator {
                         controls::button(
                             SharedString::from(format!("task-delete-{id}")),
                             "×",
-                            controls::ButtonTone::Quiet,
+                            controls::ButtonTone::Ghost,
                             self.mutation.is_some(),
                             t,
                         )
@@ -342,7 +344,7 @@ impl Render for TaskIndicator {
                         .flex_shrink_0()
                         .bg(transparent_black())
                         .text_color(t.text3)
-                        .hover(move |d| d.bg(t.hover))
+                        .when(!t.glass, |d| d.hover(move |d| d.bg(t.hover)))
                         .aria_label("Delete timer")
                         .debug_selector(|| "Delete timer".into())
                         .on_click(cx.listener(move |this, _, _, cx| {

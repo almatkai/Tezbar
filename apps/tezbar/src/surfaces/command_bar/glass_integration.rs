@@ -1,0 +1,113 @@
+//! Feeds the painted geometry of this frame to the window's Liquid Glass.
+use super::*;
+use crate::windows::glass::{Glass, Layout, Lens};
+use tezbar_ui::glass::{Chrome, set_lens, take_chrome};
+pub(super) struct Integration {
+    glass: Glass,
+}
+impl Integration {
+    pub(super) fn install(w: &Window) -> Option<Self> {
+        let glass = Glass::install(w)?;
+        // Replaces GPUI's own window blur; the glass samples the desktop directly.
+        w.set_background_appearance(WindowBackgroundAppearance::Transparent);
+        tokens::set_glass_window(w);
+        set_lens(glass.has_lens());
+        Some(Self { glass })
+    }
+}
+impl Launcher {
+    pub(super) fn open_glass(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.mode_shift.reset();
+        if let Some(it) = &mut self.glass {
+            it.glass.open(cx.reduce_motion());
+            self.tick_glass(w, cx);
+        }
+    }
+    /// The lens floats above everything GPUI paints, so popovers and drags switch it off and
+    /// the selected row falls back to its painted highlight.
+    pub(super) fn lens_active(&self) -> bool {
+        self.glass.as_ref().is_some_and(|it| it.glass.has_lens())
+            && self.menu.is_none()
+            && !self.model_menu
+            && !self.drag.as_ref().is_some_and(|drag| drag.active)
+    }
+    /// Wraps whichever surface is mounted; the trailing canvas paints after all of it.
+    pub(super) fn with_glass(&mut self, surface: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+        if self.glass.is_none() {
+            return surface;
+        }
+        take_chrome();
+        let view = cx.entity();
+        div()
+            .relative()
+            .size_full()
+            .child(surface)
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |window, _, w, cx| {
+                        view.update(cx, |this, cx| this.sync_glass(window, w, cx));
+                    },
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+            .into_any_element()
+    }
+    fn sync_glass(
+        &mut self,
+        window: Bounds<Pixels>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let light = tokens::tokens(w).light;
+        let Chrome {
+            bar,
+            foot,
+            row,
+            covered,
+        } = take_chrome();
+        let gap = px(tokens::GLASS_GAP * self.zoom);
+        let body = bar.map_or(window, |bar| {
+            let bottom = foot.map_or(window.bottom(), |foot| foot.top() - gap);
+            Bounds::from_corners(
+                point(bar.left(), bar.bottom() + gap),
+                point(bar.right(), bottom),
+            )
+        });
+        let viewport = row.as_ref().map_or(body, |row| row.clip.intersect(&body));
+        let lens = row.map(|row| Lens {
+            key: row.key.to_string(),
+            rect: row.bounds.into(),
+        });
+        if let Some(it) = &mut self.glass {
+            it.glass.set(Layout {
+                size: (f64::from(window.size.width), f64::from(window.size.height)),
+                bar: bar.map(Into::into),
+                body: body.into(),
+                foot: foot.map(Into::into),
+                lens,
+                viewport: viewport.into(),
+                covered,
+                light,
+            });
+            self.tick_glass(w, cx);
+        }
+    }
+    /// Moves only the glass: no frame of the content is re-rendered for it.
+    fn tick_glass(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(it) = &mut self.glass else { return };
+        if std::mem::replace(&mut it.glass.ticking, true) {
+            return;
+        }
+        cx.on_next_frame(w, |this, w, cx| {
+            let Some(it) = &mut this.glass else { return };
+            it.glass.ticking = false;
+            if it.glass.tick() {
+                this.tick_glass(w, cx);
+            }
+        });
+    }
+}

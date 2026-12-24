@@ -1,7 +1,13 @@
 use super::*;
 use presentation::RowAction;
+use mode_shift::{Look, Shift};
+use tezbar_ui::liquid::{Skin, drop, liquid};
 use tezbar_ui_model::chat::RunActivity;
 
+/// The widest the name of the model gets in the search bar.
+const MODEL_NAME: f32 = 190.;
+const CHEVRON_DOWN: &[u8] = b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"black\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m6 9 6 6 6-6\"/></svg>";
+const CHEVRON_UP: &[u8] = b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"black\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m6 15 6-6 6 6\"/></svg>";
 #[derive(Clone)]
 struct PinTooltip {
     title: String,
@@ -145,6 +151,17 @@ impl Launcher {
         let key = |k: &str| k.to_owned();
         if self.form.is_some() {
             return vec![("Run", key("↵"))];
+        }
+        if self.model_menu && self.glass.is_some() {
+            let mut hints = vec![("Back", key("Esc"))];
+            if tezbar_ui_model::settings::providers::configured(
+                &self.model_config,
+                &self.model_provider,
+            ) {
+                hints.insert(0, ("Choose", key("↑↓")));
+                hints.insert(1, ("Use model", key("↵")));
+            }
+            return hints;
         }
         match mode {
             Mode::Terminal => vec![
@@ -1085,6 +1102,12 @@ impl Launcher {
                 .text_color(t.text2)
                 .bg(if selected { t.selected } else { transparent_black() })
         })
+        // On glass the lens above this row is its highlight; it needs to know where to go.
+        .when(selected && t.glass && self.lens_active(), |d| {
+            d.relative()
+                .bg(transparent_black())
+                .child(tezbar_ui::glass::mark_row(row.id.clone()))
+        })
         // Pinned rows: a short amber tick on the leading edge (legacy launcher parity).
         .when(pin_slot.is_some() && !grid, |d| {
             d.relative().child(
@@ -1167,16 +1190,20 @@ impl Launcher {
                 } else {
                     br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" fill="none" stroke="black" stroke-width="1.1"><rect x="2.5" y="1.5" width="9" height="11" rx="1.5"/><path d="M4.25 3.25h5.5v2h-5.5zM4.5 7.5h1M6.5 7.5h1M8.5 7.5h1M4.5 9.75h1M6.5 9.75h1M8.5 9.75h1"/></svg>"#
                 };
-                svg().data(data).size(px(14. * t.zoom)).text_color(rgb(0xffffff)).into_any_element()
+                svg().data(data).size(px(14. * t.zoom)).text_color(if t.glass { icons::disc_ink(0x71717a, t.light) } else { rgb(0xffffff).into() }).into_any_element()
             };
-            div().size(px(22. * t.zoom)).flex_shrink_0().rounded(px(6. * t.zoom)).bg(rgb(0x71717a)).flex().items_center().justify_center().child(glyph).into_any_element()
+            if t.glass {
+                icons::disc(0x71717a, 22. * t.zoom, t).child(glyph).into_any_element()
+            } else {
+                div().size(px(22. * t.zoom)).flex_shrink_0().rounded(px(6. * t.zoom)).bg(rgb(0x71717a)).flex().items_center().justify_center().child(glyph).into_any_element()
+            }
         } else if let Some(image) = image {
             img(image)
                 .size(px(if grid { 40. } else { 22. } * t.zoom))
                 .flex_shrink_0()
                 .into_any_element()
         } else {
-            icons::tile(&self.rows[index], if grid { 40. } else { 22. } * t.zoom).into_any_element()
+            icons::tile(&self.rows[index], if grid { 40. } else { 22. } * t.zoom, t).into_any_element()
         })
         .when(path, |d| {
             d.child(
@@ -1253,7 +1280,7 @@ impl Launcher {
                                 .min_w_0()
                                 .text_ellipsis()
                                 .text_size(px(12. * t.zoom))
-                                .text_color(if selected && !instant { rgba(0xffffffb8).into() } else if instant { t.text3 } else { t.text4 })
+                                .text_color(if selected && t.glass { t.text2 } else if selected && !instant { rgba(0xffffffb8).into() } else if instant { t.text3 } else { t.text4 })
                                 .when(instant, |d| d.font_family(tezbar_ui::tokens::mono_family()).text_size(px(11. * t.zoom)))
                                 .child(if timer_preview { subtitle } else if instant { format!("{} · {subtitle}", if self.rows[index].category == "color-converter" { "Color" } else if currency { "Currency" } else { "Calculator" }) } else { subtitle }),
                         )
@@ -1311,14 +1338,14 @@ impl Launcher {
                     .py(px(2. * t.zoom))
                     .rounded(px(5. * t.zoom))
                     .when(activity.is_none(), |d| {
-                        d.bg(if selected { rgba(0xffffff29).into() } else { t.pill })
+                        d.bg(if selected && !t.glass { rgba(0xffffff29).into() } else { t.pill })
                     })
                     .when(activity.is_some(), |d| d.font_weight(FontWeight::MEDIUM))
                     .text_size(px(10.5 * t.zoom))
                     .line_height(px(14. * t.zoom))
                     .text_color(if activity == Some(RunActivity::WaitingForApproval) {
                         t.warning
-                    } else if selected {
+                    } else if selected && !t.glass {
                         rgb(0xffffff).into()
                     } else {
                         t.text3
@@ -1442,6 +1469,253 @@ impl Launcher {
 }
 impl Render for Launcher {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let surface = self.render_surface(w, cx);
+        self.with_glass(surface, cx)
+    }
+}
+impl Launcher {
+    /// The mode chips as small glass capsules: the key that opens a mode, in that mode's
+    /// colour, and its name. A click does what typing the key in front of the query does.
+    /// The right end of the bar on glass: the chips of the other modes, or in AI mode the model.
+    /// It is one row of liquid. From one to the other, the chips run into the last of them and that
+    /// one becomes the button of the model.
+    fn glass_mode_chips(
+        &self,
+        shift: &Shift,
+        t: tokens::Tokens,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let chips = shift.presence(|look| look.chips);
+        let ai = shift.presence(|look| look.mode == Mode::Ai);
+        let settled = !shift.moving();
+        let wide = |text: &str, size: f32, weight: FontWeight| {
+            let run = gpui::TextRun {
+                len: text.len(),
+                font: gpui::Font {
+                    weight,
+                    ..gpui::font(tokens::font_family(cx, false))
+                },
+                color: t.text1,
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let text = SharedString::from(text.to_owned());
+            f32::from(
+                w.text_system()
+                    .shape_line(text, px(size * t.zoom), &[run], None)
+                    .width,
+            ) / t.zoom
+        };
+        let (plain, bold) = (FontWeight::NORMAL, FontWeight::SEMIBOLD);
+        let model: SharedString = self.model_config["model"]
+            .as_str()
+            .unwrap_or("Choose model")
+            .to_owned()
+            .into();
+        // What each of them measures when it is all there.
+        let deep_width = 42. + wide("Deep", 11.5, plain);
+        let terminal_width = 42. + wide("Terminal", 11.5, plain);
+        let ai_width = 38. + wide("Space", 10., bold) + wide("AI", 11.5, plain);
+        let model_width = 36. + wide(&model, 11.5, plain).min(MODEL_NAME);
+        let chip = |id: &'static str,
+                    trigger: &'static str,
+                    key: &'static str,
+                    label: &'static str,
+                    mode: Mode| {
+            let tint = icons::mode_tint(&mode, t.light);
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .role(Role::Button)
+                .aria_label(label)
+                .group(id)
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap(px(6. * t.zoom))
+                .h(px(28. * t.zoom))
+                .pl(px(6. * t.zoom))
+                .pr(px(12. * t.zoom))
+                .whitespace_nowrap()
+                .text_size(px(11.5 * t.zoom))
+                .text_color(t.text2)
+                .cursor_pointer()
+                .hover(|d| d.text_color(t.text1))
+                .active(|d| d.opacity(0.7))
+                .child(
+                    div()
+                        .flex()
+                        .flex_shrink_0()
+                        .items_center()
+                        .justify_center()
+                        .h(px(18. * t.zoom))
+                        .min_w(px(18. * t.zoom))
+                        .when(key.len() > 1, |d| d.px(px(7. * t.zoom)))
+                        .rounded_full()
+                        .bg(gpui::Hsla { a: if t.light { 0.13 } else { 0.22 }, ..tint })
+                        .group_hover(id, |d| {
+                            d.bg(gpui::Hsla { a: if t.light { 0.22 } else { 0.36 }, ..tint })
+                        })
+                        .text_size(px(if key.len() > 1 { 10. } else { 11.5 } * t.zoom))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(tint)
+                        .child(key),
+                )
+                .child(label)
+                // Not while it moves: the second click of two would land on what comes next.
+                .when(settled, |d| {
+                    d.on_click(cx.listener(move |this, _, w, cx| {
+                        let query = format!("{trigger}{}", this.model.input);
+                        this.input.focus_handle(cx).focus(w, cx);
+                        this.edit(&query, w, cx);
+                    }))
+                })
+        };
+        let picking = shift.to.picking;
+        let model_button = |name: SharedString| {
+            div()
+                .id("model-picker")
+                .debug_selector(|| "model-picker".into())
+                .role(Role::ComboBox)
+                .aria_expanded(self.model_menu)
+                .aria_label("Choose AI model")
+                .tab_index(0)
+                .group("model-picker")
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap(px(4. * t.zoom))
+                .h(px(28. * t.zoom))
+                .pl(px(12. * t.zoom))
+                .pr(px(9. * t.zoom))
+                .whitespace_nowrap()
+                .text_size(px(11.5 * t.zoom))
+                .text_color(if picking { t.text1 } else { t.text2 })
+                .cursor_pointer()
+                .hover(|d| d.text_color(t.text1))
+                .active(|d| d.opacity(0.7))
+                .when(self.model_saving, |d| d.opacity(0.5))
+                .child(
+                    div()
+                        .max_w(px(MODEL_NAME * t.zoom))
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(name),
+                )
+                .child(
+                    svg()
+                        .data(if picking { CHEVRON_UP } else { CHEVRON_DOWN })
+                        .size(px(11. * t.zoom))
+                        .flex_shrink_0()
+                        .text_color(t.text3),
+                )
+                .when(settled && !self.model_saving, |d| {
+                    d.on_click(cx.listener(move |this, _, w, cx| {
+                        if picking {
+                            this.close_models(w, cx);
+                            return;
+                        }
+                        this.open_models(cx);
+                        this.model_search.focus_handle(cx).focus(w, cx);
+                    }))
+                })
+        };
+        // A window onto a chip that gets narrower as the chip goes; its gap goes with it.
+        let slot = |width: f32| {
+            div()
+                .relative()
+                .flex_shrink_0()
+                .overflow_hidden()
+                .h(px(28. * t.zoom))
+                .w(px(width * t.zoom))
+        };
+        let layer = |there: f32| div().absolute().top_0().opacity(there * there);
+        let leaving = |width: f32, chip: gpui::Stateful<Div>| {
+            let live = settled && chips > 0.;
+            let gap = px(6. * chips * t.zoom);
+            let child = if live {
+                chip.mr(gap).into_any_element()
+            } else if chips > 0. {
+                slot(width * chips)
+                    .mr(gap)
+                    .child(layer(chips).left_0().child(chip))
+                    .into_any_element()
+            } else {
+                slot(0.).into_any_element()
+            };
+            drop(live, child).full((chips * 4.).min(1.))
+        };
+        let deep = leaving(deep_width, chip("mode-deep", "!", "!", "Deep", Mode::Deep));
+        let terminal = leaving(
+            terminal_width,
+            chip("mode-terminal", ">", ">", "Terminal", Mode::Terminal),
+        );
+        let ai_chip = || chip("mode-ai", " ", "Space", "AI", Mode::Ai).into_any_element();
+        let last = if settled {
+            if ai > 0. {
+                model_button(model).into_any_element()
+            } else {
+                ai_chip()
+            }
+        } else {
+            let there = chips + ai;
+            // Between the two it only changes its width; without either it goes altogether.
+            let all = if shift.to.mode == Mode::Ai && shift.from.chips
+                || shift.from.mode == Mode::Ai && shift.to.chips
+            {
+                1.
+            } else {
+                there
+            };
+            slot((ai_width * chips + model_width * ai) / there.max(0.001) * all)
+                // Both keep to the end of the bar, so neither text moves as the width changes.
+                .when(chips > 0., |d| d.child(layer(chips).right_0().child(ai_chip())))
+                .when(ai > 0., |d| {
+                    d.child(layer(ai).right_0().child(model_button(model)))
+                })
+                .into_any_element()
+        };
+        let stays = shift.to.chips || shift.to.mode == Mode::Ai;
+        div()
+            .debug_selector(|| "launcher-mode-chips".into())
+            // Reversed and clipped: a narrow window drops them from the left.
+            .flex()
+            .flex_row_reverse()
+            .items_center()
+            .flex_shrink_0()
+            .h(px(44. * t.zoom))
+            // Room for them to lean and swell; they end as far from the end of the bar as from its top.
+            .px(px(10. * t.zoom))
+            .overflow_hidden()
+            .map(|d| {
+                if stays {
+                    d.mr(px(-18. * t.zoom))
+                } else {
+                    // On its way out it takes no room from what comes.
+                    d.absolute().top_0().right(px(-2. * t.zoom))
+                }
+            })
+            .child(
+                liquid(
+                    "mode-liquid",
+                    Skin::glass(t),
+                    999.,
+                    // The chips bring their gaps along.
+                    0.,
+                    t.zoom,
+                    vec![
+                        deep,
+                        terminal,
+                        drop(true, last).full(if stays { 1. } else { (chips + ai).min(0.25) * 4. }),
+                    ],
+                )
+                // Coming back, they part before they are quite there.
+                .flowing(shift.moving() && (!shift.to.chips || shift.x < 0.7)),
+            )
+    }
+    fn render_surface(&mut self, w: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if self.migration_pending() {
             let t = tokens::tokens(w);
             return controls::sheet(t)
@@ -1558,7 +1832,17 @@ impl Render for Launcher {
             .cloned();
         let utility_active = utility.is_some();
         let mode = launcher::input_mode(&self.model.input, self.model.terminal_mode).mode;
+        self.input.update(cx, |field, _| {
+            field.set_placeholder(if mode == Mode::Ai {
+                "Ask AI or find a chat"
+            } else {
+                "Search apps, files and commands"
+            })
+        });
         let grid = mode == Mode::Applications;
+        // Nothing opaque can cover scrolled rows on glass: there the results end above the
+        // footer instead of running under it.
+        let footer_inset = if t.glass { 0. } else { tokens::FOOTER };
         let list = if grid {
             tezbar_ui::virtual_list::grid(
                 "applications",
@@ -1612,7 +1896,7 @@ impl Render for Launcher {
                         .when(index == 0, |d| d.pt(px(6. * t.zoom)))
                         .when(index + 1 < this.rows.len(), |d| d.pb(px(2. * t.zoom)))
                         .when(index + 1 == this.rows.len(), |d| {
-                            d.pb(px((tokens::FOOTER + 8.) * t.zoom))
+                            d.pb(px((footer_inset + 8.) * t.zoom))
                         })
                         .into_any_element()
                 }),
@@ -1620,7 +1904,29 @@ impl Render for Launcher {
             .size_full()
             .into_any_element()
         };
-        let content = if let Some(utility) = utility {
+        let picking = utility.is_none() && self.picking_model(t);
+        let shift = self.mode_shift.go(
+            Look {
+                mode: if mode == Mode::Path { Mode::Basic } else { mode },
+                chips: mode == Mode::Basic && self.form.is_none(),
+                picking,
+            },
+            !t.glass || cx.reduce_motion(),
+            std::time::Instant::now(),
+        );
+        if shift.moving() {
+            w.request_animation_frame();
+        }
+        let deep_label = shift.presence(|look| look.mode == Mode::Deep);
+        // The new contents come up into place.
+        let arrived = if shift.turns() {
+            shift.presence(|look| *look == shift.to)
+        } else {
+            1.
+        };
+        let content = if picking {
+            self.model_panel(t, cx)
+        } else if let Some(utility) = utility {
             div()
                 .flex_1()
                 .min_w_0()
@@ -1634,7 +1940,7 @@ impl Render for Launcher {
                 .flex_1()
                 .p(px(16.))
                 .child(navigation::surface_title(&n.surface))
-                .child(
+                .child(controls::hugging(
                     controls::button(
                         "back-command",
                         "Back to commands",
@@ -1642,8 +1948,7 @@ impl Render for Launcher {
                         false,
                         t,
                     )
-                    .on_click(cx.listener(|this, _, w, cx| this.return_home(w, cx))),
-                )
+                    .on_click(cx.listener(|this, _, w, cx| this.return_home(w, cx))), t))
                 .into_any_element()
         } else if self.terminal_settings {
             let mut body = div()
@@ -1654,46 +1959,54 @@ impl Render for Launcher {
                 .gap(px(12.))
                 .child("Terminal settings")
                 .child("Save sessions for");
-            for value in ["day", "week", "month", "forever"] {
-                body = body.child(
-                    controls::button(
-                        SharedString::from(format!("save-for-{value}")),
-                        value,
-                        if self.terminal_draft.save_for == value {
-                            controls::ButtonTone::Primary
-                        } else {
-                            controls::ButtonTone::Quiet
-                        },
-                        false,
-                        t,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.terminal_draft.save_for = value.into();
-                        cx.notify();
-                    })),
-                );
-            }
+            let choice = ["day", "week", "month", "forever"].map(|value| {
+                let id = SharedString::from(format!("save-for-{value}"));
+                let chosen = self.terminal_draft.save_for == value;
+                match (t.glass, chosen) {
+                    (true, _) => controls::segment(id, value, chosen, t).cursor_pointer(),
+                    (_, true) => {
+                        controls::button(id, value, controls::ButtonTone::Primary, false, t)
+                    }
+                    _ => controls::button(id, value, controls::ButtonTone::Quiet, false, t),
+                }
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.terminal_draft.save_for = value.into();
+                    cx.notify();
+                }))
+            });
+            let chosen = ["day", "week", "month", "forever"]
+                .iter()
+                .position(|value| self.terminal_draft.save_for == *value);
+            body = if t.glass {
+                body.child(controls::segmented("save-for", chosen, t, choice.into()))
+            } else {
+                body.children(choice)
+            };
             body = body.child("Keep running for");
-            for value in ["3h", "8h", "day", "until-stop"] {
-                body = body.child(
-                    controls::button(
-                        SharedString::from(format!("keep-alive-{value}")),
-                        value,
-                        if self.terminal_draft.keep_alive_for == value {
-                            controls::ButtonTone::Primary
-                        } else {
-                            controls::ButtonTone::Quiet
-                        },
-                        false,
-                        t,
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.terminal_draft.keep_alive_for = value.into();
-                        cx.notify();
-                    })),
-                );
-            }
-            body.child(
+            let choice = ["3h", "8h", "day", "until-stop"].map(|value| {
+                let id = SharedString::from(format!("keep-alive-{value}"));
+                let chosen = self.terminal_draft.keep_alive_for == value;
+                match (t.glass, chosen) {
+                    (true, _) => controls::segment(id, value, chosen, t).cursor_pointer(),
+                    (_, true) => {
+                        controls::button(id, value, controls::ButtonTone::Primary, false, t)
+                    }
+                    _ => controls::button(id, value, controls::ButtonTone::Quiet, false, t),
+                }
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.terminal_draft.keep_alive_for = value.into();
+                    cx.notify();
+                }))
+            });
+            let chosen = ["3h", "8h", "day", "until-stop"]
+                .iter()
+                .position(|value| self.terminal_draft.keep_alive_for == *value);
+            body = if t.glass {
+                body.child(controls::segmented("keep-alive", chosen, t, choice.into()))
+            } else {
+                body.children(choice)
+            };
+            body.child(controls::hugging(
                 controls::button(
                     "save-terminal-settings",
                     "Save",
@@ -1703,8 +2016,7 @@ impl Render for Launcher {
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.save_terminal_settings(cx);
-                })),
-            )
+                })), t))
             .into_any_element()
         } else if let Some(form) = &self.form {
             let mut body = div()
@@ -1723,10 +2035,10 @@ impl Render for Launcher {
                 let row = row.clone();
                 let revision = self.argument_revision;
                 body = body.child(
-                    controls::button(
+                    controls::menu_item(
                         SharedString::from(format!("argument-result-{index}")),
                         row.title.clone(),
-                        controls::ButtonTone::Ghost,
+                        false,
                         false,
                         t,
                     )
@@ -1742,7 +2054,7 @@ impl Render for Launcher {
                     })),
                 );
             }
-            body.child(
+            body.child(controls::hugging(
                 controls::button(
                     "run-arguments",
                     "Run",
@@ -1750,8 +2062,7 @@ impl Render for Launcher {
                     false,
                     t,
                 )
-                .on_click(cx.listener(|this, _, _, cx| this.submit_form(cx))),
-            )
+                .on_click(cx.listener(|this, _, _, cx| this.submit_form(cx))), t))
             .into_any_element()
         } else if self.answer_active {
             div()
@@ -1765,7 +2076,7 @@ impl Render for Launcher {
                 } else {
                     ""
                 })
-                .child(
+                .child(controls::hugging(
                     controls::button(
                         "speak-answer",
                         "Speak",
@@ -1775,8 +2086,7 @@ impl Render for Launcher {
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.request_notice(Request::Speak(this.answer_text.clone()), cx)
-                    })),
-                )
+                    })), t))
                 .into_any_element()
         } else {
             div()
@@ -1791,7 +2101,7 @@ impl Render for Launcher {
                 // Lists scroll edge to edge under the header and footer; their first and
                 // last rows carry the breathing room instead of the clipping container.
                 .when(grid || self.rows.is_empty(), |d| d.pt(px(8.)))
-                .when(grid, |d| d.pb(px(tokens::FOOTER * t.zoom)))
+                .when(grid, |d| d.pb(px(footer_inset * t.zoom)))
                 .when(self.rows.is_empty() && (mode == Mode::Ai || mode == Mode::Terminal || (mode == Mode::Deep && self.model.session.pending())), |d| {
                     let text = if mode == Mode::Ai {
                         if self.model.session.pending() { "Loading conversations…" }
@@ -1925,7 +2235,7 @@ impl Render for Launcher {
                         .child(if let Some(image) = self.icons.get(&pin.id) {
                             img(image.clone()).size(px(22. * t.zoom)).into_any_element()
                         } else {
-                            icons::tile(&presentation::pinned_row(pin), 22. * t.zoom)
+                            icons::tile(&presentation::pinned_row(pin), 22. * t.zoom, t)
                                 .into_any_element()
                         })
                         .child(
@@ -1983,7 +2293,7 @@ impl Render for Launcher {
             .px(px(4. * t.zoom))
             .pt(px(6. * t.zoom))
             // The footer floats over the bottom edge; keep the trash target above it.
-            .pb(px((tokens::FOOTER + 4.) * t.zoom))
+            .pb(px((footer_inset + 4.) * t.zoom))
             .border_r_1()
             .border_color(t.hairline)
             .when(unpin_active, |d| {
@@ -2131,7 +2441,7 @@ impl Render for Launcher {
                     && !this.model_menu
                     && !this.terminal_settings
                     && this.input.focus_handle(cx).is_focused(w)
-                    && matches!(this.model.input.as_str(), "!" | "`" | ">")
+                    && matches!(this.model.input.as_str(), "!" | "`" | ">" | " ")
                 {
                     this.return_home(w, cx);
                     cx.stop_propagation();
@@ -2163,24 +2473,68 @@ impl Render for Launcher {
                     controls::header(t)
                         .gap(px(10. * t.zoom))
                         .child(
-                            icons::search_badge(&mode, t.zoom)
-                                .id("drag-handle")
-                                .on_mouse_down(MouseButton::Left, {
-                                    let relay = self.relay.clone();
-                                    move |e: &MouseDownEvent, _, cx| {
-                                        // The badge starts the move at once; the chrome arm must not re-start it.
-                                        cx.stop_propagation();
-                                        let _ = relay.send(Event::SnapBegin(Some((
-                                            f32::from(e.position.x),
-                                            f32::from(e.position.y),
-                                        ))));
-                                    }
-                                }),
+                            // On glass it sits in the round end of the bar, as far from its side as
+                            // from its top.
+                            div().when(t.glass, |d| d.ml(px(-8. * t.zoom))).child(
+                                liquid(
+                                    "badge-liquid",
+                                    Skin::tinted(
+                                        t,
+                                        shift.mix(
+                                            icons::mode_tint(&shift.from.mode, t.light),
+                                            icons::mode_tint(&shift.to.mode, t.light),
+                                        ),
+                                    ),
+                                    999.,
+                                    0.,
+                                    t.zoom,
+                                    vec![
+                                        drop(
+                                            true,
+                                            if t.glass {
+                                                icons::glass_badge(&shift, t)
+                                            } else {
+                                                icons::search_badge(&mode, t.zoom)
+                                            }
+                                            .id("drag-handle")
+                                            .on_mouse_down(MouseButton::Left, {
+                                                let relay = self.relay.clone();
+                                                move |e: &MouseDownEvent, _, cx| {
+                                                    // The badge starts the move at once; the chrome arm must not re-start it.
+                                                    cx.stop_propagation();
+                                                    let _ = relay.send(Event::SnapBegin(Some((
+                                                        f32::from(e.position.x),
+                                                        f32::from(e.position.y),
+                                                    ))));
+                                                }
+                                            }),
+                                        )
+                                        .full(1. + 0.1 * shift.pulse()),
+                                    ],
+                                )
+                                .still(!t.glass),
+                            ),
                         )
-                        .when(mode == Mode::Deep, |d| {
+                        .when(mode == Mode::Deep && !shift.moving(), |d| {
                             d.child(
                                 div()
                                     .mr(px(8.))
+                                    .text_size(px(12.))
+                                    .text_color(t.text3)
+                                    .child("Deep"),
+                            )
+                        })
+                        .when(shift.moving() && deep_label > 0., |d| {
+                            // It pushes the query aside, or lets it back: all of its own width and
+                            // of the gaps around it, bit by bit.
+                            d.child(
+                                div()
+                                    .overflow_hidden()
+                                    .flex_shrink_0()
+                                    .whitespace_nowrap()
+                                    .max_w(px(30. * deep_label))
+                                    .mr(px(8. * deep_label - 10. * t.zoom * (1. - deep_label)))
+                                    .opacity(deep_label)
                                     .text_size(px(12.))
                                     .text_color(t.text3)
                                     .child("Deep"),
@@ -2211,7 +2565,9 @@ impl Render for Launcher {
                                         .as_ref()
                                         .filter(|form| form.inline())
                                         .map(|form| form.inputs[0].clone())
-                                        .unwrap_or_else(|| self.input.clone()),
+                                        .unwrap_or_else(|| {
+                                            if picking { &self.model_search } else { &self.input }.clone()
+                                        }),
                                 )
                                 // React `.path-command-hint`: an invisible copy of the query
                                 // pushes "› Open terminal" to sit right after the typed path.
@@ -2260,7 +2616,12 @@ impl Render for Launcher {
                                 }),
                         )
                         // React `.launcher-mode-chips` (`! Deep`, `> Terminal`, `Space AI`).
-                        .when(mode == Mode::Basic && self.form.is_none(), |d| {
+                        .when(
+                            t.glass
+                                && shift.presence(|look| look.chips || look.mode == Mode::Ai) > 0.,
+                            |d| d.child(self.glass_mode_chips(&shift, t, w, cx)),
+                        )
+                        .when(!t.glass && mode == Mode::Basic && self.form.is_none(), |d| {
                             let chip = |mark: Option<&'static str>, label: &'static str| {
                                 div()
                                     .flex()
@@ -2292,7 +2653,7 @@ impl Render for Launcher {
                                     .child(chip(Some("!"), "Deep")),
                             )
                         })
-                        .when(mode == Mode::Ai, |d| {
+                        .when(!t.glass && mode == Mode::Ai, |d| {
                             d.child(
                                 controls::button(
                                     "model-picker",
@@ -2307,8 +2668,13 @@ impl Render for Launcher {
                                 .role(Role::ComboBox)
                                 .aria_expanded(self.model_menu)
                                 .aria_label("Choose AI model")
+                                .when(picking, |d| d.bg(t.selected))
                                 .on_click(cx.listener(
-                                    |this, _, w, cx| {
+                                    move |this, _, w, cx| {
+                                        if picking {
+                                            this.close_models(w, cx);
+                                            return;
+                                        }
                                         this.open_models(cx);
                                         this.model_search.focus_handle(cx).focus(w, cx);
                                     },
@@ -2320,6 +2686,7 @@ impl Render for Launcher {
                                 div()
                                     .text_size(px(11.))
                                     .text_color(t.text3)
+                                    .opacity(arrived)
                                     .child(self.terminal_prompt.clone()),
                             )
                         }),
@@ -2335,10 +2702,10 @@ impl Render for Launcher {
                         .children(self.state.launcher_query_history.iter().enumerate().map(
                             |(index, q)| {
                                 let q = q.clone();
-                                controls::button(
+                                controls::menu_item(
                                     SharedString::from(format!("history-{index}")),
                                     q.clone(),
-                                    controls::ButtonTone::Ghost,
+                                    false,
                                     false,
                                     t,
                                 )
@@ -2370,6 +2737,12 @@ impl Render for Launcher {
                     .flex_1()
                     .min_w_0()
                     .min_h_0()
+                    .when(t.glass && !utility_active, |d| {
+                        d.mb(px(t.footer_space() * t.zoom))
+                    })
+                    .when(arrived < 1., |d| {
+                        d.relative().top(px(8. * (1. - arrived) * t.zoom)).opacity(arrived)
+                    })
                     .when(
                         (!self.state.pins.is_empty() || dragging_result)
                             && matches!(mode, Mode::Basic | Mode::Deep)
@@ -2380,7 +2753,9 @@ impl Render for Launcher {
                     )
                     .child(content),
             )
-            .when(self.model_menu, |d| d.child(self.model_popover(t, cx)))
+            .when(self.model_menu && !picking, |d| {
+                d.child(self.model_popover(t, cx))
+            })
             .when_some(self.menu.clone(), |d, (row, selected)| {
                 d.child(
                     controls::popover("result-actions", "Result actions", t)
@@ -2393,19 +2768,19 @@ impl Render for Launcher {
                         }))
                         .absolute()
                         .right(px(12.))
-                        .bottom(px(36.))
+                        .bottom(px(if t.glass {
+                            t.footer_space() * t.zoom + 8.
+                        } else {
+                            36.
+                        }))
                         .w(px(260.))
                         .children(presentation::menu(&row).into_iter().enumerate().map(
                             |(index, (label, action))| {
                                 let row = row.clone();
-                                controls::button(
+                                controls::menu_item(
                                     SharedString::from(format!("row-action-{index}")),
                                     label,
-                                    if selected == index {
-                                        controls::ButtonTone::Primary
-                                    } else {
-                                        controls::ButtonTone::Ghost
-                                    },
+                                    selected == index,
                                     false,
                                     t,
                                 )
@@ -2430,10 +2805,9 @@ impl Render for Launcher {
                         .left_0()
                         .right_0()
                         .bottom_0()
-                        .bg(gpui::Hsla { a: 0.92, ..t.bar_float })
+                        .when(!t.glass, |d| d.bg(gpui::Hsla { a: 0.92, ..t.bar_float }))
                         // React `CommandSurfaceFooter`: pl-2 pr-3, gap-x-3, 11px hints.
-                        .pl(px(8. * t.zoom))
-                        .pr(px(12. * t.zoom))
+                        .when(!t.glass, |d| d.pl(px(8. * t.zoom)).pr(px(12. * t.zoom)))
                         .gap(px(12. * t.zoom))
                         .text_size(px(11. * t.zoom))
                         .child(
@@ -2487,7 +2861,9 @@ impl Render for Launcher {
                                         .items_center()
                                         .gap(px(6. * t.zoom))
                                         .cursor_pointer()
-                                        .when(mode == Mode::Deep, |d| d.text_color(rgb(0x67e8f9)))
+                                        .map(|d| controls::bodied(d, controls::ButtonTone::Ghost, t))
+                                        .mr(controls::footer_end(t))
+                                        .when(mode == Mode::Deep, |d| d.text_color(icons::mode_tint(&Mode::Deep, t.glass && t.light)))
                                         .when(mode != Mode::Deep, |d| d.hover(|d| d.text_color(t.text1)))
                                         .child("Deep Search")
                                         .child(kbd_group(chord("↵"), t))

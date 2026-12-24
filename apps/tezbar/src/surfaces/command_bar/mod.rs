@@ -5,6 +5,7 @@ mod extension_integration;
 #[cfg(test)]
 mod extension_integration_tests;
 mod file_context;
+mod glass_integration;
 pub(crate) mod icons;
 #[cfg(test)]
 mod m9_followup_tests;
@@ -13,6 +14,7 @@ pub use chat_integration::ChatSource;
 pub use terminal_integration::TerminalSource;
 mod interactions;
 pub(crate) mod locale;
+mod mode_shift;
 mod model_picker;
 pub mod navigation;
 pub(crate) mod presentation;
@@ -188,6 +190,9 @@ pub struct Launcher {
     /// Header/footer press that becomes a window move once the pointer travels.
     move_arm: Option<Point<Pixels>>,
     pin_bounds: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
+    /// Liquid Glass behind and above this window, where the system has it.
+    glass: Option<glass_integration::Integration>,
+    mode_shift: mode_shift::ModeShift,
     pointer: Option<Point<Pixels>>,
     suppress_pin_click: bool,
     suppress_row_click: bool,
@@ -571,6 +576,8 @@ impl Launcher {
             drag: None,
             move_arm: None,
             pin_bounds: Default::default(),
+            glass: glass_integration::Integration::install(w),
+            mode_shift: Default::default(),
             pointer: None,
             suppress_pin_click: false,
             suppress_row_click: false,
@@ -782,7 +789,7 @@ impl Launcher {
                 }
             }
         }
-        if let Some(prefix) = text.chars().next().filter(|c| matches!(c, '!' | '`' | '>')) {
+        if let Some(prefix) = mode_prefix(&text, self.model.terminal_mode) {
             self.prefix = Some(prefix);
             self.model.terminal_mode = prefix == '>';
         }
@@ -856,6 +863,9 @@ impl Launcher {
         }
     }
     pub fn show(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.visible {
+            self.open_glass(w, cx);
+        }
         if self.migration_pending() {
             self.visible = true;
             cx.activate(true);
@@ -968,7 +978,7 @@ impl Launcher {
         cx.notify();
     }
     fn edit(&mut self, text: &str, w: &mut Window, cx: &mut Context<Self>) {
-        self.prefix = text.chars().next().filter(|c| matches!(c, '!' | '`' | '>'));
+        self.prefix = mode_prefix(text, self.model.terminal_mode);
         let display = if self.prefix.is_some() {
             &text[1..]
         } else {
@@ -984,7 +994,7 @@ impl Launcher {
     }
     fn sync_input(&mut self, cx: &mut Context<Self>) {
         let raw = self.model.input.clone();
-        let prefix = raw.chars().next().filter(|c| matches!(c, '!' | '`' | '>'));
+        let prefix = mode_prefix(&raw, self.model.terminal_mode);
         let display = if prefix.is_some() {
             raw[1..].to_owned()
         } else {
@@ -2499,6 +2509,13 @@ fn decode_base64(text: &str) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// The leading character that only switches the mode: kept in the query, never shown in the field.
+/// In the terminal a leading space belongs to the command.
+fn mode_prefix(text: &str, terminal: bool) -> Option<char> {
+    text.chars()
+        .next()
+        .filter(|c| matches!(c, '!' | '`' | '>') || (*c == ' ' && !terminal))
+}
 fn epoch_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

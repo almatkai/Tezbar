@@ -156,10 +156,10 @@ impl Launcher {
                 }))
                 .children(form.args.fields[index].choices.iter().enumerate().map(
                     |(option, (title, _))| {
-                        controls::button(
+                        controls::menu_item(
                             SharedString::from(format!("argument-option-{index}-{option}")),
                             title.clone(),
-                            controls::ButtonTone::Ghost,
+                            false,
                             false,
                             t,
                         )

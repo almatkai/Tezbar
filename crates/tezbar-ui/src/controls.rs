@@ -1,5 +1,9 @@
 //! Small native control constructors share visual and semantic state.
-use crate::tokens::{self, Tokens};
+use crate::{
+    glass,
+    liquid::{self, Liquid, Skin},
+    tokens::{self, Tokens},
+};
 use gpui::{prelude::*, *};
 actions!(
     window_chrome,
@@ -24,6 +28,8 @@ pub enum ButtonTone {
     Ghost,
     Danger,
 }
+/// Height of every control on glass; the capsules around them leave the same room on all sides.
+pub const CONTROL: f32 = 28.;
 pub fn button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -31,7 +37,40 @@ pub fn button(
     disabled: bool,
     t: Tokens,
 ) -> Stateful<Div> {
-    let label = label.into();
+    build(id.into(), label.into(), tone, disabled, 0., true, t)
+}
+/// Behaves like a button but looks like nothing: rows, cells and tiles bring a look of their own.
+pub fn plain_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    disabled: bool,
+    t: Tokens,
+) -> Stateful<Div> {
+    build(
+        id.into(),
+        label.into(),
+        ButtonTone::Ghost,
+        disabled,
+        0.,
+        false,
+        t,
+    )
+}
+fn build(
+    id: ElementId,
+    label: SharedString,
+    tone: ButtonTone,
+    disabled: bool,
+    edge: f32,
+    body: bool,
+    t: Tokens,
+) -> Stateful<Div> {
+    let skin = match tone {
+        ButtonTone::Primary => Skin::prominent(t, t.accent_strong),
+        ButtonTone::Quiet => Skin::glass(t),
+        ButtonTone::Ghost => Skin::ghost(t),
+        ButtonTone::Danger => Skin::tinted(t, t.danger),
+    };
     div()
         .id(id)
         .role(Role::Button)
@@ -47,7 +86,7 @@ pub fn button(
         .justify_center()
         .px(px(13.6 * t.zoom))
         .py(px(6.4 * t.zoom))
-        .rounded(px(8. * t.zoom))
+        .rounded(px(t.capsule(8.) * t.zoom))
         .text_size(px(12. * t.zoom))
         .line_height(px(12. * t.zoom))
         .font_weight(FontWeight::MEDIUM)
@@ -60,14 +99,75 @@ pub fn button(
         } else {
             t.text1
         })
-        .bg(if matches!(tone, ButtonTone::Primary) {
-            t.accent_strong
-        } else if matches!(tone, ButtonTone::Quiet) {
-            t.pill
-        } else {
-            transparent_black()
+        .when(!t.glass, |d| {
+            d.bg(match tone {
+                ButtonTone::Primary => t.accent_strong,
+                ButtonTone::Quiet => t.pill,
+                ButtonTone::Ghost | ButtonTone::Danger => transparent_black(),
+            })
+        })
+        .when(t.glass && body, |d| {
+            d.h(px(CONTROL * t.zoom))
+                .py_0()
+                .when(!disabled, |d| d.cursor_pointer())
+                .child(liquid::body(
+                    if disabled { skin.dimmed() } else { skin },
+                    !disabled,
+                    edge,
+                    t.zoom,
+                ))
         })
         .child(label)
+}
+/// Gives a control that is built by hand the body and the height of a button. Call it before the
+/// first child is added.
+pub fn bodied(d: Stateful<Div>, tone: ButtonTone, t: Tokens) -> Stateful<Div> {
+    if !t.glass {
+        return d;
+    }
+    let skin = match tone {
+        ButtonTone::Ghost => Skin::ghost(t),
+        _ => Skin::glass(t),
+    };
+    d.h(px(CONTROL * t.zoom))
+        .px(px(12. * t.zoom))
+        .py_0()
+        .rounded(px(t.capsule(0.)))
+        .child(liquid::body(skin, true, 0., t.zoom))
+}
+/// How far the last button of a header or a footer reaches into its padding on glass: there it
+/// ends as far from the end of the capsule as from its top.
+pub fn header_end(t: Tokens) -> Pixels {
+    px(if t.glass { -8. } else { 0. } * t.zoom)
+}
+pub fn footer_end(t: Tokens) -> Pixels {
+    px(if t.glass { -12. } else { 0. } * t.zoom)
+}
+/// A line of a menu. On glass the chosen one is a step lighter, not a coloured button.
+pub fn menu_item(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    chosen: bool,
+    disabled: bool,
+    t: Tokens,
+) -> Stateful<Div> {
+    if !t.glass {
+        let tone = if chosen {
+            ButtonTone::Primary
+        } else {
+            ButtonTone::Ghost
+        };
+        return button(id, label, tone, disabled, t);
+    }
+    plain_button(id, label, disabled, t)
+        .h(px(30. * t.zoom))
+        .flex_shrink_0()
+        .py_0()
+        .px(px(12. * t.zoom))
+        .justify_start()
+        .rounded(px(t.capsule(0.)))
+        .when(chosen, |d| d.bg(t.selected))
+        .when(!chosen && !disabled, |d| d.hover(|d| d.bg(t.hover)))
 }
 pub fn keycap(label: impl Into<SharedString>, t: Tokens) -> Div {
     div()
@@ -82,8 +182,8 @@ pub fn keycap(label: impl Into<SharedString>, t: Tokens) -> Div {
         .child(label.into())
 }
 /// Keep an existing Back action's listeners and accessibility while showing a compact chevron.
-pub fn back_button(control: Stateful<Div>, t: Tokens) -> Stateful<Div> {
-    control
+pub fn back_button(control: Stateful<Div>, t: Tokens) -> Liquid {
+    let button = control
         .aria_label("Back")
         .text_size(px(0.))
         .size(px(24. * t.zoom))
@@ -94,13 +194,16 @@ pub fn back_button(control: Stateful<Div>, t: Tokens) -> Stateful<Div> {
         .items_center()
         .justify_center()
         .flex_shrink_0()
-        .rounded(px(7. * t.zoom))
+        .rounded(px(t.capsule(7.) * t.zoom))
         .border_1()
         .border_color(transparent_black())
         .bg(transparent_black())
         .cursor_pointer()
         .child(svg().data(b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"black\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m15 18-6-6 6-6\"/></svg>" as &[u8])
-            .size(px(14. * t.zoom)).text_color(t.text2))
+            .size(px(14. * t.zoom)).text_color(t.text2));
+    let radius = t.capsule(7.);
+    let drops = vec![liquid::drop(true, button)];
+    liquid::liquid("back-liquid", Skin::ghost(t), radius, 0., t.zoom, drops).still(!t.glass)
 }
 pub fn checkbox(
     id: impl Into<ElementId>,
@@ -189,13 +292,14 @@ pub fn sheet(t: Tokens) -> Div {
         .flex_col()
         .rounded(px(tokens::SHEET_RADIUS))
         .border_1()
-        .border_color(t.rim)
+        // Glass brings its own lit rim.
+        .border_color(if t.glass { transparent_black() } else { t.rim })
         .bg(t.sheet)
         .text_color(t.text1)
         .overflow_hidden()
 }
 pub fn header(t: Tokens) -> Div {
-    div()
+    let header = div()
         .debug_selector(|| "surface-header".into())
         .flex()
         .items_center()
@@ -204,10 +308,21 @@ pub fn header(t: Tokens) -> Div {
         .px(px(14. * t.zoom))
         .border_b_1()
         .border_color(t.hairline)
-        .on_mouse_down(MouseButton::Left, arm_window_move)
+        .on_mouse_down(MouseButton::Left, arm_window_move);
+    if !t.glass {
+        return header;
+    }
+    // A capsule of its own, apart from the sheet below it.
+    header
+        .relative()
+        .h(px(tokens::GLASS_HEADER * t.zoom))
+        .mb(px(tokens::GLASS_GAP * t.zoom))
+        .px(px(16. * t.zoom))
+        .border_b_0()
+        .child(glass::mark_bar())
 }
 pub fn footer(t: Tokens) -> Div {
-    div()
+    let footer = div()
         .debug_selector(|| "surface-footer".into())
         .flex()
         .items_center()
@@ -225,14 +340,23 @@ pub fn footer(t: Tokens) -> Div {
         // Lists scroll under the translucent footer; presses must not reach the
         // rows beneath it (scrolling still does).
         .block_mouse_except_scroll()
-        .on_mouse_down(MouseButton::Left, arm_window_move)
+        .on_mouse_down(MouseButton::Left, arm_window_move);
+    if !t.glass {
+        return footer;
+    }
+    footer
+        .relative()
+        .h(px(tokens::GLASS_FOOTER * t.zoom))
+        .mt(px(tokens::GLASS_GAP * t.zoom))
+        .px(px(16. * t.zoom))
+        .child(glass::mark_foot())
 }
 pub fn popover(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     t: Tokens,
 ) -> Stateful<Div> {
-    div()
+    let popover = div()
         .id(id)
         .role(Role::Dialog)
         .aria_label(label.into())
@@ -240,7 +364,56 @@ pub fn popover(
         .border_1()
         .border_color(t.rim)
         .bg(t.popover)
-        .p(px(4. * t.zoom))
+        .p(px(4. * t.zoom));
+    raised(popover, t)
+}
+/// Corners of whatever floats over the content, and its padding: rows in it are concentric.
+pub const RAISED_RADIUS: f32 = 20.;
+pub const RAISED_PADDING: f32 = 5.;
+/// The solid form of glass, for menus and dialogs. They float over text, which must not show
+/// through, so only their edges and their shadow are those of glass. Off glass: as given.
+pub fn raised(d: Stateful<Div>, t: Tokens) -> Stateful<Div> {
+    if !t.glass {
+        return d;
+    }
+    let shadow = |y: f32, blur: f32, spread: f32, color: Hsla, inset: bool| BoxShadow {
+        color,
+        offset: point(px(0.), px(y * t.zoom)),
+        blur_radius: px(blur * t.zoom),
+        spread_radius: px(spread * t.zoom),
+        inset,
+    };
+    let (rim, line, cast) = if t.light {
+        (0.85, 0.10, 0.14)
+    } else {
+        (0.14, 0.55, 0.45)
+    };
+    d.rounded(px(RAISED_RADIUS * t.zoom))
+        .p(px(RAISED_PADDING * t.zoom))
+        .border_0()
+        .bg(t.popover_solid)
+        .shadow(vec![
+            shadow(10., 16., -4., black().opacity(cast), false),
+            shadow(0., 0., 0.5, black().opacity(line), false),
+            shadow(0.5, 0., 0.5, white().opacity(rim), true),
+        ])
+        .occlude()
+        .child(glass::mark_cover())
+}
+/// Several buttons side by side: on glass they are one liquid and flow together.
+pub fn group(
+    id: impl Into<ElementId>,
+    tone: ButtonTone,
+    gap: f32,
+    t: Tokens,
+    buttons: Vec<Stateful<Div>>,
+) -> Liquid {
+    let skin = match tone {
+        ButtonTone::Ghost => Skin::ghost(t),
+        _ => Skin::glass(t),
+    };
+    let buttons = buttons.into_iter().map(|b| liquid::drop(true, b)).collect();
+    liquid::liquid(id, skin, t.capsule(8.), gap, t.zoom, buttons).still(!t.glass)
 }
 pub fn segment(
     id: impl Into<ElementId>,
@@ -257,13 +430,83 @@ pub fn segment(
         .tab_index(0)
         .px(px(10. * t.zoom))
         .py(px(5. * t.zoom))
-        .rounded(px(5. * t.zoom))
+        .rounded(px(t.capsule(5.) * t.zoom))
         .bg(if selected {
             t.pill_strong
         } else {
             transparent_black()
         })
         .child(label)
+}
+/// Keeps a button in a column as wide as its label: on glass it is a capsule and not a bar.
+pub fn hugging(button: Stateful<Div>, t: Tokens) -> AnyElement {
+    if t.glass {
+        div()
+            .flex()
+            .flex_shrink_0()
+            .child(button.flex_shrink_0())
+            .into_any_element()
+    } else {
+        button.into_any_element()
+    }
+}
+/// More buttons than fit side by side. They flow together `by` at a time, and what does not fit
+/// goes to the next line.
+pub fn wrapping(
+    id: &'static str,
+    gap: f32,
+    by: usize,
+    t: Tokens,
+    buttons: Vec<Stateful<Div>>,
+) -> Div {
+    let line = div().flex().flex_wrap().items_center();
+    if !t.glass {
+        return line.gap(px(gap * t.zoom)).children(buttons);
+    }
+    let mut rows: Vec<Vec<Stateful<Div>>> = Vec::new();
+    for button in buttons {
+        match rows.last_mut().filter(|row| row.len() < by) {
+            Some(row) => row.push(button),
+            None => rows.push(vec![button]),
+        }
+    }
+    line.gap(px(6. * t.zoom))
+        .children(rows.into_iter().enumerate().map(|(n, row)| {
+            group((id, n), ButtonTone::Quiet, 6., t, row)
+        }))
+}
+/// One choice out of a few: on glass a capsule in which the mark flows to the chosen one.
+pub fn segmented(
+    id: impl Into<ElementId>,
+    chosen: Option<usize>,
+    t: Tokens,
+    segments: Vec<Stateful<Div>>,
+) -> Div {
+    let segments = segments.into_iter().map(|segment| {
+        segment.when(t.glass, |d| {
+            d.flex()
+                .items_center()
+                .h(px((CONTROL - 4.) * t.zoom))
+                .px(px(12. * t.zoom))
+                .py_0()
+                .line_height(px(14. * t.zoom))
+        })
+    });
+    let row = liquid::tabs(id, t, 2., chosen, segments.collect());
+    // The row must not be stretched by the column it stands in.
+    div().flex().child(
+        div()
+            .flex()
+            .text_size(px(12. * t.zoom))
+            .when(t.glass, |d| {
+                d.p(px(2. * t.zoom))
+                    .rounded_full()
+                    .bg(t.pill)
+                    .border_1()
+                    .border_color(t.hairline)
+            })
+            .child(row),
+    )
 }
 pub fn dropdown(
     id: impl Into<ElementId>,
@@ -303,16 +546,57 @@ pub fn action_button(
     t: Tokens,
     activate: impl Fn(&mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
-    button(id, label, tone, disabled, t)
+    acting(ringed_button(id, label, tone, disabled, t), disabled, activate)
+}
+/// A button with the ring of `action_button` whose listeners are up to the caller.
+pub fn ringed_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    tone: ButtonTone,
+    disabled: bool,
+    t: Tokens,
+) -> Stateful<Div> {
+    ringed(
+        build(id.into(), label.into(), tone, disabled, 1., true, t),
+        disabled,
+        t,
+    )
+}
+fn ringed(button: Stateful<Div>, disabled: bool, t: Tokens) -> Stateful<Div> {
+    button
         .when(disabled, |d| d.tab_index(-1).aria_description("Disabled"))
         .border_1()
         .border_color(transparent_black())
-        .focus(move |d| d.border_color(t.accent_strong))
-        .on_click(move |_, w, cx| {
-            if !disabled {
-                activate(w, cx);
+        .map(|d| {
+            // On glass a click shows itself; the ring is there for the keyboard.
+            if t.glass {
+                d.focus_visible(move |d| d.border_color(t.accent_strong))
+            } else {
+                d.focus(move |d| d.border_color(t.accent_strong))
             }
         })
+}
+/// `plain_button` that acts like `action_button`.
+pub fn plain_action(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    disabled: bool,
+    t: Tokens,
+    activate: impl Fn(&mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let button = ringed(plain_button(id, label, disabled, t), disabled, t);
+    acting(button, disabled, activate)
+}
+fn acting(
+    button: Stateful<Div>,
+    disabled: bool,
+    activate: impl Fn(&mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    button.on_click(move |_, w, cx| {
+        if !disabled {
+            activate(w, cx);
+        }
+    })
 }
 impl FocusScope {
     pub fn cycle(handles: &[FocusHandle], backwards: bool, w: &mut Window, cx: &mut App) {

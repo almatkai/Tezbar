@@ -1148,3 +1148,41 @@ fn form_submission_reports_focused_field_after_action_panel(cx: &mut TestAppCont
         && args[0]["formValues"]["_focusedField"] == "second"
         && args[0]["formValues"]["second"] == "2"));
 }
+#[gpui::test]
+fn section_titles_have_lines_of_their_own_and_rows_stay_evenly_spaced(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let fake = Arc::new(Fake::default());
+    let (view, cx) = cx.add_window_view(|w, cx| RuntimeView::new(fake, Arc::new(NoAssets), w, cx));
+    let section = |title: &str, rows: std::ops::Range<usize>| json!({"type":"List.Section","props":{"title":title},"children":rows.map(|i|json!({"type":"List.Item","props":{"id":format!("r{i}"),"title":format!("Item {i}")}})).collect::<Vec<_>>()});
+    let root = json!({"type":"List","children":[section("First",0..2),section("",2..3),section("Third",3..5)]});
+    cx.update(|w, cx| view.update(cx, |v, cx| v.activate(reply(root), 1, w, cx).unwrap()));
+    settle(&rt, cx);
+    let lines = view.read_with(cx, |v, _| v.lines());
+    let expected = [Err("First".to_owned()), Ok(0), Ok(1), Ok(2), Err("Third".into()), Ok(3), Ok(4)];
+    assert_eq!(lines, expected);
+    let mut top = |i: usize| {
+        let id: &'static str = Box::leak(format!("extension-row-r{i}").into_boxed_str());
+        f32::from(cx.debug_bounds(id).expect(id).origin.y)
+    };
+    let step = top(1) - top(0);
+    assert!(step > 0.);
+    assert_eq!(top(2) - top(1), step);
+    assert_eq!(top(3) - top(2), 2. * step);
+    assert_eq!(top(4) - top(3), step);
+    view.read_with(cx, |v, _| {
+        assert_eq!(v.rows_among(0, 20), 0..5);
+        assert_eq!(v.rows_among(0, 3), 0..2);
+        assert_eq!(v.rows_among(4, 2), 3..4);
+        assert_eq!(v.rows_among(9, 2), 5..5);
+    });
+}
+#[test]
+fn shortcuts_of_actions_read_like_the_ones_of_the_system() {
+    let glyphs = |modifiers: &[&str], key| {
+        let modifiers: Vec<String> = modifiers.iter().map(|m| (*m).to_owned()).collect();
+        super::view::shortcut_glyphs(&modifiers, key)
+    };
+    assert_eq!(glyphs(&["cmd"], Some("r")), "\u{2318}R");
+    assert_eq!(glyphs(&["cmd", "shift"], Some("return")), "\u{21e7}\u{2318}\u{21b5}");
+    assert_eq!(glyphs(&[], None), "");
+}
