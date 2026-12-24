@@ -315,6 +315,21 @@ impl RuntimeView {
             .child(glyph)
             .into_any_element()
     }
+    /// One click selects; a double click, or Enter on a row reached with Tab, opens it.
+    /// Focus goes back to the search field: left on the row, Enter would only select it again.
+    fn row_clicked(
+        &mut self,
+        id: String,
+        e: &ClickEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.event(UiEvent::Select(id), w, cx);
+        self.focus_content(w, cx);
+        if e.is_keyboard() || e.click_count() == 2 {
+            self.event(UiEvent::Primary, w, cx);
+        }
+    }
     fn row_view(&self, index: usize, t: Tokens, cx: &mut Context<Self>) -> AnyElement {
         let row = &self.rows[index];
         let selected = self.session.as_ref().and_then(|s| s.selection.as_ref()) == Some(&row.id);
@@ -344,8 +359,8 @@ impl RuntimeView {
             .flex()
             .items_center()
             .gap(px(8.))
-            .on_click(move |_, w, cx| {
-                let _ = owner.update(cx, |v, cx| v.event(UiEvent::Select(id.clone()), w, cx));
+            .on_click(move |e, w, cx| {
+                let _ = owner.update(cx, |v, cx| v.row_clicked(id.clone(), e, w, cx));
             });
         d = d
             .child(self.image(
@@ -436,8 +451,8 @@ impl RuntimeView {
                 } else {
                     transparent_black()
                 })
-                .on_click(move |_, w, cx| {
-                    let _ = owner.update(cx, |v, cx| v.event(UiEvent::Select(id.clone()), w, cx));
+                .on_click(move |e, w, cx| {
+                    let _ = owner.update(cx, |v, cx| v.row_clicked(id.clone(), e, w, cx));
                 });
             if let Some(color) = row
                 .node
@@ -2031,10 +2046,13 @@ impl Render for RuntimeView {
                 .child("Run an extension command to open its view.")
                 .into_any_element()
         };
+        // A failure has its own banner under the header; the footer does not repeat it.
+        let failure = self.failure();
         let status = self
-            .error
-            .map(str::to_owned)
-            .or_else(|| self.session.as_ref().and_then(|s| s.notice_message.clone()))
+            .session
+            .as_ref()
+            .filter(|s| s.failure().is_none())
+            .and_then(|s| s.notice_message.clone())
             .unwrap_or_else(|| {
                 if self.session.as_ref().is_some_and(|s| {
                     s.notice == Some(tezbar_ui_model::extensions::runtime::Notice::Working)
@@ -2097,21 +2115,16 @@ impl Render for RuntimeView {
                     )
                 },
             )
-            .when(self.error.is_some(), |d| {
-                d.child(
-                    div()
-                        .id("extension-error")
-                        .role(Role::Alert)
-                        .mx(px(12.))
-                        .my(px(8.))
-                        .p(px(12.))
-                        .rounded(px(8.))
-                        .border_1()
-                        .border_color(t.hairline)
-                        .text_size(px(12.))
-                        .text_color(t.danger)
-                        .child(self.error.unwrap_or("")),
-                )
+            .when_some(failure, |d, message| {
+                let owner = cx.entity().downgrade();
+                d.child(controls::error_banner(
+                    "extension-error",
+                    message,
+                    t,
+                    move |w, cx| {
+                        let _ = owner.update(cx, |v, cx| v.dismiss_failure(w, cx));
+                    },
+                ))
             })
             .child(body)
             .child(
@@ -2127,7 +2140,7 @@ impl Render for RuntimeView {
                     .when(!self.active_actions(cx).is_empty(), |d| {
                         d.child(self.button(
                             "extension-primary".into(),
-                            self.active_actions(cx)[0].title.clone(),
+                            format!("{}  ↵", self.active_actions(cx)[0].title),
                             UiEvent::Primary,
                             t,
                             cx,

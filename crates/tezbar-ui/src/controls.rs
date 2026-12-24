@@ -314,6 +314,66 @@ pub fn action_button(
             }
         })
 }
+/// A failure at the top of a screen. It is not a row: arrows and Enter never reach it,
+/// and only its close button takes the pointer.
+pub fn error_banner(
+    id: &'static str,
+    message: impl Into<SharedString>,
+    t: Tokens,
+    dismiss: impl Fn(&mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let message = message.into();
+    div()
+        .id(id)
+        .debug_selector(move || id.into())
+        .role(Role::Alert)
+        .aria_label(message.clone())
+        .flex()
+        .flex_shrink_0()
+        .items_start()
+        .gap(px(8. * t.zoom))
+        .mx(px(8. * t.zoom))
+        .mt(px(8. * t.zoom))
+        .pl(px(12. * t.zoom))
+        .pr(px(6. * t.zoom))
+        .py(px(6. * t.zoom))
+        .rounded(px(tokens::ROW_RADIUS))
+        .border_1()
+        .border_color(Hsla { a: 0.35, ..t.danger })
+        .bg(Hsla { a: 0.12, ..t.danger })
+        .text_size(px(12.5 * t.zoom))
+        .line_height(px(18. * t.zoom))
+        .text_color(t.text1)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .py(px(2. * t.zoom))
+                .line_clamp(4)
+                .child(message),
+        )
+        .child(
+            action_button(
+                SharedString::from(format!("{id}-dismiss")),
+                "",
+                ButtonTone::Ghost,
+                false,
+                t,
+                dismiss,
+            )
+            .debug_selector(move || format!("{id}-dismiss"))
+            .aria_label("Dismiss error")
+            .flex_shrink_0()
+            .size(px(22. * t.zoom))
+            .p_0()
+            .child(
+                svg()
+                    .data(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.5" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>"#.as_slice())
+                    .size(px(12. * t.zoom))
+                    .text_color(t.text2),
+            ),
+        )
+}
 impl FocusScope {
     pub fn cycle(handles: &[FocusHandle], backwards: bool, w: &mut Window, cx: &mut App) {
         if handles.is_empty() {

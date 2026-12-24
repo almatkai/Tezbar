@@ -3,6 +3,8 @@
 pub mod assets;
 mod color_wheel;
 mod images;
+#[cfg(test)]
+mod keyboard_tests;
 mod preferences;
 #[cfg(test)]
 mod real_sdk;
@@ -39,6 +41,8 @@ pub enum ExtensionEffect {
     Close,
     PickFiles { ticket: u64, multiple: bool },
     Notice(String),
+    /// The command is done (`finish` on a no-view reply): leave its screen for the launcher.
+    Finished { message: String, failed: bool },
 }
 impl std::fmt::Debug for ExtensionEffect {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -134,6 +138,10 @@ impl RuntimeView {
             entry.input.focus_handle(cx).focus(w, cx);
             return;
         }
+        if let Some(entry) = self.first_form_input().and_then(|id| self.fields.get(&id)) {
+            entry.input.focus_handle(cx).focus(w, cx);
+            return;
+        }
         if self
             .session
             .as_ref()
@@ -149,6 +157,51 @@ impl RuntimeView {
         (root.kind == NodeKind::Form)
             .then(|| root.string("focusedFieldId"))
             .flatten()
+    }
+
+    /// The text field a form starts in: the one marked `autoFocus`, else the first.
+    fn first_form_input(&self) -> Option<String> {
+        let root = &self.session.as_ref()?.root;
+        // The colour wheel form is steered by pointer and arrows, not by typing.
+        if root.kind != NodeKind::Form || root.props.contains_key("nativeColorWheel") {
+            return None;
+        }
+        let mut nodes = vec![];
+        root.visit(&mut nodes);
+        let inputs: Vec<_> = nodes
+            .into_iter()
+            .filter(|n| n.kind.field())
+            .enumerate()
+            .map(|(index, n)| (view::field_id(n, index), n))
+            .filter(|(id, _)| self.fields.contains_key(id))
+            .collect();
+        inputs
+            .iter()
+            .find(|(_, n)| n.props.get("autoFocus") == Some(&json!(true)))
+            .or(inputs.first())
+            .map(|(id, _)| id.clone())
+    }
+    fn field_focused(&self, w: &Window, cx: &App) -> bool {
+        self.fields
+            .values()
+            .any(|f| f.input.focus_handle(cx).is_focused(w))
+    }
+    /// What went wrong, for the banner at the top of the screen.
+    pub(super) fn failure(&self) -> Option<String> {
+        self.error.map(str::to_owned).or_else(|| {
+            self.session
+                .as_ref()
+                .and_then(|s| s.failure().map(str::to_owned))
+        })
+    }
+    pub(super) fn dismiss_failure(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.error = None;
+        if let Some(s) = self.session.as_mut() {
+            s.dismiss_failure();
+        }
+        // The close button owned focus and is gone.
+        self.focus_content(w, cx);
+        cx.notify();
     }
 
     fn focused_form_field(&self, w: &Window, cx: &App) -> Option<&str> {
@@ -314,7 +367,7 @@ impl RuntimeView {
         );
         let mut next = RuntimeSession::new(reply, self.now()).map_err(str::to_owned)?;
         if let Some(text) = next.root.string("searchText").map(str::to_owned) {
-            let _ = next.search(text);
+            next.adopt_search(text);
         }
         self.retire(cx);
         self.host_generation += 1;
@@ -729,6 +782,7 @@ impl RuntimeView {
                 }
                 continue;
             }
+            let invoked = matches!(request, ExtensionRequest::InvokeOwned { .. });
             let future = self.transport.send(request);
             let window = self.window;
             self.job = Some(cx.spawn(async move |this, cx| {
@@ -738,7 +792,7 @@ impl RuntimeView {
                 let _ = cx.update_window(window, |_, w, cx| {
                     let _ = this.update(cx, |v, cx| {
                         v.job = None;
-                        v.complete(token, result, w, cx);
+                        v.complete(token, result, invoked, w, cx);
                     });
                 });
             }));
@@ -749,10 +803,15 @@ impl RuntimeView {
         &mut self,
         token: RequestToken,
         result: Result<Value, String>,
+        invoked: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let now = self.now();
+        let had_field_focus = self.field_focused(w, cx);
+        let previous_kind = self.session.as_ref().map(|s| s.root.kind);
+        let mut finished = None;
+        let mut search_text = None;
         let Some(s) = self.session.as_mut() else {
             return;
         };
@@ -775,7 +834,21 @@ impl RuntimeView {
                         tezbar_ui_model::extensions::runtime::PollPolicy::EventDriven
                     );
                     match s.refresh_finished(&token, Some(r), now) {
-                        Ok(e) => e,
+                        Ok(e) => {
+                            // An action may move the screen on (open a folder) and reset its
+                            // search; the field must not keep showing the old query.
+                            search_text = s
+                                .root
+                                .string("searchText")
+                                .filter(|text| {
+                                    invoked && s.server_search() && *text != s.search_text
+                                })
+                                .map(str::to_owned);
+                            if let Some(text) = &search_text {
+                                s.adopt_search(text.clone());
+                            }
+                            e
+                        }
                         Err(_) => {
                             self.error = Some("Invalid extension response. Retry.");
                             s.failed(&token, now)
@@ -803,13 +876,45 @@ impl RuntimeView {
                     s.notice = None;
                     s.notice_message = None;
                 }
+                if v["finish"] == true {
+                    let failed = s.failure().is_some();
+                    finished = Some((s.notice_message.take().unwrap_or_default(), failed));
+                }
                 next
             }
-            _ => {
-                self.error = Some("Extension request failed. Try again.");
-                s.failed(&token, now)
+            other => {
+                let message = other.ok().and_then(|v| {
+                    v["message"]
+                        .as_str()
+                        .filter(|m| v["ok"] == false && !m.trim().is_empty())
+                        .map(str::to_owned)
+                });
+                let next = s.failed(&token, now);
+                match message {
+                    Some(message) => s.report_failure(message),
+                    None => self.error = Some("Extension request failed. Try again."),
+                }
+                next
             }
         };
+        if let Some((message, failed)) = finished {
+            self.emit_effect(ExtensionEffect::Finished { message, failed }, cx);
+            cx.notify();
+            return;
+        }
+        if let Some(text) = search_text {
+            self.search.update(cx, |f, cx| {
+                f.replace_silently(
+                    &text,
+                    tezbar_ui::text_input::ByteSelection {
+                        range: text.len()..text.len(),
+                        reversed: false,
+                    },
+                    w,
+                    cx,
+                )
+            });
+        }
         if let Some(e) = next {
             self.execute(e, w, cx);
         }
@@ -820,8 +925,34 @@ impl RuntimeView {
         }
         self.drain_model_effects(w, cx);
         self.prepare(w, cx);
+        self.refocus(previous_kind, had_field_focus, w, cx);
         self.pump(w, cx);
         cx.notify();
+    }
+    /// A reply can replace the control that had the keyboard (a list row opens a password
+    /// form, a retry renames its field). Without this, typing and Enter go nowhere.
+    fn refocus(
+        &mut self,
+        previous_kind: Option<NodeKind>,
+        had_field_focus: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.visible {
+            return;
+        }
+        let kind = self.session.as_ref().map(|s| s.root.kind);
+        let replaced = kind.is_some() && kind != previous_kind;
+        if replaced {
+            if let Some(s) = self.session.as_mut() {
+                // The action panel belonged to the previous screen.
+                s.action_panel = false;
+            }
+            self.action_form_focus = None;
+        }
+        if replaced || had_field_focus && !self.field_focused(w, cx) {
+            self.focus_content(w, cx);
+        }
     }
     fn drain_model_effects(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let effects = self

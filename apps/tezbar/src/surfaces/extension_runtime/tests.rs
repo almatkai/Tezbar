@@ -1022,6 +1022,7 @@ fn chosen_menubar_lifetime_survives_hide_switch_and_temporary_empty_root(cx: &mu
                 Ok(reply(
                     json!({"type":"Detail","props":{"markdown":"Temporarily no menu"}}),
                 )),
+                false,
                 w,
                 cx,
             );

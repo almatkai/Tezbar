@@ -2794,7 +2794,7 @@ fn timer_fallback_notice_survives_permission_focus_hide_and_is_neutral(cx: &mut 
 }
 
 #[gpui::test]
-fn failed_command_message_expires_and_does_not_survive_hide(cx: &mut TestAppContext) {
+fn failed_command_message_stays_until_closed_and_does_not_survive_hide(cx: &mut TestAppContext) {
     let _runtime = runtime(cx);
     let adapter = Arc::new(Fixture::default());
     let (relay, _rx) = Relay::new();
@@ -2814,12 +2814,27 @@ fn failed_command_message_expires_and_does_not_survive_hide(cx: &mut TestAppCont
             v.model.error = Some("still failing".into());
             v.dispatch(Input::Tick, cx);
             assert!(v.error.is_some());
+            v.ready = true;
+            cx.notify();
         })
     });
-    cx.executor()
-        .advance_clock(Duration::from_millis(MODEL_ERROR_MS + 1));
+    cx.executor().advance_clock(Duration::from_secs(60));
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.error.is_some()), "it must not leave on its own");
+    // Above the results, and not one of them: arrows and Enter keep working on the rows.
+    let banner = cx.debug_bounds("launcher-error").expect("banner");
+    let list = cx.debug_bounds("launcher-listbox").expect("results");
+    assert!(banner.bottom() <= list.top(), "{banner:?} above {list:?}");
+    let close = cx.debug_bounds("launcher-error-dismiss").unwrap().center();
+    cx.simulate_click(close, Modifiers::default());
     cx.run_until_parked();
     assert!(view.read_with(cx, |v, _| v.error.is_none() && v.model.error.is_none()));
+    assert!(cx.debug_bounds("launcher-error").is_none());
+    cx.update(|w, cx| {
+        view.update(cx, |v, cx| {
+            assert!(v.input.focus_handle(cx).is_focused(w), "typing continues in the search field");
+        })
+    });
 }
 #[gpui::test]
 fn pin_shortcut_works_right_after_the_focused_pin_is_removed(cx: &mut TestAppContext) {

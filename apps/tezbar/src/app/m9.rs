@@ -35,6 +35,8 @@ impl Owner {
             ExtensionEffect::Back => {
                 let _ = self.launcher.update(cx, |v, w, cx| v.extension_back(w, cx));
             }
+            // Handled by the launcher that mounts the runtime, also while it is hidden.
+            ExtensionEffect::Finished { .. } => {}
             ExtensionEffect::Close => self.hide(cx),
             ExtensionEffect::Notice(message) => {
                 let _ = self.launcher.update(cx, |v, _, cx| {

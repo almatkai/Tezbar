@@ -2036,7 +2036,10 @@ impl Render for Launcher {
                         ),
                 )
             });
-        let footer = if let Some(e) = &self.error {
+        // Failures get the banner above the results. A failed start keeps the footer, next
+        // to its Retry button.
+        let banner = self.error.clone().filter(|_| self.ready && !utility_active);
+        let footer = if let Some(e) = self.error.as_ref().filter(|_| banner.is_none()) {
             e.clone()
         } else if let Some(n) = self.footer_notice() {
             n.to_owned()
@@ -2356,6 +2359,22 @@ impl Render for Launcher {
                         )),
                 )
             })
+            .when_some(banner, |d, message| {
+                let owner = cx.entity().downgrade();
+                d.child(
+                    div().flex_shrink_0().pb(px(2. * t.zoom)).child(controls::error_banner(
+                        "launcher-error",
+                        message,
+                        t,
+                        move |w, cx| {
+                            let _ = owner.update(cx, |this, cx| {
+                                this.dismiss_error(cx);
+                                this.input.focus_handle(cx).focus(w, cx);
+                            });
+                        },
+                    )),
+                )
+            })
             .when(self.message_kind.is_some() && !utility_active, |d| {
                 d.child(
                     div()
@@ -2448,7 +2467,7 @@ impl Render for Launcher {
                                 // pushing the shortcut hints off the bar.
                                 .min_w_0()
                                 .truncate()
-                                .when(self.error.is_some(), |d| d.text_color(t.danger))
+                                .when(self.error.is_some() && !self.ready, |d| d.text_color(t.danger))
                                 .child(footer),
                         )
                         .when(self.error.is_some() && !self.ready, |d| {

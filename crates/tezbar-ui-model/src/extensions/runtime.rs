@@ -745,6 +745,35 @@ impl RuntimeSession {
             None
         }
     }
+    /// Takes the search text a reply was rendered with. A server-searched reply already
+    /// holds the matching rows, so its selection stays: `search` would clear it and wait
+    /// for rows nobody requested, leaving Enter without a target.
+    pub fn adopt_search(&mut self, text: String) {
+        if self.server_search() {
+            self.search_text = text;
+        } else {
+            let _ = self.search(text);
+        }
+    }
+    pub fn server_search(&self) -> bool {
+        self.root.props.get("__hasServerSearch") == Some(&Value::Bool(true))
+    }
+    /// The extension's own failure text: shown as an error until dismissed or replaced.
+    pub fn report_failure(&mut self, message: String) {
+        self.notice = Some(Notice::Error);
+        self.notice_message = Some(message);
+    }
+    pub fn failure(&self) -> Option<&str> {
+        self.notice_message
+            .as_deref()
+            .filter(|_| self.notice == Some(Notice::Error))
+    }
+    pub fn dismiss_failure(&mut self) {
+        if self.notice == Some(Notice::Error) {
+            self.notice = None;
+            self.notice_message = None;
+        }
+    }
     pub fn filtered_ids(&self) -> Vec<String> {
         self.visible_ids().cloned().collect()
     }
@@ -1061,6 +1090,14 @@ impl WorkerRecords {
     /// Returns only the newest fresh toast/HUD notice. Legacy replies lack record
     /// identities: repeated identical notices are conservatively suppressed.
     pub fn notice(&mut self, effects: &[WireEffect], sequence: Option<u64>) -> Option<String> {
+        self.outcome(effects, sequence).map(|(message, _)| message)
+    }
+    /// Like `notice`, plus whether that newest notice is a failure toast.
+    pub fn outcome(
+        &mut self,
+        effects: &[WireEffect],
+        sequence: Option<u64>,
+    ) -> Option<(String, bool)> {
         use std::hash::{Hash, Hasher};
         let fingerprints: Vec<_> = effects
             .iter()
@@ -1081,11 +1118,20 @@ impl WorkerRecords {
                 match effect {
                     WireEffect::Toast { title, message, .. }
                     | WireEffect::Hud { title, message } => {
-                        notice = message
-                            .as_ref()
-                            .filter(|s| !s.is_empty())
-                            .or(title.as_ref())
-                            .cloned();
+                        let failed = matches!(
+                            effect,
+                            WireEffect::Toast { style: Some(style), .. } if style == "failure"
+                        );
+                        let message = message.as_ref().filter(|s| !s.is_empty());
+                        let title = title.as_ref();
+                        notice = match (title.filter(|s| !s.is_empty()), message) {
+                            // A failure's title says what failed, its message why.
+                            (Some(title), Some(message)) if failed && title != message => {
+                                Some(format!("{title}: {message}"))
+                            }
+                            _ => message.or(title).cloned(),
+                        }
+                        .map(|text| (text, failed));
                     }
                     _ => {} // Copies, open/reveal and scripts already ran in worker.
                 }
@@ -1100,9 +1146,9 @@ impl WorkerRecords {
 }
 impl RuntimeSession {
     fn records(&mut self, effects: Vec<WireEffect>, sequence: Option<u64>) {
-        if let Some(message) = self.records.notice(&effects, sequence) {
+        if let Some((message, failed)) = self.records.outcome(&effects, sequence) {
             self.notice_message = Some(message);
-            self.notice = Some(Notice::Success);
+            self.notice = Some(if failed { Notice::Error } else { Notice::Success });
         }
     }
 }

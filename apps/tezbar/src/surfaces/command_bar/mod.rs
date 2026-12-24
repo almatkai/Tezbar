@@ -62,8 +62,6 @@ static VIEW_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU6
 pub(super) const LAUNCHER_KEY_CONTEXT: &str = "TezbarLauncher";
 /// Minimum gap between update checks started by typing "update" in the launcher.
 const AUTO_UPDATE_CHECK_COOLDOWN_MS: u64 = 60_000;
-/// How long a failed search or command stays in the footer (other notices use 4–9 s).
-const MODEL_ERROR_MS: u64 = 8_000;
 struct Form {
     row: Row,
     args: Arguments,
@@ -236,7 +234,6 @@ pub struct Launcher {
     message_document: Entity<MarkdownView>,
     notice_timer: Option<Task<()>>,
     /// Expires a search/activation failure shown in the footer (see `adopt_model_error`).
-    error_timer: Option<Task<()>>,
     /// Inline feedback for one result row (Vault Cmd+C), drawn in place of its kind badge.
     row_status: Option<RowStatus>,
     row_status_timer: Option<Task<()>>,
@@ -615,7 +612,6 @@ impl Launcher {
             message_kind: None,
             message_document,
             notice_timer: None,
-            error_timer: None,
             row_status: None,
             row_status_timer: None,
             answer,
@@ -713,26 +709,26 @@ impl Launcher {
         }
         self.sync_input(cx);
         if self.error.is_none() {
-            self.adopt_model_error(cx);
+            self.adopt_model_error();
         }
         cx.notify();
     }
-    /// Shows a search/activation failure in the footer for a while. It used to stay until the
-    /// next keystroke — even across hide/show — so a failed command left a red line the user
-    /// could not dismiss.
-    fn adopt_model_error(&mut self, cx: &mut Context<Self>) {
-        let Some(message) = self.model.error.clone() else {
-            return;
-        };
-        self.error = Some(message.clone());
-        self.error_timer = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(MODEL_ERROR_MS))
-                .await;
-            let _ = this.update(cx, |this, cx| this.dismiss_model_error(&message, cx));
-        }));
+    /// Shows a search/activation failure in the banner above the results. It stays until it
+    /// is closed, the user types, another command runs or Tezbar hides: an error that leaves
+    /// on its own is easily missed.
+    fn adopt_model_error(&mut self) {
+        if let Some(message) = &self.model.error {
+            self.error = Some(message.clone());
+        }
     }
-    /// Clears a footer failure that came from the launcher model, leaving app errors
+    /// Closes the banner, from its button or because another command starts.
+    pub(super) fn dismiss_error(&mut self, cx: &mut Context<Self>) {
+        // A failed start keeps its message and Retry until the core is up.
+        if let Some(message) = self.error.clone().filter(|_| self.ready) {
+            self.dismiss_model_error(&message, cx);
+        }
+    }
+    /// Clears a failure that came from the launcher model, leaving app errors
     /// (core start, preferences recovery) alone.
     pub(super) fn dismiss_model_error(&mut self, message: &str, cx: &mut Context<Self>) {
         if self.error.as_deref() == Some(message) {
@@ -741,7 +737,6 @@ impl Launcher {
         if self.model.error.as_deref() == Some(message) {
             self.model.error = None;
         }
-        self.error_timer = None;
         cx.notify();
     }
     pub fn query(&mut self, text: String, cx: &mut Context<Self>) {
@@ -1404,6 +1399,7 @@ impl Launcher {
             self.finish_local(&a);
             return;
         }
+        self.dismiss_error(cx);
         let edit_optional = self.edit_arguments_for.take().as_deref() == Some(a.row.id.as_str());
         if let Some((args, labels)) = presentation::arguments_for(&a.row, edit_optional) {
             self.record(&a, cx);
@@ -1702,6 +1698,17 @@ impl Launcher {
                                 );
                                 return;
                             }
+                        }
+                        if let Some(message) = presentation::extension_failure(&value) {
+                            this.dispatch(
+                                Input::ActivationComplete {
+                                    ticket: a.ticket,
+                                    result: Err(message),
+                                },
+                                cx,
+                            );
+                            cx.notify();
+                            return;
                         }
                         let effects: Vec<tezbar_ui_model::extensions::WireEffect> =
                             serde_json::from_value(value["effects"].clone()).unwrap_or_default();
@@ -2226,7 +2233,10 @@ impl Launcher {
                                 cx.notify();
                             }
                             Ok(result) => {
-                                if let Some(message) = presentation::extension_notice(&result) {
+                                if let Some(message) = presentation::extension_failure(&result) {
+                                    this.error = Some(message);
+                                    cx.notify();
+                                } else if let Some(message) = presentation::extension_notice(&result) {
                                     this.message(message, 4000, cx);
                                 }
                             }

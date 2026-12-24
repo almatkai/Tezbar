@@ -1,7 +1,7 @@
 //! Retained extension surfaces on the app's one core, event hub and footer.
 use super::*;
 use crate::surfaces::{
-    extension_runtime::{ExtensionEffectEmission, RuntimeView},
+    extension_runtime::{ExtensionEffect, ExtensionEffectEmission, RuntimeView},
     extensions_store::{
         StoreEffect, StoreEffectEmission, StoreView,
         request::{ExtensionFuture, ExtensionTransport},
@@ -199,7 +199,15 @@ impl Launcher {
                     v.attach_events(&hub, cx);
                 });
                 let relay = self.relay.clone();
-                let sub = cx.subscribe(&v, move |_, v, e: &ExtensionEffectEmission, _cx| {
+                let sub = cx.subscribe_in(&v, w, move |this, v, e: &ExtensionEffectEmission, w, cx| {
+                    if let ExtensionEffect::Finished { message, failed } = &e.effect {
+                        if this.extensions.runtime.as_ref() == Some(v)
+                            && v.read(cx).host_generation() == e.generation
+                        {
+                            this.extension_finished(message.clone(), *failed, w, cx);
+                        }
+                        return;
+                    }
                     let _ = relay.send(Event::ExtensionEffect(
                         v.entity_id(),
                         e.generation,
@@ -291,6 +299,41 @@ impl Launcher {
         self.extension_back(w,cx);
         self.input.update(cx, |f,cx| f.set_text(&query,w,cx));
         self.query(query,cx);
+    }
+    /// The command ended itself. Revealing a file usually hides Tezbar before the reply
+    /// arrives; the finished screen must not be what the next open shows.
+    fn extension_finished(
+        &mut self,
+        message: String,
+        failed: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self
+            .navigation
+            .as_ref()
+            .is_some_and(|n| n.surface == Surface::ExtensionRuntime)
+        {
+            return;
+        }
+        if !self.visible {
+            if let Some(v) = &self.extensions.runtime {
+                v.update(cx, |v, cx| v.dispose(cx));
+            }
+            self.navigation = None;
+            self.sync_task_indicator(cx);
+            return;
+        }
+        self.extension_back(w, cx);
+        if message.is_empty() {
+            return;
+        }
+        if failed {
+            self.error = Some(message);
+            cx.notify();
+        } else {
+            self.message(message, 4000, cx);
+        }
     }
     pub(crate) fn extension_back(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(v) = &self.extensions.runtime {
