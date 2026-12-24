@@ -534,9 +534,28 @@ impl CoreEvent {
     }
     fn bytes(&self) -> usize {
         match self {
-            Self::Backend(v) | Self::OpenSurface(v) => v.to_string().len(),
+            Self::Backend(v) | Self::OpenSurface(v) => json_size(v),
             Self::Invalidated { text } => text.as_ref().map_or(0, String::len),
-            Self::Other { channel, payload } => channel.len() + payload.to_string().len(),
+            Self::Other { channel, payload } => channel.len() + json_size(payload),
+        }
+    }
+}
+/// Retained-size estimate for the core byte budget. Every terminal chunk and agent
+/// delta passes here, so walk the value instead of serializing it to count bytes.
+/// Strings and keys are counted by their raw length plus quotes; escaping is ignored.
+fn json_size(value: &serde_json::Value) -> usize {
+    use serde_json::Value;
+    match value {
+        Value::Null => 4,
+        Value::Bool(_) => 5,
+        Value::Number(_) => 8,
+        Value::String(s) => s.len() + 2,
+        Value::Array(items) => 2 + items.iter().map(|v| json_size(v) + 1).sum::<usize>(),
+        Value::Object(map) => {
+            2 + map
+                .iter()
+                .map(|(k, v)| k.len() + 4 + json_size(v))
+                .sum::<usize>()
         }
     }
 }

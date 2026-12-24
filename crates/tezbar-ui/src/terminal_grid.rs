@@ -350,29 +350,50 @@ impl TerminalGrid {
                 wide: flags.contains(Flags::WIDE_CHAR),
             });
         }
-        let text = rows
-            .iter()
-            .map(|r| {
-                r.iter()
-                    .map(|c| c.text.as_str())
-                    .collect::<String>()
-                    .trim_end()
-                    .to_owned()
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
+        let mut text = String::new();
+        let mut line = String::new();
+        for (index, r) in rows.iter().enumerate() {
+            if index > 0 {
+                text.push('\n');
+            }
+            line.clear();
+            line.extend(r.iter().map(|c| c.text.as_str()));
+            text.push_str(line.trim_end());
+        }
         let cursor = self.cursor_cell();
         let cursor_line = cursor
             .and_then(|(_, y)| rows.get(y))
             .map(|r| r.iter().map(|c| c.text.as_str()).collect::<String>())
             .unwrap_or_default();
         Frame {
-            rows,
-            text,
-            cursor_line,
+            rows: Arc::new(rows),
+            text: text.into(),
+            cursor_line: cursor_line.into(),
             cursor,
             palette: self.palette,
         }
+    }
+    /// The cursor row's text, without building a whole frame.
+    pub fn cursor_line(&self) -> String {
+        let Some((_, y)) = self.cursor_cell() else {
+            return String::new();
+        };
+        let line = Line(y as i32 - self.display_offset() as i32);
+        let grid = self.term.grid();
+        let mut text = String::new();
+        for x in 0..self.size.cols as usize {
+            let cell = &grid[CellPoint::new(line, Column(x))];
+            if cell.flags.intersects(
+                Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER | Flags::HIDDEN,
+            ) {
+                continue;
+            }
+            text.push(cell.c);
+            if let Some(chars) = cell.zerowidth() {
+                text.extend(chars);
+            }
+        }
+        text
     }
     pub fn url_at(&self, col: usize, row: usize) -> Option<String> {
         let p = self.point(col, row);
@@ -451,11 +472,12 @@ pub struct PaintCell {
     pub strike: bool,
     pub wide: bool,
 }
+/// Cheap to clone: a cursor blink or an unrelated re-render shares the cells.
 #[derive(Clone)]
 pub struct Frame {
-    pub rows: Vec<Vec<PaintCell>>,
-    pub text: String,
-    pub cursor_line: String,
+    pub rows: Arc<Vec<Vec<PaintCell>>>,
+    pub text: SharedString,
+    pub cursor_line: SharedString,
     pub cursor: Option<(usize, usize)>,
     pub palette: Palette,
 }
@@ -508,7 +530,7 @@ pub fn element(
         .a11y_synthetic_children(move |b| {
             let node = b.parent_node();
             node.set_read_only();
-            node.set_value(accessible.clone());
+            node.set_value(accessible.to_string());
             node.set_description(format!("Cursor line: {cursor_line}"));
         })
         .size_full()
@@ -540,25 +562,54 @@ pub fn element(
                     geometry(bounds, metrics, cx);
                     let mut glyphs = vec![];
                     let mut quads = vec![];
+                    let mut selected = vec![];
                     for (row, cells) in frame.rows.iter().enumerate() {
-                        for cell in cells {
-                            let at = point(
-                                bounds.left() + px(cell.col as f32 * metrics.width),
-                                bounds.top() + px(row as f32 * metrics.height),
-                            );
-                            let b = Bounds::new(
-                                at,
+                        let top = bounds.top() + px(row as f32 * metrics.height);
+                        let span = |start: usize, end: usize| {
+                            Bounds::new(
+                                point(bounds.left() + px(start as f32 * metrics.width), top),
                                 size(
-                                    px(metrics.width * if cell.wide { 2. } else { 1. }),
+                                    px((end - start) as f32 * metrics.width),
                                     px(metrics.height),
                                 ),
-                            );
-                            if let Some(bg) = cell.bg {
-                                quads.push(fill(b, rgb(bg)));
+                            )
+                        };
+                        // Full-screen programs paint whole rows; one quad per
+                        // same-coloured run instead of one per cell.
+                        let mut background: Option<(usize, usize, u32)> = None;
+                        let mut selection: Option<(usize, usize)> = None;
+                        for cell in cells.iter() {
+                            let end = cell.col + if cell.wide { 2 } else { 1 };
+                            match (background, cell.bg) {
+                                (Some((start, last, color)), Some(bg))
+                                    if color == bg && last == cell.col =>
+                                {
+                                    background = Some((start, end, color));
+                                }
+                                (current, bg) => {
+                                    if let Some((start, last, color)) = current {
+                                        quads.push(fill(span(start, last), rgb(color)));
+                                    }
+                                    background = bg.map(|bg| (cell.col, end, bg));
+                                }
                             }
-                            if cell.selected {
-                                quads.push(fill(b, rgba(frame.palette.selection)));
+                            match selection {
+                                Some((start, last)) if cell.selected && last == cell.col => {
+                                    selection = Some((start, end));
+                                }
+                                current => {
+                                    if let Some((start, last)) = current {
+                                        selected.push(span(start, last));
+                                    }
+                                    selection = cell.selected.then_some((cell.col, end));
+                                }
                             }
+                        }
+                        if let Some((start, last, color)) = background {
+                            quads.push(fill(span(start, last), rgb(color)));
+                        }
+                        if let Some((start, last)) = selection {
+                            selected.push(span(start, last));
                         }
                         for cell in row_runs(cells) {
                             if cell.text.trim().is_empty() && !cell.underline && !cell.strike {
@@ -598,6 +649,8 @@ pub fn element(
                             glyphs.push((at, line));
                         }
                     }
+                    let tint = rgba(frame.palette.selection);
+                    quads.extend(selected.into_iter().map(|b| fill(b, tint)));
                     if let Some((col, row)) = frame.cursor {
                         let at = point(
                             bounds.left() + px(col as f32 * metrics.width),

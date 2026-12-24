@@ -1117,7 +1117,7 @@ impl State {
         for c in data.chars() {
             match c {
                 '\r' | '\n' => {
-                    let command = model::command_from_line(&self.grid.frame().cursor_line)
+                    let command = model::command_from_line(&self.grid.cursor_line())
                         .unwrap_or_else(|| model::normalize_command(&self.input));
                     self.input.clear();
                     if !command.is_empty() {

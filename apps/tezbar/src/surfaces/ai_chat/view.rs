@@ -16,6 +16,32 @@ pub(super) enum Row {
     },
     End(Arc<Turn>, bool),
 }
+impl Row {
+    /// Same turn allocation and same slice of it. A settled turn keeps its Arc, so
+    /// an unchanged prefix of the transcript compares equal without reading text.
+    pub(super) fn same(&self, other: &Row) -> bool {
+        match (self, other) {
+            (Row::Header(a), Row::Header(b)) => Arc::ptr_eq(a, b),
+            (Row::Stage(a, i), Row::Stage(b, j)) => Arc::ptr_eq(a, b) && i == j,
+            (
+                Row::Text {
+                    id: a_id,
+                    turn: a,
+                    range: a_range,
+                    settled: a_settled,
+                },
+                Row::Text {
+                    id: b_id,
+                    turn: b,
+                    range: b_range,
+                    settled: b_settled,
+                },
+            ) => Arc::ptr_eq(a, b) && a_id == b_id && a_range == b_range && a_settled == b_settled,
+            (Row::End(a, x), Row::End(b, y)) => Arc::ptr_eq(a, b) && x == y,
+            _ => false,
+        }
+    }
+}
 pub(super) fn project(
     turns: &[Arc<Turn>],
     live: Option<&str>,
