@@ -3,7 +3,9 @@ use alacritty_terminal::selection::SelectionType;
 use input::{KeyResult, MouseKind, Zoom};
 use tezbar_ui::{
     controls::{self, ButtonTone},
+    liquid::{Liquid, Skin, drop, liquid},
     terminal_grid,
+    tokens::Tokens,
 };
 use tezbar_ui_model::terminal::{KeepAliveFor, SaveFor};
 impl TerminalView {
@@ -183,6 +185,115 @@ fn button(b: MouseButton) -> u8 {
         _ => 2,
     }
 }
+impl TerminalView {
+    /// On glass the liquid paints the buttons, all of one height.
+    fn on_liquid(button: Stateful<Div>, t: Tokens) -> Stateful<Div> {
+        button.when(t.glass, |d| {
+            d.h(px(28. * t.zoom))
+                .min_w(px(28. * t.zoom))
+                .py_0()
+                .bg(transparent_black())
+        })
+    }
+    /// One of the few values of a setting.
+    fn choice(
+        id: (&'static str, usize),
+        label: &'static str,
+        chosen: bool,
+        t: Tokens,
+    ) -> Stateful<Div> {
+        if t.glass {
+            return controls::segment(id, label, chosen, t).cursor_pointer();
+        }
+        let tone = if chosen {
+            ButtonTone::Quiet
+        } else {
+            ButtonTone::Ghost
+        };
+        controls::button(id, label, tone, false, t)
+    }
+    fn zoom_buttons(&self, t: Tokens, cx: &mut Context<Self>) -> Liquid {
+        let size = self.state.font_size;
+        let smaller = controls::button("term-minus", "−", ButtonTone::Ghost, size <= 8, t)
+            .px(px(8. * t.zoom))
+            .debug_selector(|| "terminal-zoom-out".into())
+            .on_click(
+                cx.listener(|this, _, w, cx| this.act(KeyResult::TextZoom(Zoom::Out), w, cx)),
+            );
+        let reset = controls::button(
+            "term-reset",
+            format!("{}%", size as u16 * 100 / 12),
+            ButtonTone::Ghost,
+            false,
+            t,
+        )
+        .px(px(4. * t.zoom))
+        .min_w(px(40. * t.zoom))
+        .on_click(cx.listener(|this, _, w, cx| this.act(KeyResult::TextZoom(Zoom::Reset), w, cx)));
+        let larger = controls::button("term-plus", "+", ButtonTone::Ghost, size >= 24, t)
+            .px(px(8. * t.zoom))
+            .debug_selector(|| "terminal-zoom-in".into())
+            .on_click(cx.listener(|this, _, w, cx| this.act(KeyResult::TextZoom(Zoom::In), w, cx)));
+        let reset = Self::on_liquid(reset, t)
+            .when(t.glass, |d| d.min_w(px(44. * t.zoom)).px(px(8. * t.zoom)));
+        liquid(
+            "terminal-zoom",
+            Skin::ghost(t),
+            t.capsule(8.),
+            2.,
+            t.zoom,
+            vec![
+                drop(true, Self::on_liquid(smaller, t)),
+                drop(true, reset),
+                drop(true, Self::on_liquid(larger, t)),
+            ],
+        )
+        .still(!t.glass)
+    }
+    fn session_buttons(&self, t: Tokens, cx: &mut Context<Self>) -> Div {
+        let running = self.state.sessions.rows.iter().filter(|s| s.running);
+        let sessions = controls::button(
+            "term-sessions",
+            format!("Sessions ({})", running.count()),
+            ButtonTone::Quiet,
+            false,
+            t,
+        )
+        .px(px(10. * t.zoom))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.state.emit(TerminalEffect::SessionsToggle);
+            this.changed(cx);
+        }));
+        let new = controls::button("term-new", "+", ButtonTone::Ghost, false, t)
+            .px(px(8. * t.zoom))
+            .aria_label("New session")
+            .debug_selector(|| "terminal-new-session".into())
+            .on_click(cx.listener(|this, _, w, cx| {
+                this.new_session(cx);
+                if this.state.visible && !this.state.disposed && this.state.configure.is_none() {
+                    this.focus.focus(w, cx);
+                }
+            }));
+        let row = liquid(
+            "terminal-sessions",
+            Skin::glass(t),
+            t.capsule(8.),
+            if t.glass { 6. } else { 2. },
+            t.zoom,
+            vec![
+                drop(true, Self::on_liquid(sessions, t)),
+                drop(true, Self::on_liquid(new, t)),
+            ],
+        )
+        .still(!t.glass);
+        div()
+            .flex_shrink_0()
+            .ml(px(8. * t.zoom))
+            // The last one ends as far from the end of the bar as from its top.
+            .when(t.glass, |d| d.mr(px(-8. * t.zoom)))
+            .child(row)
+    }
+}
 impl Render for TerminalView {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.state.visible || self.state.disposed {
@@ -247,7 +358,6 @@ impl Render for TerminalView {
             .on_key_down(cx.listener(Self::key))
             .child(
                 controls::header(t)
-                    .h(px(44. * t.zoom))
                     .px(px(16. * t.zoom))
                     .gap(px(2. * t.zoom))
                     .justify_between()
@@ -273,86 +383,8 @@ impl Render for TerminalView {
                                 )
                             }),
                     )
-                    .child(
-                        controls::button(
-                            "term-minus",
-                            "−",
-                            ButtonTone::Ghost,
-                            self.state.font_size <= 8,
-                            t,
-                        )
-                        .px(px(8. * t.zoom))
-                        .debug_selector(|| "terminal-zoom-out".into())
-                        .on_click(cx.listener(|this, _, w, cx| {
-                            this.act(KeyResult::TextZoom(Zoom::Out), w, cx)
-                        })),
-                    )
-                    .child(
-                        controls::button(
-                            "term-reset",
-                            format!("{}%", self.state.font_size as u16 * 100 / 12),
-                            ButtonTone::Ghost,
-                            false,
-                            t,
-                        )
-                        .px(px(4. * t.zoom))
-                        .min_w(px(40. * t.zoom))
-                        .on_click(cx.listener(|this, _, w, cx| {
-                            this.act(KeyResult::TextZoom(Zoom::Reset), w, cx)
-                        })),
-                    )
-                    .child(
-                        controls::button(
-                            "term-plus",
-                            "+",
-                            ButtonTone::Ghost,
-                            self.state.font_size >= 24,
-                            t,
-                        )
-                        .px(px(8. * t.zoom))
-                        .debug_selector(|| "terminal-zoom-in".into())
-                        .on_click(cx.listener(|this, _, w, cx| {
-                            this.act(KeyResult::TextZoom(Zoom::In), w, cx)
-                        })),
-                    )
-                    .child(
-                        controls::button(
-                            "term-sessions",
-                            format!(
-                                "Sessions ({})",
-                                self.state
-                                    .sessions
-                                    .rows
-                                    .iter()
-                                    .filter(|s| s.running)
-                                    .count()
-                            ),
-                            ButtonTone::Quiet,
-                            false,
-                            t,
-                        )
-                        .ml(px(8. * t.zoom))
-                        .px(px(10. * t.zoom))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.state.emit(TerminalEffect::SessionsToggle);
-                            this.changed(cx);
-                        })),
-                    )
-                    .child(
-                        controls::button("term-new", "+", ButtonTone::Ghost, false, t)
-                            .px(px(8. * t.zoom))
-                            .aria_label("New session")
-                            .debug_selector(|| "terminal-new-session".into())
-                            .on_click(cx.listener(|this, _, w, cx| {
-                                this.new_session(cx);
-                                if this.state.visible
-                                    && !this.state.disposed
-                                    && this.state.configure.is_none()
-                                {
-                                    this.focus.focus(w, cx);
-                                }
-                            })),
-                    ),
+                    .child(self.zoom_buttons(t, cx))
+                    .child(self.session_buttons(t, cx)),
             )
             .child(
                 div()
@@ -384,10 +416,15 @@ impl Render for TerminalView {
                             t,
                         )
                         .debug_selector(|| "terminal-configure-action".into())
+                        // As far from the start of the bar as from its top.
+                        .when(t.glass, |d| d.ml(controls::footer_end(t)).flex_shrink_0())
                         .on_click(
                             cx.listener(|this, _, w, cx| this.act(KeyResult::Configure, w, cx)),
                         ),
                     )
+                    .when(t.glass, |footer| {
+                        footer.children(self.task_indicator.clone())
+                    })
                     .child(if let Some(error) = &self.state.error {
                         div()
                             .id("terminal-error")
@@ -412,7 +449,7 @@ impl Render for TerminalView {
                             })
                             .into_any_element()
                     })
-                    .when_some(self.task_indicator.clone(), |footer, indicator| {
+                    .when_some(self.task_indicator.clone().filter(|_| !t.glass), |footer, indicator| {
                         footer.child(indicator)
                     }),
             );
@@ -426,10 +463,12 @@ impl Render for TerminalView {
                 .flex_col()
                 .gap(px(12. * t.zoom))
                 .w_full().max_w(px(520. * t.zoom))
-                .p(px(16. * t.zoom))
                 .rounded(px(18. * t.zoom))
                 .bg(t.popover_solid)
                 .border_1().border_color(t.hairline)
+                .map(|d| controls::raised(d, t))
+                .p(px(16. * t.zoom))
+                .when(t.glass, |d| d.text_size(px(13. * t.zoom)))
                 .child("Terminal Session")
                 .child("Save the session label and control how long the process stays alive after you leave.")
                 .child(self.name.clone())
@@ -440,20 +479,14 @@ impl Render for TerminalView {
                 ("Month", SaveFor::Month),
                 ("Forever", SaveFor::Forever),
             ];
-            let mut options = div().flex().gap(px(4.));
+            let mut options = Vec::new();
+            let mut chosen = None;
             for (index, (label, value)) in save.into_iter().enumerate() {
-                options = options.child(
-                    controls::button(
-                        ("term-save-for", index),
-                        label,
-                        if c.defaults.save_for == value {
-                            ButtonTone::Quiet
-                        } else {
-                            ButtonTone::Ghost
-                        },
-                        false,
-                        t,
-                    )
+                if c.defaults.save_for == value {
+                    chosen = Some(index);
+                }
+                options.push(
+                    Self::choice(("term-save-for", index), label, chosen == Some(index), t)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(c) = &mut this.state.configure {
                             c.defaults.save_for = value.clone();
@@ -462,8 +495,24 @@ impl Render for TerminalView {
                     })),
                 );
             }
-            drawer = drawer.child(options).child("Keep alive");
-            let mut options = div().flex().gap(px(4.));
+            // Without glass only what matters stands out.
+            let tone = if t.glass {
+                ButtonTone::Quiet
+            } else {
+                ButtonTone::Ghost
+            };
+            let row = |id: &'static str, chosen, options: Vec<Stateful<Div>>| {
+                if t.glass {
+                    controls::segmented(id, chosen, t, options)
+                } else {
+                    div().flex().gap(px(4.)).children(options)
+                }
+            };
+            drawer = drawer
+                .child(row("save-for", chosen, options))
+                .child("Keep alive");
+            let mut options = Vec::new();
+            let mut chosen = None;
             for (index, (label, value)) in [
                 ("3 hours", KeepAliveFor::ThreeHours),
                 ("8 hours", KeepAliveFor::EightHours),
@@ -473,18 +522,11 @@ impl Render for TerminalView {
             .into_iter()
             .enumerate()
             {
-                options = options.child(
-                    controls::button(
-                        ("term-keep-alive", index),
-                        label,
-                        if c.defaults.keep_alive_for == value {
-                            ButtonTone::Quiet
-                        } else {
-                            ButtonTone::Ghost
-                        },
-                        false,
-                        t,
-                    )
+                if c.defaults.keep_alive_for == value {
+                    chosen = Some(index);
+                }
+                options.push(
+                    Self::choice(("term-keep-alive", index), label, chosen == Some(index), t)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(c) = &mut this.state.configure {
                             c.defaults.keep_alive_for = value.clone();
@@ -493,40 +535,32 @@ impl Render for TerminalView {
                     })),
                 );
             }
-            drawer = drawer.child(options).child(
+            let cancel = controls::button("term-config-cancel", "Cancel", tone, false, t)
+                .debug_selector(|| "terminal-config-cancel".into())
+                .on_click(cx.listener(|this, _, w, cx| this.act(KeyResult::Back, w, cx)));
+            let stop = controls::button(
+                "term-config-stop",
+                "Stop",
+                ButtonTone::Danger,
+                !self.state.running,
+                t,
+            )
+            .on_click(cx.listener(|this, _, w, cx| this.act(KeyResult::Stop, w, cx)));
+            let save = controls::button("term-config-save", "Save", ButtonTone::Primary, false, t)
+                .debug_selector(|| "terminal-config-save".into())
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.state.save_configure();
+                    this.pump(cx);
+                    this.changed(cx);
+                }));
+            drawer = drawer.child(row("keep-alive", chosen, options)).child(
                 div()
                     .flex()
                     .gap(px(8.))
-                    .child(
-                        controls::button(
-                            "term-config-cancel",
-                            "Cancel",
-                            ButtonTone::Ghost,
-                            false,
-                            t,
-                        )
-                        .debug_selector(|| "terminal-config-cancel".into())
-                        .on_click(cx.listener(|this, _, w, cx| this.act(KeyResult::Back, w, cx))),
-                    )
-                    .child(
-                        controls::button(
-                            "term-config-stop",
-                            "Stop",
-                            ButtonTone::Danger,
-                            !self.state.running,
-                            t,
-                        )
-                        .on_click(cx.listener(|this, _, w, cx| this.act(KeyResult::Stop, w, cx))),
-                    )
-                    .child(
-                        controls::button("term-config-save", "Save", ButtonTone::Primary, false, t)
-                            .debug_selector(|| "terminal-config-save".into())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.state.save_configure();
-                                this.pump(cx);
-                                this.changed(cx);
-                            })),
-                    ),
+                    .child(cancel)
+                    .child(stop)
+                    .when(t.glass, |d| d.child(div().flex_1()))
+                    .child(save),
             );
             sheet = sheet.child(
                 div()
@@ -537,7 +571,7 @@ impl Render for TerminalView {
                     .justify_center()
                     .px(px(32. * t.zoom))
                     .py(px(48. * t.zoom))
-                    .bg(rgba(0x00000059))
+                    .when(!t.glass, |d| d.bg(rgba(0x00000059)))
                     .child(drawer),
             );
         }

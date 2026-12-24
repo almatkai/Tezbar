@@ -43,25 +43,33 @@ impl Utilities {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let mut t = tokens::tokens(w);
-        if !t.light {
+        if !t.light && !t.glass {
             t.text3 = rgb(0x868a96).into();
         }
         let z = t.zoom;
         let mut header = controls::header(t).px(px(14. * z)).gap(px(10. * z))
             .child(controls::back_button(self.action_button("Back", Action::Cancel, false, cx, t), t))
             .child(div().flex_1().text_size(px(15. * z)).child("System Monitor"))
-            .child(self.action_button("Live", Action::AutoRefresh(!self.monitor.auto_refresh), false, cx, t)
-                .role(Role::Switch).aria_toggled(if self.monitor.auto_refresh { Toggled::True } else { Toggled::False })
-                .h(px(20. * z)).py_0().px(px(7. * z)).rounded(px(6. * z)).text_size(px(11. * z))
-                .font_weight(FontWeight::NORMAL).flex_shrink_0().cursor_pointer()
-                .text_color(if self.monitor.auto_refresh { t.text1 } else { t.text3 })
-                .hover(move |d| d.bg(t.hover))
-                .bg(if self.monitor.auto_refresh { t.pill_strong } else { t.pill }))
-            .child(self.action_button("Refresh", Action::Refresh, self.monitor.refreshing(), cx, t)
-                .text_size(px(0.)).size(px(28. * z)).p_0().flex().items_center().justify_center()
-                .when(self.monitor.refreshing(), |d| d.opacity(0.4))
-                .child(svg().data(b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"black\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 7v5h-5M4 17v-5h5M6 6a8 8 0 0 1 13 2l1 4M4 12l1 4a8 8 0 0 0 13 2\"/></svg>" as &[u8])
-                    .size(px(14. * z)).text_color(t.text3)));
+            .child({
+                let live = self.monitor.auto_refresh;
+                let live = self.action_button("Live", Action::AutoRefresh(!live), false, cx, t)
+                    .role(Role::Switch).aria_toggled(if live { Toggled::True } else { Toggled::False })
+                    .text_size(px(11. * z)).font_weight(FontWeight::NORMAL).flex_shrink_0().cursor_pointer()
+                    .text_color(if live { t.text1 } else { t.text3 })
+                    // On glass a dot tells whether it is on.
+                    .when(t.glass, |d| d.gap(px(6. * z)).child(
+                        div().size(px(6. * z)).rounded_full().bg(if live { t.success } else { t.text4 })))
+                    .when(!t.glass, |d| d.h(px(20. * z)).py_0().px(px(7. * z)).rounded(px(6. * z))
+                        .hover(move |d| d.bg(t.hover)).bg(if live { t.pill_strong } else { t.pill }));
+                let busy = self.monitor.refreshing();
+                let refresh = self.action_button("Refresh", Action::Refresh, busy, cx, t)
+                    .text_size(px(0.)).size(px(28. * z)).p_0().flex().items_center().justify_center()
+                    .when(busy && !t.glass, |d| d.opacity(0.4))
+                    .child(svg().data(b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"black\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 7v5h-5M4 17v-5h5M6 6a8 8 0 0 1 13 2l1 4M4 12l1 4a8 8 0 0 0 13 2\"/></svg>" as &[u8])
+                        .size(px(14. * z)).text_color(if busy { t.text4 } else { t.text3 }));
+                div().flex_shrink_0().mr(controls::header_end(t)).child(controls::group(
+                    "monitor-actions", controls::ButtonTone::Quiet, if t.glass { 6. } else { 10. }, t, vec![live, refresh]))
+            });
         // Do not let a narrow window collapse the two controls into the title.
         header = header.min_w_0();
         let value = self.monitor.value.as_ref();
@@ -88,7 +96,8 @@ impl Utilities {
             .min_h_0()
             .overflow_y_scroll()
             .p(px(14. * z))
-            .pb(px(38. * z))
+            .when(!t.glass, |d| d.pb(px(38. * z)))
+            .when(t.glass, |d| d.mb(px(t.footer_space() * z)))
             .child(
                 div()
                     .mb(px(12. * z))
@@ -163,8 +172,8 @@ impl Utilities {
                             .h(px(108. * z))
                             .rounded(px(14. * z))
                             .border_1()
-                            .border_color(rgba(0xffffff0f))
-                            .bg(rgba(0xffffff06))
+                            .border_color(if t.glass { t.hairline } else { rgba(0xffffff0f).into() })
+                            .bg(if t.glass { t.bar } else { rgba(0xffffff06).into() })
                     })));
             }
             body = body.child(skeleton);
@@ -194,11 +203,11 @@ impl Utilities {
                     .left_0()
                     .right_0()
                     .bottom_0()
-                    .px(px(8. * z))
                     .text_size(px(11. * z))
                     .text_color(t.text4)
-                    .border_t_1()
-                    .border_color(t.hairline)
+                    .when(!t.glass, |d| {
+                        d.px(px(8. * z)).border_t_1().border_color(t.hairline)
+                    })
                     .role(Role::Status)
                     .aria_label("System information status")
                     .child(status),
@@ -310,10 +319,10 @@ impl Utilities {
                         div()
                             .px(px(8. * z))
                             .py(px(4. * z))
-                            .rounded(px(5. * z))
+                            .rounded(px(t.capsule(5.) * z))
                             .border_1()
-                            .border_color(rgba(0xffffff12))
-                            .bg(rgba(0xffffff08))
+                            .border_color(if t.glass { t.hairline } else { rgba(0xffffff12).into() })
+                            .bg(if t.glass { t.bar } else { rgba(0xffffff08).into() })
                             .text_size(px(9.5 * z))
                             .text_color(t.text3)
                             .child(
@@ -625,6 +634,10 @@ fn monitor_label(title: &'static str, t: tokens::Tokens) -> Div {
         .text_color(t.text4)
         .child(title)
 }
+/// Light glass: the dark theme's black washes would turn the cards a muddy grey on it.
+fn lit(t: tokens::Tokens) -> bool {
+    t.glass && t.light
+}
 fn monitor_panel(id: &'static str, title: &'static str, t: tokens::Tokens) -> Stateful<Div> {
     div()
         .id(id)
@@ -635,8 +648,8 @@ fn monitor_panel(id: &'static str, title: &'static str, t: tokens::Tokens) -> St
         .min_w_0()
         .rounded(px(14. * t.zoom))
         .border_1()
-        .border_color(rgba(0xffffff12))
-        .bg(rgba(0x0000001c))
+        .border_color(if lit(t) { t.hairline } else { rgba(0xffffff12).into() })
+        .bg(rgba(if lit(t) { 0xffffff66 } else { 0x0000001c }))
         .p(px(14. * t.zoom))
 }
 fn monitor_meter(value: f64, name: &'static str, t: tokens::Tokens) -> Stateful<Div> {
@@ -653,7 +666,7 @@ fn monitor_meter(value: f64, name: &'static str, t: tokens::Tokens) -> Stateful<
         .w_full()
         .rounded_full()
         .overflow_hidden()
-        .bg(rgba(0x00000040))
+        .bg(rgba(if lit(t) { 0x0f172a1a } else { 0x00000040 }))
         .child(
             div()
                 .h_full()
@@ -681,7 +694,7 @@ fn monitor_stat(
 ) -> Stateful<Div> {
     monitor_panel(id, title, t)
         .border_color(rgba((accent << 8) | 0x33))
-        .bg(rgba((accent << 8) | 0x0e))
+        .when(!lit(t), |d| d.bg(rgba((accent << 8) | 0x0e)))
         .child(monitor_label(title, t))
         .child(
             div()
@@ -795,7 +808,7 @@ fn monitor_rate_card(
                 .mt(px(4. * t.zoom))
                 .text_size(px(14. * t.zoom))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(color))
+                .text_color(if lit(t) { t.text1 } else { rgb(color).into() })
                 .child(value),
         )
 }

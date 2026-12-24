@@ -1550,12 +1550,15 @@ fn review_choices_reflect_hydrated_values_and_readable_details(cx: &mut TestAppC
             v.activate_tab(Tab::Knowledge, w, cx);
             v.update_channel = "beta".into();
             v.state.theme = Theme::Dark;
+            v.state.look = Look::Classic;
         })
     });
     settle(&rt, cx);
     view.read_with(cx, |v, _| {
         assert!(v.choice_selected(&Action::Theme(Theme::Dark)));
         assert!(!v.choice_selected(&Action::Theme(Theme::White)));
+        assert!(v.choice_selected(&Action::Look(Look::Classic)));
+        assert!(!v.choice_selected(&Action::Look(Look::Glass)));
         assert!(v.choice_selected(&Action::UpdateChannel("beta".into())));
         assert!(
             v.choice_selected(&Action::Knowledge(knowledge::Operation::Depth(

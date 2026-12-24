@@ -1,7 +1,7 @@
 //! Native copies of Tezbar’s existing launcher glyphs and command mappings.
 //! Source: tests/oracles/legacy-renderer/launcherIcons.tsx (Apache-2.0); fixed compile-time SVG data only.
 //! Source SHA-256: b0b8fdcb6c2f891e92454e904da03881bb89f6760e7b4d469f1fd17a347930ab
-use super::{Action, Mode, Row};
+use super::{mode_shift, Action, Mode, Row};
 use gpui::{prelude::*, *};
 
 fn command_kind(row: &Row) -> &str {
@@ -118,10 +118,6 @@ fn icon(kind: &str) -> (u32, &'static str) {
         "weather" | "sun" => (
             0xf59e0b,
             r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path></svg>"##,
-        ),
-        "ai" => (
-            0x06b6d4,
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"></path></svg>"##,
         ),
         "emoji" => (
             0xf59e0b,
@@ -271,7 +267,7 @@ fn icon(kind: &str) -> (u32, &'static str) {
             0x22c55e,
             r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17V3M6 11l6 6 6-6M19 21H5"></path></svg>"##,
         ),
-        "chat" => (
+        "ai" | "chat" => (
             0x8b5cf6,
             r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"></path></svg>"##,
         ),
@@ -301,7 +297,7 @@ fn icon(kind: &str) -> (u32, &'static str) {
         ),
         "perplexity" => (
             0x14b8a6,
-            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"></path></svg>"##,
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>"##,
         ),
         "speedtest" | "speed-test" => (
             0x22c55e,
@@ -344,13 +340,76 @@ pub(crate) fn timer_glyph(edge: f32, color: Hsla) -> Svg {
     svg().data(icon("timer").1.as_bytes()).size(px(edge)).text_color(color)
 }
 
-pub(super) fn tile(row: &Row, edge: f32) -> Div {
+/// What is drawn on a [`disc`]: the colour of the icon, made to stand out from the glass.
+pub(super) fn disc_ink(color: u32, light: bool) -> Hsla {
+    // Black is no colour to tint dark glass with.
+    let color = Rgba::from(rgb(if !light && color == 0x27272a { 0xa1a1aa } else { color }));
+    let (to, part) = if light { (0., 0.3) } else { (1., 0.5) };
+    let mix = |c: f32| c + (to - c) * part;
+    Rgba {
+        r: mix(color.r),
+        g: mix(color.g),
+        b: mix(color.b),
+        a: 1.,
+    }
+    .into()
+}
+
+/// A drop of tinted glass like the badge of the search bar, only without the liquid's motion: a
+/// list has many of them. It takes the room of `edge` and is a little larger than that, since a
+/// circle looks smaller than the square icons of applications next to it.
+pub(super) fn disc(color: u32, edge: f32, t: tezbar_ui::tokens::Tokens) -> Div {
+    let tint = if color == 0x27272a { 0x71717a } else { color };
+    let tint = |a: f32| Hsla {
+        a,
+        ..rgb(tint).into()
+    };
+    let glint = |a: f32| Hsla { a, ..white() };
+    let (top, bottom, rim, shine) = if t.light {
+        (0.30, 0.16, 0.80, 0.9)
+    } else {
+        (0.46, 0.24, 0.14, 0.32)
+    };
+    div()
+        .size(px(edge + 2. * t.zoom))
+        .m(px(-t.zoom))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .border_1()
+        .border_color(glint(rim))
+        .bg(linear_gradient(
+            180.,
+            linear_color_stop(tint(top), 0.),
+            linear_color_stop(tint(bottom), 1.),
+        ))
+        // The light from above, along the upper edge only.
+        .shadow(vec![BoxShadow {
+            color: glint(shine),
+            offset: point(px(0.), px(t.zoom)),
+            blur_radius: px(t.zoom),
+            spread_radius: px(0.),
+            inset: true,
+        }])
+}
+
+pub(super) fn tile(row: &Row, edge: f32, t: tezbar_ui::tokens::Tokens) -> Div {
     let raw = command_kind(row).trim().to_lowercase();
     let kind = ["com.tezbar.native.", "raycast.", "com.tezbar."]
         .iter()
         .find_map(|prefix| raw.strip_prefix(prefix))
         .unwrap_or(&raw);
     let (color, data) = icon(kind);
+    if t.glass {
+        return disc(color, edge, t).child(
+            svg()
+                .data(data.as_bytes())
+                .size(px((edge * 0.58).round()))
+                .text_color(disc_ink(color, t.light)),
+        );
+    }
     div()
         .size(px(edge))
         .flex_shrink_0()
@@ -367,8 +426,32 @@ pub(super) fn tile(row: &Row, edge: f32) -> Div {
         )
 }
 
+/// The colour of a mode where it tints glass; the same as on its chip.
+pub(super) fn mode_tint(mode: &Mode, light: bool) -> Hsla {
+    let (dark, on_light) = match mode {
+        Mode::Ai => (0xc4b5fd, 0x6d28d9),
+        Mode::Terminal => (0x6ee7b7, 0x047857),
+        Mode::Deep => (0x67e8f9, 0x0e7490),
+        _ => (0xa5b4fc, 0x4338ca),
+    };
+    rgb(if light { on_light } else { dark }).into()
+}
+
+fn mode_glyph(mode: &Mode) -> (u32, &'static str) {
+    match mode {
+        Mode::Terminal => (0x059669, icon("terminal").1),
+        Mode::Applications => (0x6366f1, icon("applications").1),
+        Mode::Deep => (0x06b6d4, icon("deep-search").1),
+        _ => (
+            0x5b5ef0,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" fill="none" stroke="white"><circle cx="6" cy="6" r="4.1" stroke-width="1.3"/><path d="m9.3 9.3 2.4 2.4" stroke-width="1.3" stroke-linecap="round"/></svg>"#,
+        ),
+    }
+}
+
+/// The mark at the head of the search bar.
 pub(super) fn search_badge(mode: &Mode, zoom: f32) -> Div {
-    let mut badge = div()
+    let badge = div()
         .size(px(24. * zoom))
         .flex_shrink_0()
         .flex()
@@ -383,20 +466,51 @@ pub(super) fn search_badge(mode: &Mode, zoom: f32) -> Div {
             .font_weight(FontWeight::SEMIBOLD)
             .child("AI");
     }
-    let (color, glyph) = match mode {
-        Mode::Terminal => (0x059669, icon("terminal").1),
-        Mode::Applications => (0x6366f1, icon("applications").1),
-        Mode::Deep => (0x06b6d4, icon("deep-search").1),
-        _ => (
-            0x5b5ef0,
-            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" fill="none" stroke="white"><circle cx="6" cy="6" r="4.1" stroke-width="1.3"/><path d="m9.3 9.3 2.4 2.4" stroke-width="1.3" stroke-linecap="round"/></svg>"#,
-        ),
-    };
-    badge = badge.bg(rgb(color));
-    badge.child(
+    let (color, glyph) = mode_glyph(mode);
+    badge.bg(rgb(color)).child(
         svg()
             .data(glyph.as_bytes())
             .size(px(14. * zoom))
             .text_color(rgb(0xffffff)),
     )
+}
+
+/// The same on glass: a drop as high as the mode chips, whose body the `liquid` around it paints.
+/// While the mode changes, one glyph shrinks away and the next one grows in its place.
+pub(super) fn glass_badge(shift: &mode_shift::Shift, t: tezbar_ui::tokens::Tokens) -> Div {
+    let glyph = |mode: Mode| {
+        let there = shift.presence(|look| look.mode == mode);
+        let (size, ink) = (0.5 + 0.5 * there, mode_tint(&mode, t.light));
+        let layer = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(ink)
+            .opacity(there);
+        if mode == Mode::Ai {
+            layer
+                .text_size(px(11. * size * t.zoom))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child("AI")
+        } else {
+            layer.child(
+                svg()
+                    .data(mode_glyph(&mode).1.as_bytes())
+                    .size(px(15. * size * t.zoom))
+                    .text_color(ink),
+            )
+        }
+    };
+    div()
+        .relative()
+        .size(px(28. * t.zoom))
+        .flex_shrink_0()
+        .when(shift.moving() && shift.from.mode != shift.to.mode, |d| {
+            d.child(glyph(shift.from.mode))
+        })
+        .child(glyph(shift.to.mode))
 }

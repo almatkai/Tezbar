@@ -135,6 +135,14 @@ impl Theme {
         }
     }
 }
+/// How the launcher window is drawn, where the system has Liquid Glass. Elsewhere it is `Classic`.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    #[default]
+    Glass,
+    Classic,
+}
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UiState {
@@ -148,6 +156,7 @@ pub struct UiState {
     pub recent_emojis: Vec<String>,
     pub currency: Preferences,
     pub theme: Theme,
+    pub look: Look,
     pub release_notes_version: Option<String>,
     pub last_update_check: Option<f64>,
     pub auto_update_enabled: bool,
@@ -168,6 +177,7 @@ impl Default for UiState {
             recent_emojis: vec![],
             currency: Preferences::default(),
             theme: Theme::System,
+            look: Look::Glass,
             release_notes_version: None,
             last_update_check: None,
             auto_update_enabled: false,

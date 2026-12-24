@@ -65,8 +65,34 @@ impl StoreView {
         t: Tokens,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        self.toned(id, label, ButtonTone::Quiet, a, t, cx)
+    }
+    /// A button of another weight on glass; elsewhere they are all alike.
+    fn toned(
+        &self,
+        id: String,
+        label: String,
+        tone: ButtonTone,
+        a: Action,
+        t: Tokens,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let owner = cx.entity().downgrade();
-        controls::action_button(id, label, ButtonTone::Quiet, false, t, move |w, cx| {
+        let tone = if t.glass { tone } else { ButtonTone::Quiet };
+        controls::action_button(id, label, tone, false, t, move |w, cx| {
+            let _ = owner.update(cx, |v, cx| v.action(a.clone(), w, cx));
+        })
+    }
+    /// A row or a tile, which brings a look of its own.
+    fn plain(
+        &self,
+        id: String,
+        a: Action,
+        t: Tokens,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let owner = cx.entity().downgrade();
+        controls::plain_action(id, String::new(), false, t, move |w, cx| {
             let _ = owner.update(cx, |v, cx| v.action(a.clone(), w, cx));
         })
     }
@@ -84,27 +110,24 @@ impl StoreView {
                 .map(|(label, _)| label.to_owned())
                 .unwrap_or_else(|| e.author.clone())
         };
-        self.button(
+        let row = self.plain(
             format!("store-row-{}", e.id),
-            String::new(),
             Action::Select(e.id.clone()),
             t,
             cx,
-        )
+        );
+        tezbar_ui::glass::highlight(row, selected, e.id.clone(), t)
+        .when(t.glass && !selected, |d| d.hover(|d| d.bg(t.hover)))
         .aria_label(e.name.clone())
         .flex()
         .items_center()
         .role(Role::ListBoxOption)
         .aria_selected(selected)
         .h(px(48. * t.zoom))
+        .when(t.glass, |d| d.rounded(px(18. * t.zoom)))
         .w_full()
         .px(px(8. * t.zoom))
         .gap(px(10. * t.zoom))
-        .bg(if selected {
-            t.selected
-        } else {
-            transparent_black()
-        })
         .child(if let Some(image) = self.artwork.row_icon(&e.id) {
             div()
                 .size(px(28. * t.zoom))
@@ -132,6 +155,7 @@ impl StoreView {
                     div()
                         .truncate()
                         .text_size(px(12. * t.zoom))
+                        .line_height(px(16. * t.zoom))
                         .child(e.name.clone()),
                 )
                 .child(
@@ -139,6 +163,7 @@ impl StoreView {
                         .id(format!("store-row-status-{}", e.id))
                         .truncate()
                         .text_size(px(10.5 * t.zoom))
+                        .line_height(px(14. * t.zoom))
                         .text_color(if update { t.accent } else { t.text4 })
                         .child(subtitle),
                 ),
@@ -327,7 +352,7 @@ impl StoreView {
         if e.effective_runtime(platform()) == Some("rust") {
             d = d.child(
                 div()
-                    .rounded(px(10.))
+                    .rounded(px(t.card(10.)))
                     .border_1()
                     .border_color(t.hairline)
                     .bg(t.bar)
@@ -389,10 +414,11 @@ impl StoreView {
             let title = command["title"].as_str().unwrap_or(name);
             d = d.child(
                 div()
-                    .rounded(px(7.))
+                    .rounded(px(t.card(7.)))
                     .bg(t.bar)
                     .px(px(12.))
                     .py(px(8.))
+                    .when(t.glass && installed, |d| d.relative().pr(px(80. * t.zoom)))
                     .child(div().text_size(px(12.)).child(title.to_owned()))
                     .child(div().text_color(t.text3).child(
                         tezbar_ui_model::extensions::catalog::command_status(&command, platform()),
@@ -404,7 +430,10 @@ impl StoreView {
                             Action::Run(e.id.clone(), name.into()),
                             t,
                             cx,
-                        ))
+                        )
+                        .when(t.glass, |d| {
+                            d.absolute().right(px(10. * t.zoom)).top(px(12. * t.zoom))
+                        }))
                     }),
             );
         }
@@ -432,18 +461,12 @@ impl StoreView {
             .enumerate()
         {
             let tile = self
-                .button(
-                    format!("store-screenshot-{i}"),
-                    String::new(),
-                    Action::Open(url.into()),
-                    t,
-                    cx,
-                )
+                .plain(format!("store-screenshot-{i}"), Action::Open(url.into()), t, cx)
                 .aria_label(format!("Open screenshot {}", i + 1))
                 .w(relative(0.48))
                 .h(px(150. * t.zoom))
                 .p_0()
-                .rounded(px(8.))
+                .rounded(px(t.card(8.)))
                 .border_1()
                 .border_color(t.hairline)
                 .bg(t.bar)
@@ -463,6 +486,7 @@ impl StoreView {
             });
         }
         d = d.child(screenshots);
+        let mut links = Vec::new();
         if let Some(url) = e
             .metadata
             .get("readmeUrl")
@@ -475,7 +499,7 @@ impl StoreView {
                 })
             })
         {
-            d = d.child(self.button(
+            links.push(self.button(
                 "store-readme".into(),
                 "Open README".into(),
                 Action::Open(url),
@@ -485,7 +509,7 @@ impl StoreView {
         }
         for key in ["sourceUrl", "website"] {
             if let Some(url) = e.metadata.get(key).and_then(Value::as_str) {
-                d = d.child(self.button(
+                links.push(self.button(
                     format!("store-link-{key}"),
                     if key == "readmeUrl" {
                         "Open README".into()
@@ -502,7 +526,69 @@ impl StoreView {
                 ));
             }
         }
+        d = if t.glass {
+            d.child(controls::wrapping("store-links", 6., 3, t, links))
+        } else {
+            d.children(links)
+        };
         d.into_any_element()
+    }
+    fn confirm_remove(&self, t: Tokens, cx: &mut Context<Self>) -> AnyElement {
+        let cancel = self
+            .button(
+                "store-cancel-remove".into(),
+                "Cancel".into(),
+                Action::CancelRemove,
+                t,
+                cx,
+            )
+            .track_focus(&self.cancel_focus);
+        let remove = self
+            .toned(
+                "store-confirm-remove-button".into(),
+                "Remove".into(),
+                ButtonTone::Danger,
+                Action::ConfirmRemove,
+                t,
+                cx,
+            )
+            .text_color(t.danger)
+            .track_focus(&self.confirm_focus);
+        let dialog = controls::popover("store-confirm-remove", "Remove extension?", t);
+        let question = "Remove this extension and its commands?";
+        if !t.glass {
+            return dialog
+                .absolute()
+                .top(px(40.))
+                .bottom(px(40.))
+                .left(px(40.))
+                .right(px(40.))
+                .child(question)
+                .child(cancel)
+                .child(remove)
+                .into_any_element();
+        }
+        let buttons = div().flex().justify_end().gap(px(8. * t.zoom));
+        div()
+            .id("store-remove-scrim")
+            .occlude()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                dialog
+                    .w(px(320. * t.zoom))
+                    .p(px(16. * t.zoom))
+                    .flex()
+                    .flex_col()
+                    .gap(px(16. * t.zoom))
+                    .text_size(px(13. * t.zoom))
+                    .child(question)
+                    .child(buttons.child(cancel).child(remove)),
+            )
+            .into_any_element()
     }
     fn detail_footer(&self, t: Tokens, cx: &mut Context<Self>) -> AnyElement {
         if github_url(&self.catalog.query) {
@@ -521,6 +607,7 @@ impl StoreView {
             .border_color(t.hairline)
             .px(px(16.))
             .py(px(12.))
+            .when(t.glass, |d| d.pr(px(8. * t.zoom)).py(px(8. * t.zoom)))
             .child(
                 div()
                     .flex_1()
@@ -549,17 +636,19 @@ impl StoreView {
                     cx,
                 ));
             }
-            d = d.child(self.button(
+            d = d.child(self.toned(
                 "store-uninstall".into(),
                 "Remove extension".into(),
+                ButtonTone::Danger,
                 Action::Remove(e.id.clone()),
                 t,
                 cx,
             ));
         } else if e.can_install(platform()) {
-            d = d.child(self.button(
+            d = d.child(self.toned(
                 "store-install".into(),
                 "Install extension".into(),
+                ButtonTone::Primary,
                 Action::Install(e.id.clone()),
                 t,
                 cx,
@@ -675,16 +764,23 @@ impl Render for StoreView {
                 Action::Refresh,
                 t,
                 cx,
-            ));
+            )
+            .mr(controls::header_end(t)));
         let tabs = div()
             .id("store-sources")
             .role(Role::TabList)
             .aria_label("Extension source")
             .flex()
-            .gap(px(6.))
             .px(px(12.))
             .py(px(6.))
-            .children([StoreSource::Tezbar, StoreSource::Raycast].map(|source| {
+            .child(tezbar_ui::liquid::tabs(
+                "store-source-tabs",
+                t,
+                6. / t.zoom,
+                [StoreSource::Tezbar, StoreSource::Raycast]
+                    .iter()
+                    .position(|source| self.source == *source),
+                [StoreSource::Tezbar, StoreSource::Raycast].map(|source| {
                 self.button(
                     format!("store-source-{}", source.id()),
                     source.label().into(),
@@ -714,7 +810,7 @@ impl Render for StoreView {
                         cx.stop_propagation();
                     }
                 }))
-            }));
+            }).into()));
         let mut list = div()
             .flex()
             .flex_col()
@@ -733,13 +829,13 @@ impl Render for StoreView {
             );
         }
         if github_url(&self.catalog.query) {
-            list = list.child(self.button(
+            list = list.child(controls::hugging(self.button(
                 "store-install-github".into(),
                 "Install from GitHub".into(),
                 Action::Install(self.catalog.query.clone()),
                 t,
                 cx,
-            ));
+            ), t));
         } else if self.rows.is_empty() && !self.catalog.loading {
             list = list.child(
                 div()
@@ -771,13 +867,13 @@ impl Render for StoreView {
                     .child("Loading more extensions…"),
             );
         } else if self.catalog.has_more && self.catalog.pagination_failed {
-            list = list.child(self.button(
+            list = list.child(controls::hugging(self.button(
                 "store-more".into(),
                 "Retry loading more".into(),
                 Action::More,
                 t,
                 cx,
-            ));
+            ), t));
         }
         let message = self
             .error
@@ -828,7 +924,7 @@ impl Render for StoreView {
                             .flex()
                             .flex_col()
                             .overflow_hidden()
-                            .rounded(px(tokens::ROW_RADIUS))
+                            .rounded(px(t.card(tokens::ROW_RADIUS)))
                             .border_1()
                             .border_color(t.hairline)
                             .bg(t.bar)
@@ -858,38 +954,12 @@ impl Render for StoreView {
                         Action::Settings,
                         t,
                         cx,
-                    )),
+                    )
+                    .mr(controls::footer_end(t))),
             )
             .when(self.remove.is_some(), |d| {
                 d.child(
-                    controls::popover("store-confirm-remove", "Remove extension?", t)
-                        .absolute()
-                        .top(px(40.))
-                        .bottom(px(40.))
-                        .left(px(40.))
-                        .right(px(40.))
-                        .child("Remove this extension and its commands?")
-                        .child(
-                            self.button(
-                                "store-cancel-remove".into(),
-                                "Cancel".into(),
-                                Action::CancelRemove,
-                                t,
-                                cx,
-                            )
-                            .track_focus(&self.cancel_focus),
-                        )
-                        .child(
-                            self.button(
-                                "store-confirm-remove-button".into(),
-                                "Remove".into(),
-                                Action::ConfirmRemove,
-                                t,
-                                cx,
-                            )
-                            .text_color(t.danger)
-                            .track_focus(&self.confirm_focus),
-                        ),
+                    self.confirm_remove(t, cx),
                 )
             })
     }

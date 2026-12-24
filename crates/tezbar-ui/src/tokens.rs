@@ -1,6 +1,13 @@
 use gpui::{Hsla, Window, WindowAppearance, rgb, rgba};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 static CHOICE: AtomicU8 = AtomicU8::new(0);
+const NO_WINDOW: u64 = u64::MAX;
+/// The one window whose sheet is drawn by the system as Liquid Glass.
+static GLASS_WINDOW: AtomicU64 = AtomicU64::new(NO_WINDOW);
+pub fn set_glass_window(w: Option<&Window>) {
+    let id = w.map_or(NO_WINDOW, |w| w.window_handle().window_id().as_u64());
+    GLASS_WINDOW.store(id, Ordering::Relaxed);
+}
 pub fn set(choice: &str) -> Result<(), String> {
     CHOICE.store(
         match choice {
@@ -17,6 +24,8 @@ pub fn set(choice: &str) -> Result<(), String> {
 pub struct Tokens {
     pub zoom: f32,
     pub light: bool,
+    /// The window has glass behind it: paint no sheet of our own.
+    pub glass: bool,
     pub settings_panel: Hsla,
     pub settings_accent_strong: Hsla,
     pub bar_float: Hsla,
@@ -54,13 +63,94 @@ pub fn tokens(w: &Window) -> Tokens {
             WindowAppearance::Light | WindowAppearance::VibrantLight
         ),
     };
-    palette(light, f32::from(w.rem_size()) / 16.)
+    let t = palette(light, f32::from(w.rem_size()) / 16.);
+    if GLASS_WINDOW.load(Ordering::Relaxed) == w.window_handle().window_id().as_u64() {
+        t.on_glass()
+    } else {
+        t
+    }
+}
+impl Tokens {
+    /// Height the header takes from the top of a sheet, with the gap below its capsule.
+    pub fn header_space(self) -> f32 {
+        if self.glass {
+            GLASS_HEADER + GLASS_GAP
+        } else {
+            HEADER
+        }
+    }
+    /// Height the footer takes from the bottom of a sheet, with the gap above its capsule.
+    pub fn footer_space(self) -> f32 {
+        if self.glass {
+            GLASS_FOOTER + GLASS_GAP
+        } else {
+            FOOTER
+        }
+    }
+    /// Corners of a button or tab: a capsule on glass, `flat` elsewhere.
+    pub fn capsule(self, flat: f32) -> f32 {
+        if self.glass { 999. } else { flat }
+    }
+    /// Corners of a card or a two-line row: concentric with the glass sheet around it.
+    pub fn card(self, flat: f32) -> f32 {
+        if self.glass { 16. } else { flat }
+    }
+    /// What lies on a row filled with the accent colour: the greys of the sheet vanish there.
+    /// A chosen row on glass has no such fill.
+    pub fn on_accent(self) -> Self {
+        if self.glass {
+            return self;
+        }
+        let white = |alpha: f32| Hsla {
+            a: alpha,
+            ..gpui::white()
+        };
+        Self {
+            text1: white(1.),
+            text2: white(0.94),
+            text3: white(0.88),
+            text4: white(0.88),
+            field: white(0.16),
+            hairline: white(0.2),
+            ..self
+        }
+    }
+    /// Solid fills would hide the glass, and the dimmer greys do not survive on it.
+    fn on_glass(self) -> Self {
+        let ink = |alpha: f32| {
+            let ink: Hsla = rgb(if self.light { 0x0f172a } else { 0xffffff }).into();
+            Hsla { a: alpha, ..ink }
+        };
+        // On light glass the same step shows with less ink.
+        let fill = |light: f32, dark: f32| ink(if self.light { light } else { dark });
+        Self {
+            glass: true,
+            // Lies over text, which must not show through.
+            popover: self.popover_solid,
+            sheet: gpui::transparent_black(),
+            bar_float: gpui::transparent_black(),
+            hairline: fill(0.08, 0.10),
+            hover: fill(0.05, 0.08),
+            selected: fill(0.09, 0.14),
+            pill: fill(0.07, 0.10),
+            pill_strong: fill(0.11, 0.15),
+            // Cards and fields are a step in the same glass, not sheets laid upon it.
+            bar: fill(0.035, 0.05),
+            panel: fill(0.035, 0.05),
+            field: fill(0.05, 0.07),
+            text2: ink(0.86),
+            text3: ink(0.74),
+            text4: ink(0.60),
+            ..self
+        }
+    }
 }
 fn palette(light: bool, zoom: f32) -> Tokens {
     if light {
         Tokens {
             zoom,
             light: true,
+            glass: false,
             settings_panel: rgb(0xffffff).into(),
             settings_accent_strong: rgb(0x3e35a5).into(),
             bar_float: rgba(0xf7f7f9d1).into(),
@@ -99,6 +189,7 @@ fn palette(light: bool, zoom: f32) -> Tokens {
         Tokens {
             zoom,
             light: false,
+            glass: false,
             settings_panel: rgb(0x12141a).into(),
             settings_accent_strong: rgb(0xa8aaff).into(),
             bar_float: rgba(0x16171bc7).into(),
@@ -136,6 +227,10 @@ fn palette(light: bool, zoom: f32) -> Tokens {
 
 pub const HEADER: f32 = 44.;
 pub const ROW: f32 = 36.;
+/// On glass the search bar and the footer are capsules of their own, this far from the results.
+pub const GLASS_HEADER: f32 = 44.;
+pub const GLASS_FOOTER: f32 = 36.;
+pub const GLASS_GAP: f32 = 8.;
 pub const FOOTER: f32 = 32.;
 pub const SHEET_RADIUS: f32 = 18.;
 pub const PANEL_RADIUS: f32 = 10.;
@@ -339,5 +434,16 @@ mod repair_tests {
             cx.set_reduce_motion(true);
             assert!(Metrics::for_window(w, cx).surface_duration().is_zero());
         });
+    }
+    #[::core::prelude::v1::test]
+    fn small_text_reads_on_a_chosen_row() {
+        for light in [true, false] {
+            let t = palette(light, 1.).on_accent();
+            let fill = gpui::Rgba::from(t.accent);
+            for ink in [t.text1, t.text2, t.text3, t.text4] {
+                let ratio = contrast(fill.blend(ink.into()).into(), fill);
+                assert!(ratio >= 4.5, "contrast {ratio}");
+            }
+        }
     }
 }

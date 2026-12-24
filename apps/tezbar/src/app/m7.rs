@@ -274,6 +274,10 @@ impl Owner {
                 apply_theme(theme, cx);
                 self.m7_save_ui(id, SettingsEffect::Theme(theme), cx)
             }
+            SettingsEffect::Look(look) => {
+                self.m7_save_ui(id, SettingsEffect::Look(look), cx);
+                self.apply_look(cx)
+            }
             effect @ (SettingsEffect::RememberTab(_)
             | SettingsEffect::Currency(_)
             | SettingsEffect::AutoUpdate(_)) => self.m7_save_ui(id, effect, cx),
@@ -335,6 +339,12 @@ impl Owner {
                 }));
             }
         }
+    }
+    /// Dresses the launcher in the look its saved state asks for.
+    pub(super) fn apply_look(&self, cx: &mut Context<Self>) {
+        let _ = self
+            .launcher
+            .update(cx, |view, w, cx| view.apply_look(w, cx));
     }
     fn m7_save_ui(&mut self, id: EntityId, effect: SettingsEffect, cx: &mut Context<Self>) {
         let ticket = self.m7.barrier.begin("ui-state");

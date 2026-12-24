@@ -397,6 +397,44 @@ fn sentinels_have_hidden_prefix_and_two_step_escape(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("escape");
     view.read_with(cx, |v, _| assert!(v.model.input.is_empty()));
 }
+#[gpui::test]
+fn space_enters_ai_mode_without_leaving_a_space_in_the_field(cx: &mut TestAppContext) {
+    let _runtime = runtime(cx);
+    cx.update(tezbar_ui::text_input::bind_keys);
+    let adapter = Arc::new(Fixture::default());
+    let (relay, _rx) = Relay::new();
+    let (view, cx) =
+        cx.add_window_view(|w, cx| Launcher::with_adapter(adapter, relay, None, w, cx));
+    cx.update(|w, cx| {
+        view.update(cx, |v, cx| {
+            v.ready = true;
+            v.visible = true;
+            v.model.visible = true;
+            v.input.focus_handle(cx).focus(w, cx);
+        })
+    });
+    let shows = |cx: &mut gpui::VisualTestContext, query: &str, field: &str| {
+        cx.run_until_parked();
+        view.read_with(cx, |v, cx| {
+            assert_eq!(v.model.input, query);
+            assert_eq!(v.input.read(cx).content.as_ref(), field);
+        });
+    };
+    cx.simulate_input(" ");
+    shows(cx, " ", "");
+    cx.simulate_input("why");
+    shows(cx, " why", "why");
+    for _ in 0..3 {
+        cx.simulate_keystrokes("backspace");
+    }
+    shows(cx, " ", "");
+    // Like the other modes: one more backspace leaves it.
+    cx.simulate_keystrokes("backspace");
+    shows(cx, "", "");
+    // A space inside a query is just a space.
+    cx.simulate_input("a b");
+    shows(cx, "a b", "a b");
+}
 #[::core::prelude::v1::test]
 fn canonical_surface_shortcuts_have_typed_destinations() {
     for name in [

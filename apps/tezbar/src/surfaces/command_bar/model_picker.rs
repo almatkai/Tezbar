@@ -30,7 +30,13 @@ impl Launcher {
                     .as_f64()
                     .filter(|n| n.is_finite() && *n > 0.)
                 {
-                    parts.push(format!("{}k context", (context / 1000.).round()));
+                    let thousands = (context / 1000.).round();
+                    parts.push(if thousands < 1000. {
+                        format!("{thousands}k context")
+                    } else {
+                        // Tenths only where there are any: 1M, 1.5M.
+                        format!("{}M context", (thousands / 100.).round() / 10.)
+                    });
                 }
                 parts.join(" · ")
             })
@@ -58,131 +64,25 @@ impl Launcher {
         self.input.focus_handle(cx).focus(w, cx);
         cx.notify();
     }
-    pub(super) fn model_popover(&self, t: tokens::Tokens, cx: &mut Context<Self>) -> AnyElement {
-        let configured = tezbar_ui_model::settings::providers::configured(
-            &self.model_config,
-            &self.model_provider,
-        );
-        let title = self
-            .model_providers
-            .iter()
-            .find(|(id, _)| id == &self.model_provider)
-            .map(|(_, title)| title.clone())
-            .unwrap_or(self.model_provider.clone());
-        let providers = div()
-            .id("model-providers")
-            .role(Role::ListBox)
-            .aria_label("AI providers")
-            .w(px(140. * t.zoom))
-            .flex_shrink_0()
+    /// On glass the picker is a screen like any other: its search takes the place of the query
+    /// in the bar and the providers and models that of the results.
+    pub(super) fn picking_model(&self, t: tokens::Tokens) -> bool {
+        t.glass && self.model_menu && self.navigation.is_none()
+    }
+    pub(super) fn model_panel(&self, t: tokens::Tokens, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .id("model-menu")
+            .debug_selector(|| "model-menu".into())
+            .role(Role::Dialog)
+            .aria_label("Choose model")
             .flex()
-            .flex_col()
-            .gap(px(2. * t.zoom))
-            .p(px(4. * t.zoom))
-            .overflow_y_scroll()
-            .border_r_1()
-            .border_color(t.hairline)
-            .children(
-                self.model_providers
-                    .iter()
-                    .enumerate()
-                    .map(|(index, (id, title))| {
-                        let id = id.clone();
-                        let selected = id == self.model_provider;
-                        controls::button(
-                            SharedString::from(format!("provider-{index}")),
-                            title.clone(),
-                            controls::ButtonTone::Ghost,
-                            false,
-                            t,
-                        )
-                        .w_full()
-                        .flex_shrink_0()
-                        .h(px(30. * t.zoom))
-                        .justify_start()
-                        .px(px(10. * t.zoom))
-                        .bg(if selected {
-                            t.selected
-                        } else {
-                            transparent_black()
-                        })
-                        .when(!selected, |d| d.hover(|s| s.bg(t.hover)))
-                        .aria_selected(selected)
-                        .on_click(cx.listener(move |this, _, w, cx| {
-                            this.preview_model_provider(id.clone(), w, cx)
-                        }))
-                    }),
-            );
-        let list = uniform_list(
-            "model-choice-list",
-            self.model_choices.len(),
-            cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
-                range
-                    .map(|index| {
-                        let (provider, model) = &this.model_choices[index];
-                        let active = this.model_config["provider"].as_str().unwrap_or("ollama");
-                        let selected = provider == active
-                            && this.model_config["providerSelectedModels"][provider]
-                                .as_str()
-                                .or_else(|| this.model_config["model"].as_str())
-                                == Some(model.as_str());
-                        controls::button(
-                            SharedString::from(format!("model-{index}")),
-                            model.clone(),
-                            controls::ButtonTone::Ghost,
-                            !configured,
-                            t,
-                        )
-                        .h(px(44. * t.zoom))
-                        .w_full()
-                        .relative()
-                        .flex()
-                        .flex_col()
-                        .items_start()
-                        .justify_center()
-                        .gap(px(6. * t.zoom))
-                        .px(px(10. * t.zoom))
-                        .bg(if index == this.model_choice {
-                            t.selected
-                        } else {
-                            transparent_black()
-                        })
-                        .when(configured, |d| d.cursor_pointer())
-                        .aria_selected(selected)
-                        // Pointer movement moves the highlight, as in the results list,
-                        // so Enter and the hovered row always agree.
-                        .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
-                            if this.model_choice != index {
-                                this.model_choice = index;
-                                cx.notify();
-                            }
-                        }))
-                        .on_click(cx.listener(move |this, _, _, cx| this.select_model(index, cx)))
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_size(px(9.5 * t.zoom))
-                                .text_color(t.text3)
-                                .child(this.model_details.get(index).cloned().unwrap_or_default()),
-                        )
-                        .when(selected, |d| {
-                            d.child(
-                                div()
-                                    .absolute()
-                                    .right(px(12. * t.zoom))
-                                    .top_0()
-                                    .bottom_0()
-                                    .flex()
-                                    .items_center()
-                                    .child("✓"),
-                            )
-                        })
-                    })
-                    .collect::<Vec<_>>()
-            }),
-        )
-        .track_scroll(&self.model_scroll)
-        .size_full();
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .child(self.model_columns(t, cx))
+            .into_any_element()
+    }
+    pub(super) fn model_popover(&self, t: tokens::Tokens, cx: &mut Context<Self>) -> AnyElement {
         controls::popover("model-menu", "Choose model", t)
             // Floats over the results list: without occluding, hover and clicks fall
             // through and move the selection of the rows underneath.
@@ -203,79 +103,295 @@ impl Launcher {
                 div()
                     .flex()
                     .items_center()
-                    .h(px(36. * t.zoom))
-                    .px(px(4. * t.zoom))
+                    .h(px(40. * t.zoom))
+                    .px(px(14. * t.zoom))
                     .border_b_1()
                     .border_color(t.hairline)
                     .child(div().flex_1().min_w_0().child(self.model_search.clone()))
                     .child(controls::keycap("esc", t)),
             )
-            .child(
-                div().flex().flex_1().min_h_0().child(providers).child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .px(px(14. * t.zoom))
-                                .pt(px(10. * t.zoom))
-                                .pb(px(6. * t.zoom))
-                                .child(div().text_size(px(11.5 * t.zoom)).child(title))
-                                .child(
-                                    div().text_size(px(9.5 * t.zoom)).text_color(t.text3).child(
-                                        if !configured {
-                                            "Setup required".into()
-                                        } else if self.model_hidden > 0 {
-                                            format!(
-                                                "{} shown · {} hidden in Settings",
-                                                self.model_choices.len(),
-                                                self.model_hidden
-                                            )
-                                        } else {
-                                            format!("{} models available", self.model_choices.len())
-                                        },
-                                    ),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_h_0()
-                                .px(px(4. * t.zoom))
-                                .when(self.model_choices.is_empty(), |d| {
-                                    d.child(
-                                        div()
-                                            .p(px(16.))
-                                            .text_size(px(11.))
-                                            .text_color(t.text3)
-                                            .child("No matching models"),
-                                    )
-                                })
-                                .child(list),
-                        )
-                        .child(
-                            controls::button(
-                                "configure-models",
-                                "Configure",
-                                controls::ButtonTone::Quiet,
-                                false,
-                                t,
-                            )
-                            .m(px(4. * t.zoom))
-                            .hover(|s| s.bg(t.hover))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.model_menu = false;
-                                this.navigate(
-                                    Surface::Settings("ai".into()),
-                                    Payload::Settings { tab: "ai".into() },
-                                    cx,
-                                );
-                            })),
-                        ),
-                ),
-            )
+            .child(self.model_columns(t, cx))
             .into_any_element()
+    }
+    /// Providers on the left, the models of the one looked at on the right.
+    fn model_columns(&self, t: tokens::Tokens, cx: &mut Context<Self>) -> impl IntoElement {
+        let ready =
+            |id: &str| tezbar_ui_model::settings::providers::configured(&self.model_config, id);
+        let configured = ready(&self.model_provider);
+        let title = self
+            .model_providers
+            .iter()
+            .find(|(id, _)| id == &self.model_provider)
+            .map(|(_, title)| title.clone())
+            .unwrap_or(self.model_provider.clone());
+        let radius = px(t.capsule(8.) * t.zoom);
+        let providers = div()
+            .id("model-providers")
+            .role(Role::ListBox)
+            .aria_label("AI providers")
+            .w(px(if t.glass { 196. } else { 160. } * t.zoom))
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .gap(px(2. * t.zoom))
+            .p(px(6. * t.zoom))
+            .overflow_y_scroll()
+            .children(
+                self.model_providers
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (id, title))| {
+                        let selected = id == &self.model_provider;
+                        let configured = ready(id);
+                        let id = id.clone();
+                        div()
+                            .id(SharedString::from(format!("provider-{index}")))
+                            .role(Role::ListBoxOption)
+                            .aria_label(if configured {
+                                title.clone()
+                            } else {
+                                format!("{title}, not set up")
+                            })
+                            .aria_selected(selected)
+                            .tab_index(0)
+                            .flex()
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap(px(8. * t.zoom))
+                            .h(px(34. * t.zoom))
+                            .px(px(12. * t.zoom))
+                            .rounded(radius)
+                            .text_size(px(12.5 * t.zoom))
+                            .text_color(if selected || configured {
+                                t.text1
+                            } else {
+                                t.text3
+                            })
+                            .cursor_pointer()
+                            .when(selected, |d| {
+                                d.bg(t.selected).font_weight(FontWeight::MEDIUM)
+                            })
+                            .when(!selected, |d| d.hover(|s| s.bg(t.hover)))
+                            .child(div().flex_1().min_w_0().truncate().child(title.clone()))
+                            // Ready to use, as opposed to those that still need a key.
+                            .when(configured, |d| {
+                                d.child(
+                                    div()
+                                        .size(px(6. * t.zoom))
+                                        .flex_shrink_0()
+                                        .rounded_full()
+                                        .bg(t.success),
+                                )
+                            })
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                this.preview_model_provider(id.clone(), w, cx)
+                            }))
+                    }),
+            );
+        let tag = move |text: String| {
+            div()
+                .flex_shrink_0()
+                .px(px(6. * t.zoom))
+                .py(px(2. * t.zoom))
+                .rounded(px(5. * t.zoom))
+                .bg(t.pill)
+                .text_size(px(10.5 * t.zoom))
+                .line_height(px(14. * t.zoom))
+                .text_color(t.text3)
+                .child(text)
+        };
+        let list = uniform_list(
+            "model-choice-list",
+            self.model_choices.len(),
+            cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                range
+                    .map(|index| {
+                        let (provider, model) = &this.model_choices[index];
+                        let active = this.model_config["provider"].as_str().unwrap_or("ollama");
+                        let selected = provider == active
+                            && this.model_config["providerSelectedModels"][provider]
+                                .as_str()
+                                .or_else(|| this.model_config["model"].as_str())
+                                == Some(model.as_str());
+                        let details = this.model_details.get(index).cloned().unwrap_or_default();
+                        div()
+                            .id(SharedString::from(format!("model-{index}")))
+                            .debug_selector(move || format!("model-{index}"))
+                            .role(Role::ListBoxOption)
+                            .aria_label(model.clone())
+                            .aria_selected(selected)
+                            .flex()
+                            .items_center()
+                            .gap(px(6. * t.zoom))
+                            .w_full()
+                            .h(px(36. * t.zoom))
+                            .px(px(12. * t.zoom))
+                            .rounded(radius)
+                            .text_size(px(13. * t.zoom))
+                            .when(configured, |d| {
+                                d.cursor_pointer()
+                                    .when(index == this.model_choice, |d| d.bg(t.selected))
+                            })
+                            .when(!configured, |d| d.opacity(0.55))
+                            // Pointer movement moves the highlight, as in the results list,
+                            // so Enter and the hovered row always agree.
+                            .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+                                if this.model_choice != index {
+                                    this.model_choice = index;
+                                    cx.notify();
+                                }
+                            }))
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.select_model(index, cx)),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(model.clone()),
+                            )
+                            .children(
+                                details
+                                    .split(" · ")
+                                    .filter(|part| !part.is_empty())
+                                    .map(|part| tag(part.to_owned())),
+                            )
+                            .child(
+                                div()
+                                    .size(px(16. * t.zoom))
+                                    .ml(px(4. * t.zoom))
+                                    .flex_shrink_0()
+                                    .when(selected, |d| {
+                                        d.child(
+                                            svg()
+                                                .data(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 8.5 3 3 6-7"/></svg>"#.as_slice())
+                                                .size(px(16. * t.zoom))
+                                                .text_color(t.text1),
+                                        )
+                                    }),
+                            )
+                    })
+                    .collect::<Vec<_>>()
+            }),
+        )
+        .track_scroll(&self.model_scroll)
+        .size_full();
+        let count = self.model_choices.len();
+        let state = if !configured {
+            "Not set up yet".into()
+        } else if self.model_hidden > 0 {
+            format!("{count} shown · {} hidden in Settings", self.model_hidden)
+        } else if count == 1 {
+            "1 model".into()
+        } else {
+            format!("{count} models")
+        };
+        let configure = controls::button(
+            "configure-models",
+            if configured { "Configure" } else { "Set up" },
+            if configured {
+                controls::ButtonTone::Quiet
+            } else {
+                controls::ButtonTone::Primary
+            },
+            false,
+            t,
+        )
+        .debug_selector(|| "configure-models".into())
+        .flex_shrink_0()
+        .h(px(28. * t.zoom))
+        .py_0()
+        .cursor_pointer()
+        .when(!t.glass, |d| {
+            d.hover(move |s| {
+                s.bg(if configured {
+                    t.selected
+                } else {
+                    t.accent_hover
+                })
+            })
+        })
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.model_menu = false;
+            this.navigate(
+                Surface::Settings("ai".into()),
+                Payload::Settings { tab: "ai".into() },
+                cx,
+            );
+        }));
+        let models = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .p(px(6. * t.zoom))
+            .child(
+                div()
+                    .flex()
+                    .flex_shrink_0()
+                    .items_center()
+                    .gap(px(12. * t.zoom))
+                    .pl(px(12. * t.zoom))
+                    .pr(px(6. * t.zoom))
+                    .pt(px(4. * t.zoom))
+                    .pb(px(8. * t.zoom))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(15. * t.zoom))
+                                    .line_height(px(20. * t.zoom))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(title),
+                            )
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(11. * t.zoom))
+                                    .line_height(px(16. * t.zoom))
+                                    .text_color(t.text3)
+                                    .child(state),
+                            ),
+                    )
+                    .child(configure),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .when(self.model_choices.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .p(px(12. * t.zoom))
+                                .text_size(px(12. * t.zoom))
+                                .text_color(t.text3)
+                                .child(if self.model_query.trim().is_empty() {
+                                    "No models yet"
+                                } else {
+                                    "No matching models"
+                                }),
+                        )
+                    })
+                    .child(list),
+            );
+        div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .child(providers)
+            .child(
+                div()
+                    .w(px(1.))
+                    .flex_shrink_0()
+                    .my(px(if t.glass { 14. } else { 0. } * t.zoom))
+                    .bg(t.hairline),
+            )
+            .child(models)
     }
 }

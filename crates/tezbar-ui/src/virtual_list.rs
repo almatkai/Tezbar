@@ -49,8 +49,9 @@ pub fn row(
     selected: bool,
     t: crate::tokens::Tokens,
 ) -> Stateful<Div> {
+    let lens = selected && crate::glass::lens(t);
     div()
-        .id(id)
+        .id(id.clone())
         .role(Role::ListBoxOption)
         .aria_label(label)
         .aria_selected(selected)
@@ -59,20 +60,22 @@ pub fn row(
         .w_full()
         .min_w_0()
         .h(px(36. * t.zoom))
-        .rounded(px(8. * t.zoom))
+        .rounded(px(if t.glass { 18. } else { 8. } * t.zoom))
         .px(px(10. * t.zoom))
         .flex()
         .items_center()
-        .bg(if selected {
-            t.accent
-        } else {
-            transparent_black()
+        .bg(match selected {
+            true if lens => transparent_black(),
+            true if t.glass => t.selected,
+            true => t.accent,
+            false => transparent_black(),
         })
-        .text_color(if selected {
+        .text_color(if selected && !t.glass {
             rgb(0xffffff).into()
         } else {
             t.text1
         })
+        .when(lens, |d| d.child(crate::glass::mark_row(id)))
 }
 /// Rows and grids use the same nearest-scroll rule, avoiding selection jumps to the top.
 pub fn reveal(handle: &UniformListScrollHandle, index: usize, columns: usize) {

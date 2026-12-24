@@ -1,5 +1,6 @@
 use super::*;
 use controls::ButtonTone;
+use tezbar_ui::liquid::{Drop, Skin, drop, liquid, tabs};
 impl Utilities {
     fn list_content(&self, id: &str, label: &str, t: tokens::Tokens) -> AnyElement {
         if self.surface == Surface::Vault {
@@ -754,10 +755,6 @@ impl Utilities {
         t: tokens::Tokens,
     ) -> Stateful<Div> {
         let label: SharedString = label.into();
-        let accessibility = a.clone();
-        let entity = cx.entity().downgrade();
-        let keyboard = a.clone();
-        let debug_label = label.clone();
         let tone = if self.surface == Surface::Vault {
             match a {
                 Action::Unlock | Action::New | Action::Save | Action::Copy => ButtonTone::Primary,
@@ -768,12 +765,22 @@ impl Utilities {
             }
         } else if self.surface == Surface::Snippets && matches!(a, Action::Save) {
             ButtonTone::Primary
+        } else if t.glass {
+            // Off glass the label alone has to do.
+            match a {
+                Action::Delete | Action::Confirm(true) => ButtonTone::Danger,
+                _ => ButtonTone::Quiet,
+            }
         } else {
             ButtonTone::Ghost
         };
-        controls::button(id, label, tone, disabled, t)
-            .debug_selector(move || debug_label.to_string())
-            .when(self.surface == Surface::Vault, |d| {
+        let button = if t.glass {
+            controls::ringed_button(id, label.clone(), tone, disabled, t).flex_shrink_0()
+        } else {
+            controls::button(id, label.clone(), tone, disabled, t)
+        };
+        self.wired(button, label, a, disabled, cx)
+            .when(self.surface == Surface::Vault && !t.glass, |d| {
                 d.flex()
                     .items_center()
                     .justify_center()
@@ -793,6 +800,33 @@ impl Utilities {
                             .focus(move |d| d.border_color(t.accent_strong))
                     })
             })
+    }
+    /// A cell or a tile that acts like a button and brings a look of its own.
+    fn plain_action(
+        &self,
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
+        a: Action,
+        cx: &mut Context<Self>,
+        t: tokens::Tokens,
+    ) -> Stateful<Div> {
+        let label = label.into();
+        let button = controls::plain_button(id, label.clone(), false, t);
+        self.wired(button, label, a, false, cx)
+    }
+    fn wired(
+        &self,
+        button: Stateful<Div>,
+        label: SharedString,
+        a: Action,
+        disabled: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let accessibility = a.clone();
+        let entity = cx.entity().downgrade();
+        let keyboard = a.clone();
+        button
+            .debug_selector(move || label.to_string())
             .on_key_down(cx.listener(move |this, e: &KeyDownEvent, w, cx| {
                 if !disabled && matches!(e.keystroke.key.as_str(), "enter" | "space") {
                     this.act(keyboard.clone(), w, cx);
@@ -821,7 +855,7 @@ impl Utilities {
         disabled: bool,
         cx: &mut Context<Self>,
         t: tokens::Tokens,
-    ) -> AnyElement {
+    ) -> Drop {
         let path = match glyph {
             "+" => "M12 5v14M5 12h14",
             "×" => "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7",
@@ -831,22 +865,94 @@ impl Utilities {
         let image = format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{path}"/></svg>"#
         );
-        self.action_button_with_id(id, label, action, disabled, cx, t)
+        let button = self
+            .action_button_with_id(id, label, action, disabled, cx, t)
             .text_size(px(0.))
             .p_0()
             .size(px(28. * t.zoom))
-            .rounded(px(8. * t.zoom))
+            .rounded(px(t.capsule(8.) * t.zoom))
             .when(self.surface != Surface::Vault && !disabled, |d| {
-                d.cursor_pointer().hover(move |d| d.bg(t.hover))
+                d.cursor_pointer()
+                    .when(!t.glass, |d| d.hover(move |d| d.bg(t.hover)))
             })
+            // The liquid it is a drop of paints its background.
+            .when(t.glass, |d| d.bg(transparent_black()))
             .aria_label(label)
             .child(
                 svg()
                     .data(image.as_bytes())
                     .size(px(14. * t.zoom))
-                    .text_color(t.text3),
-            )
-            .into_any_element()
+                    .text_color(if t.glass && disabled { t.text4 } else { t.text3 }),
+            );
+        // Its neighbour flows together with it even while there is nothing for it to do; that it
+        // is off shows in the colour of its icon.
+        drop(true, button)
+    }
+    /// The round buttons at the end of the header.
+    fn header_actions(&self, cx: &mut Context<Self>, t: tokens::Tokens) -> Option<AnyElement> {
+        let mut actions = Vec::new();
+        let vault = self.surface == Surface::Vault;
+        if matches!(
+            self.surface,
+            Surface::Notes | Surface::Snippets | Surface::Vault
+        ) && self.fields.is_empty()
+            && (!vault || self.vault.model.unlocked)
+        {
+            actions.push(self.icon_action("utility-new", "New", "+", Action::New, false, cx, t));
+        }
+        if self.surface == Surface::Notes {
+            let none = self.notes.selected.is_none();
+            actions.push(self.icon_action(
+                "notes-delete",
+                "Delete",
+                "×",
+                Action::Delete,
+                none,
+                cx,
+                t,
+            ));
+        }
+        if matches!(self.surface, Surface::Permissions | Surface::Indexing) {
+            let busy = self.status().0;
+            actions.push(self.icon_action(
+                "utility-refresh",
+                "Refresh",
+                "↻",
+                Action::Refresh,
+                busy,
+                cx,
+                t,
+            ));
+        }
+        if self.surface == Surface::Indexing {
+            actions.push(self.icon_action(
+                "index-settings",
+                "Edit in Settings",
+                "⚙",
+                Action::Settings,
+                false,
+                cx,
+                t,
+            ));
+        }
+        let skin = if vault {
+            Skin::solid(t.accent_strong, t.accent_hover)
+        } else {
+            Skin::ghost(t)
+        };
+        (!actions.is_empty()).then(|| {
+            // Close enough to flow together, and the last one as far from the end of the bar as
+            // from its top.
+            let (gap, end) = if t.glass { (2., -8.) } else { (8., 0.) };
+            div()
+                .flex_shrink_0()
+                .mr(px(end * t.zoom))
+                .child(
+                    liquid("header-liquid", skin, t.capsule(8.), gap, t.zoom, actions)
+                        .still(!t.glass),
+                )
+                .into_any_element()
+        })
     }
     fn utility_chips(&self, cx: &mut Context<Self>, t: tokens::Tokens) -> Stateful<Div> {
         let mut chips = div()
@@ -857,6 +963,14 @@ impl Utilities {
             .min_w_0()
             .max_w(relative(0.55))
             .gap(px(6. * t.zoom))
+            // Room for the liquid to lean and swell; the last tab ends as far from the end of the
+            // bar as from its top.
+            .when(t.glass, |d| {
+                let end = if self.surface == Surface::Emoji { -4. } else { -12. };
+                d.p(px(4. * t.zoom))
+                    .ml(px(-4. * t.zoom))
+                    .mr(px(end * t.zoom))
+            })
             .overflow_x_scroll();
         if self.surface == Surface::Emoji {
             let mut categories = Vec::new();
@@ -865,17 +979,19 @@ impl Utilities {
                     categories.push(entry.category.clone());
                 }
             }
-            let mut bar = div()
-                .flex()
-                .flex_shrink_0()
-                .gap(px(4. * t.zoom))
-                .px(px(0.))
-                .pb(px(0.))
-                .text_size(px(12. * t.zoom));
-            bar = bar.child(self.action_button("All", Action::EmojiCategory(None), false, cx, t));
+            let mut bar = Vec::new();
+            let mut chosen = Some(0).filter(|_| self.emoji.category.is_none());
+            bar.push(
+                controls::segment("category-all", "All", chosen.is_some(), t).on_click(
+                    cx.listener(|this, _, w, cx| this.act(Action::EmojiCategory(None), w, cx)),
+                ),
+            );
             for category in categories {
                 let name = category.clone();
-                bar = bar.child(
+                if self.emoji.category.as_deref() == Some(&category) {
+                    chosen = Some(bar.len());
+                }
+                bar.push(
                     controls::segment(
                         SharedString::from(format!("category-{name}")),
                         SharedString::from(name),
@@ -887,16 +1003,16 @@ impl Utilities {
                     })),
                 );
             }
-            chips = chips.child(bar);
+            chips = chips.child(
+                div()
+                    .flex_shrink_0()
+                    .text_size(px(12. * t.zoom))
+                    .child(tabs("emoji-tabs", t, 4., chosen, bar)),
+            );
         }
         if self.surface == Surface::Clipboard {
-            let mut bar = div()
-                .flex()
-                .flex_shrink_0()
-                .gap(px(4. * t.zoom))
-                .px(px(0.))
-                .pb(px(0.))
-                .text_size(px(12. * t.zoom));
+            let mut bar = Vec::new();
+            let mut chosen = None;
             for (label, filter) in [
                 ("All", model::ClipboardFilter::All),
                 ("Text", model::ClipboardFilter::Text),
@@ -904,7 +1020,10 @@ impl Utilities {
                 ("URL", model::ClipboardFilter::Url),
                 ("File", model::ClipboardFilter::File),
             ] {
-                bar = bar.child(
+                if self.clipboard.filter() == filter {
+                    chosen = Some(bar.len());
+                }
+                bar.push(
                     controls::segment(
                         label,
                         {
@@ -946,7 +1065,12 @@ impl Utilities {
                     ),
                 );
             }
-            chips = chips.child(bar);
+            chips = chips.child(
+                div()
+                    .flex_shrink_0()
+                    .text_size(px(12. * t.zoom))
+                    .child(tabs("clipboard-tabs", t, 4., chosen, bar)),
+            );
         }
         chips
     }
@@ -957,30 +1081,23 @@ impl Utilities {
         cx: &mut Context<Self>,
         t: tokens::Tokens,
     ) -> Stateful<Div> {
-        controls::button(
-            SharedString::from(format!("emoji-cell-{index}")),
-            SharedString::from(emoji.to_string()),
-            ButtonTone::Ghost,
-            false,
-            t,
-        )
-        .debug_selector(move || format!("emoji-cell-{index}"))
+        let chosen = self.emoji.selected == index;
+        let id = SharedString::from(format!("emoji-cell-{index}"));
+        let cell = controls::plain_button(id.clone(), emoji.to_string(), false, t);
+        cell.debug_selector(move || format!("emoji-cell-{index}"))
         .flex()
         .items_center()
         .justify_center()
         .h(px(36. * t.zoom))
+        .rounded(px(if t.glass { 18. } else { 8. } * t.zoom))
         .text_size(px(20. * t.zoom))
-        .border_1()
-        .border_color(if self.emoji.selected == index {
-            t.accent
-        } else {
-            t.hairline
-        })
-        .aria_selected(self.emoji.selected == index)
-        .bg(if self.emoji.selected == index {
-            t.selected
-        } else {
-            t.field
+        .aria_selected(chosen)
+        .map(|d| match t.glass {
+            true => tezbar_ui::glass::highlight(d, chosen, id, t),
+            false => d
+                .border_1()
+                .border_color(if chosen { t.accent } else { t.hairline })
+                .bg(if chosen { t.selected } else { t.field }),
         })
         .on_mouse_move(
             cx.listener(move |this, event: &MouseMoveEvent, w, cx| this.hover(index, event, w, cx)),
@@ -1174,7 +1291,7 @@ impl Utilities {
             .clipboard
             .selected_entry()
             .is_some_and(|entry| self.clipboard_ui.owner.as_deref() == Some(&entry.id));
-        let mut chips = div().flex().flex_wrap().items_center().gap(px(4. * t.zoom));
+        let mut chips = Vec::new();
         for (label, action) in [
             ("JSON", C::Json),
             ("Base64", C::Base64),
@@ -1209,17 +1326,19 @@ impl Utilities {
                     r#"<svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"> <rect x="2" y="2" width="4" height="4" rx=".5" /> <rect x="8" y="2" width="4" height="4" rx=".5" /> <rect x="2" y="8" width="4" height="4" rx=".5" /> <path d="M8 8h1.5M11 8h1M8 11v1M10 10h2v2h-1.5" /> </svg>"#
                 }
             };
-            chips = chips.child(
+            chips.push(
                 self.action_button(label, Action::Convert(action), busy, cx, t)
                     .flex()
                     .items_center()
                     .gap(px(4. * t.zoom))
-                    .px(px(6. * t.zoom))
-                    .py(px(2. * t.zoom))
+                    .px(px(if t.glass { 10. } else { 6. } * t.zoom))
                     .text_size(px(0.))
-                    .border_1()
-                    .border_color(if active { t.success } else { t.hairline })
-                    .bg(if active { t.pill_strong } else { t.pill })
+                    .when(!t.glass, |d| {
+                        d.py(px(2. * t.zoom))
+                            .border_1()
+                            .border_color(if active { t.success } else { t.hairline })
+                            .bg(if active { t.pill_strong } else { t.pill })
+                    })
                     .text_color(if active { t.success } else { t.text3 })
                     .aria_toggled(if active {
                         Toggled::True
@@ -1244,7 +1363,7 @@ impl Utilities {
             .border_t_1()
             .border_color(t.hairline)
             .py(px(8. * t.zoom))
-            .child(chips);
+            .child(controls::wrapping("conversion-chips", 4., 4, t, chips));
         if let Some(result) = &self.clipboard.conversion {
             let mut panel = div()
                 .id("clipboard-conversion-result")
@@ -1252,7 +1371,7 @@ impl Utilities {
                 .flex()
                 .flex_col()
                 .gap(px(6. * t.zoom))
-                .rounded(px(8. * t.zoom))
+                .rounded(px(t.card(8.) * t.zoom))
                 .border_1()
                 .border_color(t.hairline)
                 .bg(t.field)
@@ -1288,8 +1407,9 @@ impl Utilities {
                                         t,
                                     )
                                     .text_size(px(11. * t.zoom))
-                                    .px(px(8. * t.zoom))
-                                    .py(px(4. * t.zoom)),
+                                    .when(!t.glass, |d| {
+                                        d.px(px(8. * t.zoom)).py(px(4. * t.zoom))
+                                    }),
                                 )
                                 .child(
                                     self.action_button(
@@ -1300,8 +1420,9 @@ impl Utilities {
                                         t,
                                     )
                                     .text_size(px(11. * t.zoom))
-                                    .px(px(8. * t.zoom))
-                                    .py(px(4. * t.zoom)),
+                                    .when(!t.glass, |d| {
+                                        d.px(px(8. * t.zoom)).py(px(4. * t.zoom))
+                                    }),
                                 ),
                         );
                     } else {
@@ -1335,8 +1456,9 @@ impl Utilities {
                             .child(
                                 self.action_button("Copy result", Action::CopyResult, false, cx, t)
                                     .text_size(px(10.5 * t.zoom))
-                                    .px(px(6. * t.zoom))
-                                    .py(px(2. * t.zoom)),
+                                    .when(!t.glass, |d| {
+                                        d.px(px(6. * t.zoom)).py(px(2. * t.zoom))
+                                    }),
                             ),
                     );
                 }
@@ -1475,7 +1597,7 @@ impl Utilities {
                                         .mb(px(4. * t.zoom))
                                         .border_1()
                                         .border_color(t.hairline)
-                                        .rounded(px(8. * t.zoom))
+                                        .rounded(px(t.card(8.) * t.zoom))
                                         .px(px(10. * t.zoom))
                                         .py(px(6. * t.zoom))
                                         .child(
@@ -1557,25 +1679,17 @@ impl Utilities {
                             pane.child(div().flex().items_center().justify_end().when(
                                 !item.readonly,
                                 |d| {
-                                    d.child(
-                                        div()
-                                            .flex()
-                                            .gap(px(4. * t.zoom))
-                                            .child(self.action_button(
-                                                "Edit",
-                                                Action::Edit,
-                                                false,
-                                                cx,
-                                                t,
-                                            ))
-                                            .child(self.action_button(
-                                                "Delete",
-                                                Action::Delete,
-                                                false,
-                                                cx,
-                                                t,
-                                            )),
-                                    )
+                                    let edit =
+                                        self.action_button("Edit", Action::Edit, false, cx, t);
+                                    let delete =
+                                        self.action_button("Delete", Action::Delete, false, cx, t);
+                                    d.child(controls::group(
+                                        "snippet-actions",
+                                        ButtonTone::Quiet,
+                                        if t.glass { 6. } else { 4. },
+                                        t,
+                                        vec![edit, delete],
+                                    ))
                                 },
                             ))
                         })
@@ -1587,13 +1701,15 @@ impl Utilities {
                                 .min_h_0()
                                 .overflow_y_scroll()
                                 .whitespace_normal()
-                                .rounded(px(7. * t.zoom))
+                                .rounded(px(t.card(7.) * t.zoom))
                                 .border_1()
                                 .border_color(t.hairline)
-                                .bg(if t.light {
-                                    rgb(0xffffff)
+                                .bg(if t.glass {
+                                    t.field
+                                } else if t.light {
+                                    rgb(0xffffff).into()
                                 } else {
-                                    rgba(0x00000033)
+                                    rgba(0x00000033).into()
                                 })
                                 .p(px(10. * t.zoom))
                                 .font_family(tokens::font_family(cx, true))
@@ -1652,7 +1768,7 @@ impl Utilities {
                                 .flex()
                                 .items_start()
                                 .gap(px(8. * t.zoom))
-                                .rounded(px(8. * t.zoom))
+                                .rounded(px(t.card(8.) * t.zoom))
                                 .border_1()
                                 .border_color(t.hairline)
                                 .bg(t.field)
@@ -1815,7 +1931,7 @@ impl Utilities {
                 )
                 .mt(px(4. * t.zoom))
                 .px(px(20. * t.zoom))
-                .py(px(8. * t.zoom)),
+                .when(!t.glass, |d| d.py(px(8. * t.zoom))),
             );
         }
         div()
@@ -2062,7 +2178,7 @@ impl Render for Utilities {
                 body = body.child(
                     div()
                         .mb(px(12. * t.zoom))
-                        .rounded(px(8. * t.zoom))
+                        .rounded(px(t.card(8.) * t.zoom))
                         .border_1()
                         .border_color(t.hairline)
                         .bg(t.field)
@@ -2094,7 +2210,7 @@ impl Render for Utilities {
                             .flex()
                             .items_center()
                             .gap(px(16. * t.zoom))
-                            .rounded(px(8. * t.zoom))
+                            .rounded(px(t.card(8.) * t.zoom))
                             .border_1()
                             .border_color(t.hairline)
                             .bg(t.field)
@@ -2197,7 +2313,7 @@ impl Render for Utilities {
                     .when_some(self.release.markdown.clone(), |d, m| d.child(m)),
                 tezbar_update::notes::State::Error(_) => body
                     .child("Couldn’t load the Tezbar release notes. Please try again.")
-                    .child(self.action_button("Retry", Action::Refresh, false, cx, t)),
+                    .child(controls::hugging(self.action_button("Retry", Action::Refresh, false, cx, t), t)),
                 _ => body.child(
                     div()
                         .id("release-notes-loading")
@@ -2237,7 +2353,7 @@ impl Render for Utilities {
                         .track_focus(&self.icon_focus)
                         .text_size(px(0.))
                         .p_0()
-                        .size(px(32. * t.zoom))
+                        .size(px(if t.glass { 28. } else { 32. } * t.zoom))
                         .child(vault_glyph(draft.kind, draft.icon.as_deref(), 18., t)),
                 );
                 if self.vault.icon_open {
@@ -2263,13 +2379,25 @@ impl Render for Utilities {
                         .w(px(224. * t.zoom));
                     for (index, icon) in choices.iter().enumerate() {
                         grid = grid.child(
-                            self.action_button(
-                                icon.label.clone(),
-                                Action::VaultIcon(icon.id.clone()),
-                                false,
-                                cx,
-                                t,
-                            )
+                            if t.glass {
+                                self.plain_action(
+                                    SharedString::from(icon.label.clone()),
+                                    icon.label.clone(),
+                                    Action::VaultIcon(icon.id.clone()),
+                                    cx,
+                                    t,
+                                )
+                                .rounded(px(t.capsule(0.)))
+                                .hover(|d| d.bg(t.hover))
+                            } else {
+                                self.action_button(
+                                    icon.label.clone(),
+                                    Action::VaultIcon(icon.id.clone()),
+                                    false,
+                                    cx,
+                                    t,
+                                )
+                            }
                             .track_focus(
                                 &self.icon_cell_focuses[tezbar_ui_model::vault::ICONS
                                     .iter()
@@ -2323,7 +2451,7 @@ impl Render for Utilities {
                         controls::button("vault-add-note", "Add note", ButtonTone::Ghost, false, t)
                             .debug_selector(|| "Add note".into())
                             .text_size(px(11.5 * t.zoom))
-                            .px_0()
+                            .when(!t.glass, |d| d.px_0())
                             .py_0()
                             .text_color(t.text3)
                             .self_start()
@@ -2396,7 +2524,7 @@ impl Render for Utilities {
                             .id(SharedString::from(format!("vault-draft-row-{id}")))
                             .px(px(8. * t.zoom))
                             .py(px(6. * t.zoom))
-                            .rounded(px(8. * t.zoom))
+                            .rounded(px(t.card(8.) * t.zoom))
                             .bg(if self.selected() == i {
                                 t.selected
                             } else {
@@ -2599,6 +2727,10 @@ impl Render for Utilities {
                             range
                                 .map(|i| {
                                     let (id, label) = &rows[i];
+                                    // The Vault marks its chosen row without the accent fill.
+                                    let filled =
+                                        this.selected() == i && this.surface != Surface::Vault;
+                                    let ink = if filled { t.on_accent() } else { t };
                                     tezbar_ui::virtual_list::row(
                                         SharedString::from(id.clone()),
                                         SharedString::from(label.clone()),
@@ -2609,7 +2741,7 @@ impl Render for Utilities {
                                     )
                                     .when(this.surface == Surface::Vault, |d| {
                                         d.bg(if this.selected() == i {
-                                            t.selected
+                                            tezbar_ui::glass::fill(t)
                                         } else {
                                             transparent_black()
                                         })
@@ -2631,7 +2763,7 @@ impl Render for Utilities {
                                     } else {
                                         36.
                                     } * t.zoom))
-                                    .child(this.list_content(id, label, t))
+                                    .child(this.list_content(id, label, ink))
                                     .on_mouse_move(cx.listener(
                                         move |this, e: &MouseMoveEvent, w, cx| {
                                             this.hover(i, e, w, cx)
@@ -2688,13 +2820,13 @@ impl Render for Utilities {
                 self.surface == Surface::Indexing
                     && self.indexing.page.as_ref().is_some_and(|p| p.has_more),
                 |d| {
-                    d.child(self.action_button(
+                    d.child(controls::hugging(self.action_button(
                         "Load more",
                         Action::MoreSources,
                         self.indexing.loading,
                         cx,
                         t,
-                    ))
+                    ), t))
                 },
             );
         }
@@ -2740,7 +2872,13 @@ impl Render for Utilities {
         } else {
             format!("{} items", self.rows().len())
         };
-        let body = body.pb(px(38. * t.zoom));
+        let scrolls = matches!(self.surface, Surface::Permissions | Surface::ReleaseNotes);
+        // Nothing may scroll through the gap above a footer that is a capsule of its own.
+        let body = body.pb(px(match t.glass {
+            true if scrolls => 12.,
+            true => t.footer_space(),
+            false => 38.,
+        } * t.zoom));
         let mut root = controls::sheet(t)
             .text_size(px(12.5 * t.zoom))
             .relative()
@@ -2838,60 +2976,7 @@ impl Render for Utilities {
                             )
                         },
                     )
-                    .when(
-                        matches!(
-                            self.surface,
-                            Surface::Notes | Surface::Snippets | Surface::Vault
-                        ) && self.fields.is_empty()
-                            && (self.surface != Surface::Vault || self.vault.model.unlocked),
-                        |d| {
-                            d.child(self.icon_action(
-                                "utility-new",
-                                "New",
-                                "+",
-                                Action::New,
-                                false,
-                                cx,
-                                t,
-                            ))
-                        },
-                    )
-                    .when(self.surface == Surface::Notes, |d| {
-                        d.child(self.icon_action(
-                            "notes-delete",
-                            "Delete",
-                            "×",
-                            Action::Delete,
-                            self.notes.selected.is_none(),
-                            cx,
-                            t,
-                        ))
-                    })
-                    .when(
-                        matches!(self.surface, Surface::Permissions | Surface::Indexing),
-                        |d| {
-                            d.child(self.icon_action(
-                                "utility-refresh",
-                                "Refresh",
-                                "↻",
-                                Action::Refresh,
-                                self.status().0,
-                                cx,
-                                t,
-                            ))
-                        },
-                    )
-                    .when(self.surface == Surface::Indexing, |d| {
-                        d.child(self.icon_action(
-                            "index-settings",
-                            "Edit in Settings",
-                            "⚙",
-                            Action::Settings,
-                            false,
-                            cx,
-                            t,
-                        ))
-                    })
+                    .children(self.header_actions(cx, t))
                     .when(
                         matches!(self.surface, Surface::Clipboard | Surface::Emoji),
                         |d| d.child(self.utility_chips(cx, t)),
@@ -2909,9 +2994,10 @@ impl Render for Utilities {
                     }),
             )
             .child(
-                if matches!(self.surface, Surface::Permissions | Surface::ReleaseNotes) {
+                if scrolls {
                     div()
                         .id("utility-scroll")
+                        .when(t.glass, |d| d.mb(px(t.footer_space() * t.zoom)))
                         .flex_1()
                         .min_h_0()
                         .overflow_y_scroll()
@@ -2946,13 +3032,16 @@ impl Render for Utilities {
                         .child(div().flex_1())
                         .children(self.footer_hints(t))
                         .when(self.surface == Surface::Timers, |d| {
-                            d.child(self.action_button(
-                                "Actions",
-                                Action::TimerMenu,
-                                self.rows().is_empty(),
-                                cx,
-                                t,
-                            ))
+                            d.child(
+                                self.action_button(
+                                    "Actions",
+                                    Action::TimerMenu,
+                                    self.rows().is_empty(),
+                                    cx,
+                                    t,
+                                )
+                                .mr(controls::footer_end(t)),
+                            )
                         })
                         .when(self.surface == Surface::Notes, |d| {
                             d.child(self.note_actions_hint(cx, t))
@@ -2982,10 +3071,16 @@ impl Utilities {
             .items_center()
             .gap(px(4. * t.zoom))
             .px(px(4. * t.zoom))
-            .rounded(px(6. * t.zoom))
+            .rounded(px(t.capsule(6.) * t.zoom))
             .cursor_pointer()
-            .when(open, |d| d.bg(t.selected).text_color(t.text1))
-            .hover(move |d| d.bg(t.hover).text_color(t.text1))
+            .map(|d| controls::bodied(d, ButtonTone::Quiet, t))
+            .mr(controls::footer_end(t))
+            .when(open, |d| d.text_color(t.text1))
+            .when(open && !t.glass, |d| d.bg(t.selected))
+            .hover(move |d| {
+                let d = d.text_color(t.text1);
+                if t.glass { d } else { d.bg(t.hover) }
+            })
             .child(controls::keycap(platform_keys("⌘ K"), t))
             .child("Actions")
             .on_click(cx.listener(move |this, _, w, cx| {
@@ -3003,7 +3098,7 @@ impl Utilities {
             .occlude()
             .absolute()
             .right(px(8. * t.zoom))
-            .bottom(px(40. * t.zoom))
+            .bottom(px((t.footer_space() + 8.) * t.zoom))
             .w(px(260. * t.zoom))
             .max_h(px(360. * t.zoom))
             .overflow_y_scroll()
@@ -3016,6 +3111,7 @@ impl Utilities {
             .flex()
             .flex_col()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+        list = controls::raised(list, t);
         for (index, (label, keys, _)) in self.note_action_items().into_iter().enumerate() {
             let active = index == highlighted;
             list = list.child(
@@ -3029,8 +3125,8 @@ impl Utilities {
                     .items_center()
                     .gap(px(8. * t.zoom))
                     .h(px(30. * t.zoom))
-                    .px(px(8. * t.zoom))
-                    .rounded(px(6. * t.zoom))
+                    .px(px(if t.glass { 12. } else { 8. } * t.zoom))
+                    .rounded(px(t.capsule(6.) * t.zoom))
                     .cursor_pointer()
                     .text_color(if active { t.text1 } else { t.text2 })
                     .when(active, |d| d.bg(t.selected))
@@ -3084,23 +3180,26 @@ impl Utilities {
                 .debug_selector(move || id.to_owned())
                 .flex_shrink_0()
                 .gap(px(6. * t.zoom))
-                .h(px(24. * t.zoom))
-                .px(px(8. * t.zoom))
                 .py_0()
-                .rounded(px(6. * t.zoom))
                 .text_size(px(11.5 * t.zoom))
                 .line_height(px(16. * t.zoom))
                 .font_weight(FontWeight::MEDIUM)
-                .bg(transparent_black())
+                .when(!t.glass, |d| {
+                    d.h(px(24. * t.zoom))
+                        .px(px(8. * t.zoom))
+                        .rounded(px(6. * t.zoom))
+                        .bg(transparent_black())
+                        .hover(move |d| d.bg(t.hover))
+                })
                 .text_color(if danger { t.danger } else { t.text2 })
                 .cursor_pointer()
-                .hover(move |d| d.bg(t.hover))
                 // The footer drags the window on press; a button press must not.
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(controls::keycap(key, t))
         };
         let cancel = hint("utility-confirm-cancel", "Cancel", "esc", Action::Confirm(false));
-        let delete = hint("utility-confirm-accept", accept, "↵", Action::Confirm(true));
+        let delete = hint("utility-confirm-accept", accept, "↵", Action::Confirm(true))
+            .mr(controls::footer_end(t));
         div()
             .id("utility-confirmation")
             .debug_selector(|| "utility-confirmation".into())

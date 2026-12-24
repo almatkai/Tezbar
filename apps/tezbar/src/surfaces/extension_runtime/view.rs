@@ -207,6 +207,47 @@ impl RuntimeView {
             let _ = owner.update(cx, |v, cx| v.event(event.clone(), w, cx));
         })
     }
+    fn plain(
+        &self,
+        id: String,
+        label: String,
+        event: UiEvent,
+        t: Tokens,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let owner = cx.entity().downgrade();
+        controls::plain_action(id, label, false, t, move |w, cx| {
+            let _ = owner.update(cx, |v, cx| v.event(event.clone(), w, cx));
+        })
+    }
+    /// A line of a menu; off glass it looks like any other button here.
+    fn line(
+        &self,
+        id: String,
+        label: String,
+        event: UiEvent,
+        chosen: bool,
+        t: Tokens,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        if !t.glass {
+            return self
+                .button(id, label, event, t, cx)
+                .when(chosen, |d| d.bg(t.selected));
+        }
+        self.plain(id, label, event, t, cx)
+            .w_full()
+            .h(px(30. * t.zoom))
+            .flex_shrink_0()
+            .px(px(12. * t.zoom))
+            .py_0()
+            .justify_start()
+            .rounded(px(t.capsule(0.)))
+            .map(|d| match chosen {
+                true => d.bg(t.selected),
+                false => d.hover(|d| d.bg(t.hover)),
+            })
+    }
     fn text_field(&self, id: &str) -> AnyElement {
         self.fields
             .get(id)
@@ -347,15 +388,12 @@ impl RuntimeView {
             .aria_size_of_set(self.rows.len())
             .tab_index(0)
             .w_full()
-            .min_h(px(tokens::ROW * t.zoom))
+            .h(px(tokens::ROW * t.zoom))
             .px(px(10.))
-            .py(px(5.))
-            .rounded(px(tokens::ROW_RADIUS))
-            .bg(if selected {
-                t.selected
-            } else {
-                transparent_black()
-            })
+            .when(t.glass, |d| d.text_size(px(13. * t.zoom)))
+            .rounded(px(if t.glass { 18. } else { tokens::ROW_RADIUS }))
+            .map(|d| tezbar_ui::glass::highlight(d, selected, row.id.clone(), t))
+            .when(t.glass && !selected, |d| d.hover(|d| d.bg(t.hover)))
             .flex()
             .items_center()
             .gap(px(8.))
@@ -372,7 +410,8 @@ impl RuntimeView {
             .child(
                 div()
                     .flex_1()
-                    .overflow_hidden()
+                    .min_w_0()
+                    .truncate()
                     .child(row.node.string("title").unwrap_or("Untitled").to_owned()),
             )
             .child(
@@ -406,20 +445,40 @@ impl RuntimeView {
                 .unwrap_or_default();
             d = d.child(div().text_color(t.text3).child(label));
         }
+        d.into_any_element()
+    }
+    /// What the list shows, line by line: a row, or the title of the section that starts there.
+    /// All lines of a uniform list are equally high, so a title cannot be part of a row.
+    pub(super) fn lines(&self) -> Vec<Result<usize, String>> {
+        let mut lines = Vec::with_capacity(self.rows.len());
+        for (i, row) in self.rows.iter().enumerate() {
+            if i == 0 || self.rows[i - 1].section != row.section {
+                if let Some(title) = row.section.as_ref().filter(|title| !title.is_empty()) {
+                    lines.push(Err(title.clone()));
+                }
+            }
+            lines.push(Ok(i));
+        }
+        lines
+    }
+    /// The rows among `count` lines from line `top` on.
+    pub(super) fn rows_among(&self, top: usize, count: usize) -> std::ops::Range<usize> {
+        let lines = self.lines();
+        let mut rows = lines.iter().skip(top).take(count).flatten().copied();
+        let start = rows.next().unwrap_or(self.rows.len());
+        let last = rows.last().unwrap_or(start);
+        start..(last + 1).min(self.rows.len())
+    }
+    fn section_line(title: String, t: Tokens) -> AnyElement {
         div()
-            .when(
-                row.section.is_some()
-                    && (index == 0 || self.rows[index - 1].section != row.section),
-                |d| {
-                    d.child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(t.text3)
-                            .child(row.section.clone().unwrap_or_default()),
-                    )
-                },
-            )
-            .child(d)
+            .h(px(tokens::ROW * t.zoom))
+            .px(px(10.))
+            .pb(px(5. * t.zoom))
+            .flex()
+            .items_end()
+            .text_size(px(11. * t.zoom))
+            .text_color(t.text3)
+            .child(title)
             .into_any_element()
     }
     fn grid_row(
@@ -443,14 +502,10 @@ impl RuntimeView {
                 .flex_1()
                 .h_full()
                 .p(px(12. * t.zoom))
-                .rounded(px(10. * t.zoom))
-                .border_1()
-                .border_color(t.hairline)
-                .bg(if selected {
-                    t.selected
-                } else {
-                    transparent_black()
-                })
+                .rounded(px(t.card(10.) * t.zoom))
+                .when(!t.glass, |d| d.border_1().border_color(t.hairline))
+                .map(|d| tezbar_ui::glass::highlight(d, selected, id.clone(), t))
+                .when(t.glass && !selected, |d| d.hover(|d| d.bg(t.hover)))
                 .on_click(move |e, w, cx| {
                     let _ = owner.update(cx, |v, cx| v.row_clicked(id.clone(), e, w, cx));
                 });
@@ -502,7 +557,22 @@ impl RuntimeView {
             .into_any_element()
     }
     fn metadata(&self, n: &Node, t: Tokens, cx: &mut Context<Self>) -> AnyElement {
-        let mut d = div().flex().flex_col().gap(px(8.));
+        let mut d = div()
+            .flex()
+            .flex_col()
+            .gap(px(if t.glass { 12. } else { 8. }))
+            .when(t.glass, |d| d.text_size(px(13. * t.zoom)));
+        // On glass every kind of entry has the same small caption.
+        let caption = |label: String| {
+            div()
+                .when(t.glass, |d| {
+                    d.w_full()
+                        .pb(px(3. * t.zoom))
+                        .text_color(t.text3)
+                        .text_size(px(11. * t.zoom))
+                })
+                .child(label)
+        };
         for (i, n) in n.children.iter().enumerate() {
             let label = n
                 .string("title")
@@ -513,27 +583,49 @@ impl RuntimeView {
                 NodeKind::MetadataSeparator | NodeKind::ItemMetadataSeparator => {
                     div().h(px(1.)).bg(t.hairline).into_any_element()
                 }
-                NodeKind::MetadataLink | NodeKind::ItemMetadataLink => div()
-                    .child(label.clone())
-                    .child(
-                        self.button(
+                NodeKind::MetadataLink | NodeKind::ItemMetadataLink => {
+                    let text = n
+                        .string("text")
+                        .or_else(|| n.string("title"))
+                        .unwrap_or("Open link")
+                        .to_owned();
+                    // The button is as wide as its text, which must not leave the panel.
+                    let shown = match text.char_indices().nth(35) {
+                        Some((end, _)) if t.glass => format!("{}…", &text[..end]),
+                        _ => text.clone(),
+                    };
+                    let link = self
+                        .button(
                             format!("metadata-{i}-{label}"),
-                            n.string("text")
-                                .or_else(|| n.string("title"))
-                                .unwrap_or("Open link")
-                                .into(),
+                            shown,
                             UiEvent::Link(n.string("target").unwrap_or("").into()),
                             t,
                             cx,
-                        ),
-                    )
-                    .into_any_element(),
+                        )
+                        .aria_label(text);
+                    div()
+                        .child(caption(label))
+                        .child(controls::hugging(link, t))
+                        .into_any_element()
+                }
                 NodeKind::MetadataTags | NodeKind::ItemMetadataTags => {
-                    let mut tags = div().flex().flex_wrap().gap(px(5.)).child(label);
+                    let mut tags = div().flex().flex_wrap().gap(px(5.)).child(caption(label));
+                    if t.glass {
+                        tags = tags.gap_y(px(2. * t.zoom));
+                    }
                     for tag in &n.children {
                         tags = tags.child(
                             div()
                                 .text_color(t.text2)
+                                .when(t.glass, |d| {
+                                    d.h(px(20. * t.zoom))
+                                        .px(px(8. * t.zoom))
+                                        .flex()
+                                        .items_center()
+                                        .rounded(px(10. * t.zoom))
+                                        .bg(t.pill)
+                                        .text_size(px(11. * t.zoom))
+                                })
                                 .child(tag.string("text").unwrap_or("").to_owned()),
                         );
                     }
@@ -562,7 +654,7 @@ impl RuntimeView {
                 .w(relative(0.45))
                 .max_w(px(320. * t.zoom))
                 .min_w_0()
-                .rounded(px(tokens::ROW_RADIUS))
+                .rounded(px(t.card(tokens::ROW_RADIUS)))
                 .border_1()
                 .border_color(t.hairline)
                 .bg(t.bar)
@@ -580,10 +672,9 @@ impl RuntimeView {
                 let owner = cx.entity().downgrade();
                 let key = row.key;
                 formats = formats.child(
-                    controls::action_button(
+                    controls::plain_action(
                         format!("color-format-{key}"),
                         "",
-                        ButtonTone::Ghost,
                         false,
                         t,
                         move |_, cx| {
@@ -591,6 +682,7 @@ impl RuntimeView {
                         },
                     )
                     .aria_label(format!("Copy {}", row.title))
+                    .when(t.glass, |d| d.rounded(px(12.)).hover(|d| d.bg(t.hover)))
                     .px(px(12.))
                     .py(px(10.))
                     .w_full()
@@ -624,7 +716,7 @@ impl RuntimeView {
                     div()
                         .flex_1()
                         .min_w_0()
-                        .rounded(px(tokens::ROW_RADIUS))
+                        .rounded(px(t.card(tokens::ROW_RADIUS)))
                         .border_1()
                         .border_color(t.hairline)
                         .bg(t.bar)
@@ -785,14 +877,16 @@ impl RuntimeView {
                     .gap(px(4.))
                     .child(trigger);
                 let mut choices = div()
+                    .id(format!("field-options-{id}"))
                     .flex()
                     .flex_col()
-                    .gap(px(4.))
+                    .gap(px(if t.glass { 1. } else { 4. }))
                     .rounded(px(8.))
                     .border_1()
                     .border_color(t.hairline)
                     .bg(t.popover_solid)
                     .p(px(6.));
+                choices = controls::raised(choices, t);
                 for (i, option) in options.iter().enumerate() {
                     if matches!(option.kind, NodeKind::DropdownSection) {
                         choices = choices.child(
@@ -828,7 +922,7 @@ impl RuntimeView {
                     } else {
                         json!(v)
                     };
-                    choices = choices.child(self.button(
+                    choices = choices.child(self.line(
                         format!("option-{id}-{i}"),
                         format!(
                             "{}{}",
@@ -839,6 +933,7 @@ impl RuntimeView {
                             id: id.clone(),
                             value: next,
                         },
+                        false,
                         t,
                         cx,
                     ));
@@ -1001,7 +1096,7 @@ impl RuntimeView {
         let panel = || {
             div()
                 .min_w_0()
-                .rounded(px(tokens::ROW_RADIUS))
+                .rounded(px(t.card(tokens::ROW_RADIUS)))
                 .border_1()
                 .border_color(t.hairline)
                 .bg(t.bar)
@@ -1022,10 +1117,9 @@ impl RuntimeView {
             let owner = cx.entity().downgrade();
             let action = action.to_owned();
             tiles.push(
-                controls::action_button(
+                controls::plain_action(
                     format!("wheel-format-{i}"),
                     "",
-                    ButtonTone::Ghost,
                     false,
                     t,
                     move |w, cx| {
@@ -1041,7 +1135,7 @@ impl RuntimeView {
                 .items_start()
                 .px(px(12. * t.zoom))
                 .py(px(9. * t.zoom))
-                .rounded(px(tokens::ROW_RADIUS))
+                .rounded(px(t.card(tokens::ROW_RADIUS)))
                 .border_1()
                 .border_color(t.hairline)
                 .bg(t.bar)
@@ -1250,11 +1344,13 @@ impl RuntimeView {
                         }),
                 );
             } else if f.kind == "dropdown" {
+                let mut options = Vec::new();
                 for option in &f.options {
                     let owner = cx.entity().downgrade();
                     let key = key.clone();
                     let next = option.clone();
-                    row = row.child(
+                    let chosen = value.as_str() == Some(option.as_str());
+                    options.push(
                         controls::action_button(
                             format!("preference-{key}-{option}"),
                             schema
@@ -1263,7 +1359,11 @@ impl RuntimeView {
                                 .and_then(|x| x["title"].as_str())
                                 .unwrap_or(option)
                                 .to_owned(),
-                            ButtonTone::Quiet,
+                            if chosen && t.glass {
+                                ButtonTone::Primary
+                            } else {
+                                ButtonTone::Quiet
+                            },
                             self.preference.saving,
                             t,
                             move |_, cx| {
@@ -1272,19 +1372,22 @@ impl RuntimeView {
                                 });
                             },
                         )
-                        .aria_selected(value.as_str() == Some(option.as_str()))
-                        .when(value.as_str() == Some(option.as_str()), |d| {
-                            d.bg(t.selected)
-                        }),
+                        .aria_selected(chosen)
+                        .when(chosen && !t.glass, |d| d.bg(t.selected)),
                     );
                 }
+                row = if t.glass {
+                    row.child(div().flex().flex_wrap().gap(px(6. * t.zoom)).children(options))
+                } else {
+                    row.children(options)
+                };
             } else if let Some(field) = self.preference.fields.get(&key) {
                 row = row.child(field.input.clone());
             }
             d = d.child(row);
         }
         let owner = cx.entity().downgrade();
-        d.child(controls::action_button(
+        let save = controls::action_button(
             "save-extension-preferences",
             "Save and continue",
             ButtonTone::Primary,
@@ -1293,8 +1396,9 @@ impl RuntimeView {
             move |_, cx| {
                 let _ = owner.update(cx, |v, cx| v.save_setup(cx));
             },
-        ))
-        .into_any_element()
+        );
+        d.child(save.when(t.glass, |d| d.self_start()))
+            .into_any_element()
     }
     fn active_actions(&self, cx: &App) -> Vec<tezbar_ui_model::extensions::runtime::Action> {
         let Some(s) = &self.session else {
@@ -1344,8 +1448,33 @@ impl RuntimeView {
             .flex()
             .flex_col()
             .w(px(330. * t.zoom))
-            .child(self.action_search.clone())
-            .when(count == 0, |d| d.child("No matching actions"))
+            .child(if t.glass {
+                div()
+                    .h(px(36. * t.zoom))
+                    .flex_shrink_0()
+                    .mb(px(4. * t.zoom))
+                    .px(px(12. * t.zoom))
+                    .flex()
+                    .items_center()
+                    .border_b_1()
+                    .border_color(t.hairline)
+                    .child(div().flex_1().min_w_0().child(self.action_search.clone()))
+                    .into_any_element()
+            } else {
+                self.action_search.clone().into_any_element()
+            })
+            .when(count == 0, |d| {
+                d.child(
+                    div()
+                        .when(t.glass, |d| {
+                            d.px(px(12. * t.zoom))
+                                .py(px(6. * t.zoom))
+                                .text_size(px(12. * t.zoom))
+                                .text_color(t.text3)
+                        })
+                        .child("No matching actions"),
+                )
+            })
             .child(
                 uniform_list(
                     "extension-action-rows",
@@ -1384,18 +1513,26 @@ impl RuntimeView {
                                             )
                                         })
                                         .unwrap_or_else(|| a.title.clone());
-                                    v.button(
+                                    let keys = a.shortcut.as_ref().filter(|_| t.glass);
+                                    v.line(
                                         format!("extension-action-{}", a.id),
-                                        label,
+                                        if keys.is_some() { a.title.clone() } else { label.clone() },
                                         UiEvent::Action(a.id.clone()),
+                                        selected.as_ref() == Some(&a.id),
                                         t,
                                         cx,
                                     )
+                                    .aria_label(label)
                                     .h(px(tokens::ROW * t.zoom))
+                                    .when_some(keys, |d, k| {
+                                        d.child(div().flex_1()).child(controls::keycap(
+                                            shortcut_glyphs(&k.modifiers, k.key.as_deref()),
+                                            t,
+                                        ))
+                                    })
                                     .when(a.style.as_deref() == Some("destructive"), |d| {
                                         d.text_color(t.danger)
                                     })
-                                    .when(selected.as_ref() == Some(&a.id), |d| d.bg(t.selected))
                                     .into_any_element()
                                 })
                             })
@@ -1647,7 +1784,10 @@ impl RuntimeView {
                             .position(|r| r.contains(&next))
                             .unwrap_or(0)
                     } else {
-                        next
+                        self.lines()
+                            .iter()
+                            .position(|line| *line == Ok(next))
+                            .unwrap_or(0)
                     },
                     ScrollStrategy::Nearest,
                 );
@@ -1819,7 +1959,8 @@ impl RuntimeView {
             let count = self.dropdown_rows().len();
             let menu = controls::popover("extension-dropdown-options", "Filter extension", t)
                 .absolute()
-                .top(px(tokens::HEADER * t.zoom))
+                // Below the bar, from the button on: that is 8 lower than the top of the bar.
+                .top(px(if t.glass { 40. } else { t.header_space() } * t.zoom))
                 .right_0()
                 .w(px(260. * t.zoom))
                 .child(
@@ -1842,19 +1983,29 @@ impl RuntimeView {
                                         Ok((index, label, value)) => {
                                             let index = *index;
                                             let owner = cx.entity().downgrade();
-                                            controls::action_button(
-                                                format!("extension-dropdown-option-{index}"),
-                                                label.clone(),
-                                                ButtonTone::Quiet,
-                                                false,
-                                                t,
-                                                move |w, cx| {
-                                                    let _ = owner.update(cx, |v, cx| {
-                                                        v.dropdown_index = index;
-                                                        v.choose_dropdown(w, cx)
-                                                    });
-                                                },
-                                            )
+                                            let choose = move |w: &mut Window, cx: &mut App| {
+                                                let _ = owner.update(cx, |v, cx| {
+                                                    v.dropdown_index = index;
+                                                    v.choose_dropdown(w, cx)
+                                                });
+                                            };
+                                            let id = format!("extension-dropdown-option-{index}");
+                                            let label = label.clone();
+                                            if t.glass {
+                                                controls::plain_action(id, label, false, t, choose)
+                                                    .w_full()
+                                                    .justify_start()
+                                                    .px(px(12. * t.zoom))
+                                            } else {
+                                                controls::action_button(
+                                                    id,
+                                                    label,
+                                                    ButtonTone::Quiet,
+                                                    false,
+                                                    t,
+                                                    choose,
+                                                )
+                                            }
                                             .h(px(tokens::ROW * t.zoom))
                                             .role(Role::ListBoxOption)
                                             .aria_selected(selected == *value)
@@ -1869,7 +2020,8 @@ impl RuntimeView {
                     .track_scroll(&self.dropdown_scroll)
                     .h(px(count.min(8).max(1) as f32 * tokens::ROW * t.zoom)),
                 );
-            container = container.child(menu);
+            // The list comes after the header and would be drawn over its menu.
+            container = container.child(deferred(menu).with_priority(1));
         }
         container.into_any_element()
     }
@@ -1889,6 +2041,31 @@ impl RuntimeView {
         }
         ranges
     }
+}
+/// "cmd", "shift" and "r" as it is printed on a Mac: ⇧⌘R.
+pub(super) fn shortcut_glyphs(modifiers: &[String], key: Option<&str>) -> String {
+    let held = |names: &[&str]| modifiers.iter().any(|m| names.contains(&m.as_str()));
+    let mut keys = String::new();
+    for (names, glyph) in [
+        (&["ctrl", "control"][..], "⌃"),
+        (&["opt", "option", "alt"][..], "⌥"),
+        (&["shift"][..], "⇧"),
+        (&["cmd", "command"][..], "⌘"),
+    ] {
+        if held(names) {
+            keys.push_str(glyph);
+        }
+    }
+    keys.push_str(&match key.unwrap_or("") {
+        "return" | "enter" => "↵".to_owned(),
+        "backspace" | "delete" => "⌫".to_owned(),
+        "arrowUp" => "↑".to_owned(),
+        "arrowDown" => "↓".to_owned(),
+        "arrowLeft" => "←".to_owned(),
+        "arrowRight" => "→".to_owned(),
+        key => key.to_uppercase(),
+    });
+    keys
 }
 fn parse_color(raw: &str) -> Option<Hsla> {
     let hex = raw.strip_prefix('#')?;
@@ -1913,7 +2090,7 @@ impl Render for RuntimeView {
         if root.as_ref().is_some_and(|root| shows_search(root)) {
             header = header
                 .child(div().flex_1().child(self.search.clone()))
-                .child(self.dropdown(t, cx));
+                .child(div().mr(controls::header_end(t)).child(self.dropdown(t, cx)));
         } else {
             header = header.child(div().flex_1().child(title.clone()));
         }
@@ -1947,7 +2124,7 @@ impl Render for RuntimeView {
                     let count = if root.kind == NodeKind::Grid {
                         self.grid_ranges().len()
                     } else {
-                        self.rows.len()
+                        self.lines().len()
                     };
                     let mut body = div()
                         .flex()
@@ -1986,13 +2163,13 @@ impl Render for RuntimeView {
                                 ),
                         );
                         if self.session.as_ref().is_some_and(|s| s.can_load_more()) {
-                            body = body.child(self.button(
+                            body = body.child(controls::hugging(self.button(
                                 "extension-load-more".into(),
                                 "Load more".into(),
                                 UiEvent::LoadMore,
                                 t,
                                 cx,
-                            ));
+                            ), t));
                         }
                     } else {
                         body = body.child(
@@ -2006,10 +2183,16 @@ impl Render for RuntimeView {
                                         .as_ref()
                                         .is_some_and(|s| s.root.kind == NodeKind::Grid)
                                         .then(|| v.grid_ranges());
+                                    let lines = if grid.is_some() { vec![] } else { v.lines() };
                                     range
-                                        .map(|i| match &grid {
-                                            Some(ranges) => v.grid_row(ranges[i].clone(), t, cx),
-                                            None => v.row_view(i, t, cx),
+                                        .filter_map(|i| match &grid {
+                                            Some(ranges) => {
+                                                Some(v.grid_row(ranges[i].clone(), t, cx))
+                                            }
+                                            None => lines.get(i).map(|line| match line {
+                                                Ok(row) => v.row_view(*row, t, cx),
+                                                Err(title) => Self::section_line(title.clone(), t),
+                                            }),
                                         })
                                         .collect()
                                 }),
@@ -2138,27 +2321,33 @@ impl Render for RuntimeView {
                     )
                     .when_some(self.footer.clone(), |d, footer| d.child(footer))
                     .when(!self.active_actions(cx).is_empty(), |d| {
-                        d.child(self.button(
+                        let primary = self.button(
                             "extension-primary".into(),
                             format!("{}  ↵", self.active_actions(cx)[0].title),
                             UiEvent::Primary,
                             t,
                             cx,
-                        ))
-                        .child(
-                            self.button(
-                                "extension-actions-toggle".into(),
-                                if cfg!(target_os = "macos") {
-                                    "Actions  ⌘K"
-                                } else {
-                                    "Actions  Ctrl+K"
-                                }
-                                .into(),
-                                UiEvent::OpenActions,
-                                t,
-                                cx,
-                            ),
-                        )
+                        );
+                        let actions = self.button(
+                            "extension-actions-toggle".into(),
+                            if cfg!(target_os = "macos") {
+                                "Actions  ⌘K"
+                            } else {
+                                "Actions  Ctrl+K"
+                            }
+                            .into(),
+                            UiEvent::OpenActions,
+                            t,
+                            cx,
+                        );
+                        if t.glass {
+                            let row = vec![primary, actions];
+                            d.child(div().flex_shrink_0().mr(controls::footer_end(t)).child(
+                                controls::group("extension-footer", ButtonTone::Quiet, 6., t, row),
+                            ))
+                        } else {
+                            d.child(primary).child(actions)
+                        }
                     }),
             )
             .when(self.session.as_ref().is_some_and(|s| s.action_panel), |d| {
@@ -2166,7 +2355,7 @@ impl Render for RuntimeView {
                     div()
                         .absolute()
                         .right(px(12.))
-                        .bottom(px(tokens::FOOTER + 8.))
+                        .bottom(px(t.footer_space() + 8.))
                         .child(self.actions(t, cx)),
                 )
             })

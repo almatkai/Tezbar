@@ -606,20 +606,18 @@ impl Utilities {
         t: tokens::Tokens,
     ) -> Stateful<Div> {
         controls::button(id, label, controls::ButtonTone::Quiet, self.timers.busy, t)
-            .px(px(10. * t.zoom))
-            .py(px(5. * t.zoom))
-            .hover(move |d| d.bg(t.hover))
+            .when(!t.glass, |d| {
+                d.px(px(10. * t.zoom))
+                    .py(px(5. * t.zoom))
+                    .hover(move |d| d.bg(t.hover))
+            })
             .on_click(cx.listener(move |this, _, w, cx| this.act(action.clone(), w, cx)))
     }
     /// Tabs, sound picker, presets and the ringing banner.
     pub(super) fn timers_header(&self, cx: &mut Context<Self>, t: tokens::Tokens) -> AnyElement {
-        let mut tabs = div()
-            .flex()
-            .items_center()
-            .gap(px(4. * t.zoom))
-            .text_size(px(12. * t.zoom));
+        let mut tabs = Vec::new();
         for (i, (tab, label)) in TABS.iter().enumerate() {
-            tabs = tabs.child(
+            tabs.push(
                 controls::segment(
                     SharedString::from(format!("timer-tab-{i}")),
                     *label,
@@ -631,6 +629,10 @@ impl Utilities {
                 .on_click(cx.listener(move |this, _, w, cx| this.act(Action::TimerTab(i), w, cx))),
             );
         }
+        let chosen = TABS.iter().position(|(tab, _)| self.timers.tab == *tab);
+        let tabs = div().flex_shrink_0().text_size(px(12. * t.zoom)).child(
+            tezbar_ui::liquid::tabs("timer-tabs", t, 4., chosen, tabs),
+        );
         let sound = controls::dropdown(
             "timer-sound",
             format!("♪ {}", sound_title(self.timers.sound_id())),
@@ -665,7 +667,7 @@ impl Utilities {
                     .items_center()
                     .gap(px(10. * t.zoom))
                     .p(px(12. * t.zoom))
-                    .rounded(px(10. * t.zoom))
+                    .rounded(px(t.card(10.) * t.zoom))
                     .bg(t.accent)
                     .child(super::super::command_bar::icons::timer_glyph(22. * t.zoom, t.text1))
                     .child(
@@ -727,9 +729,9 @@ impl Utilities {
             Tab::Stopwatch => &[],
         };
         if !presets.is_empty() {
-            let mut row = div().flex().flex_wrap().items_center().gap(px(6. * t.zoom));
+            let mut row = Vec::new();
             for (i, (label, query)) in presets.iter().enumerate() {
-                row = row.child(self.timers_chip(
+                row.push(self.timers_chip(
                     SharedString::from(format!("timer-preset-{i}")),
                     *label,
                     Action::TimerStart((*query).into()),
@@ -737,7 +739,7 @@ impl Utilities {
                     t,
                 ));
             }
-            header = header.child(row);
+            header = header.child(controls::wrapping("timer-presets", 6., 8, t, row));
         }
         if let Some((_, plan)) = &self.timers.plan {
             let text = match self.timers.tab {
@@ -795,7 +797,7 @@ impl Utilities {
         let button = |id: &'static str, label: &'static str, tone, disabled: bool, request| {
             controls::button(id, label, tone, disabled || self.timers.busy, t)
                 .min_w(px(96. * t.zoom))
-                .py(px(9. * t.zoom))
+                .when(!t.glass, |d| d.py(px(9. * t.zoom)))
                 .debug_selector(move || id.into())
                 .on_click(cx.listener(move |this, _, w, cx| {
                     if !disabled {
@@ -955,7 +957,7 @@ impl Utilities {
                         .h(px(48. * t.zoom))
                         .gap(px(10. * t.zoom))
                         .bg(if selected {
-                            t.selected
+                            tezbar_ui::glass::fill(t)
                         } else {
                             transparent_black()
                         })
@@ -989,8 +991,9 @@ impl Utilities {
                                 }),
                         );
                         if selected {
+                            let mut buttons = Vec::new();
                             for (label, request) in actions(e) {
-                                row = row.child(
+                                buttons.push(
                                     this.action_button_with_id(
                                         SharedString::from(format!("timer-{}-{label}", e.id)),
                                         glyph(label),
@@ -999,13 +1002,24 @@ impl Utilities {
                                         cx,
                                         t,
                                     )
-                                    .size(px(24. * t.zoom))
+                                    .size(px(if t.glass { 28. } else { 24. } * t.zoom))
                                     .p_0()
                                     .text_color(t.text3)
-                                    .hover(move |d| d.bg(t.hover))
+                                    .when(!t.glass, |d| d.hover(move |d| d.bg(t.hover)))
                                     .aria_label(format!("{label} timer")),
                                 );
                             }
+                            row = if t.glass {
+                                row.child(controls::group(
+                                    "timer-row-actions",
+                                    controls::ButtonTone::Ghost,
+                                    2.,
+                                    t,
+                                    buttons,
+                                ))
+                            } else {
+                                row.children(buttons)
+                            };
                         }
                         row.on_mouse_move(
                             cx.listener(move |this, e, w, cx| this.hover(i, e, w, cx)),
@@ -1042,22 +1056,23 @@ impl Utilities {
                 .children(tezbar_host::alarm::sounds().into_iter().enumerate().map(
                     |(i, (id, title))| {
                         let chosen = current.as_deref() == Some(id);
-                        controls::button(
-                            SharedString::from(format!("timer-sound-{id}")),
-                            format!("{}{title}", if chosen { "✓ " } else { "   " }),
-                            if i == highlighted {
+                        let label = format!("{}{title}", if chosen { "✓ " } else { "   " });
+                        let row = SharedString::from(format!("timer-sound-{id}"));
+                        if t.glass {
+                            controls::menu_item(row, label, i == highlighted, false, t)
+                        } else {
+                            let tone = if i == highlighted {
                                 controls::ButtonTone::Quiet
                             } else {
                                 controls::ButtonTone::Ghost
-                            },
-                            false,
-                            t,
-                        )
+                            };
+                            controls::button(row, label, tone, false, t)
+                                .hover(move |d| d.bg(t.hover))
+                        }
                         .role(Role::MenuItemRadio)
                         .aria_toggled(if chosen { Toggled::True } else { Toggled::False })
                         .justify_start()
                         .w_full()
-                        .hover(move |d| d.bg(t.hover))
                         .on_click(cx.listener(move |this, _, w, cx| {
                             this.act(Action::TimerSound(id.to_string()), w, cx)
                         }))
@@ -1072,7 +1087,7 @@ impl Utilities {
             .role(Role::Menu)
             .absolute()
             .right(px(12.))
-            .bottom(px(36.))
+            .bottom(px(t.footer_space() + 4.))
             .w(px(260.))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.timers.menu = None;
@@ -1084,14 +1099,10 @@ impl Utilities {
                     .into_iter()
                     .enumerate()
                     .map(|(i, (label, request))| {
-                        controls::button(
+                        controls::menu_item(
                             SharedString::from(format!("timer-action-{i}")),
                             label,
-                            if i == selected {
-                                controls::ButtonTone::Primary
-                            } else {
-                                controls::ButtonTone::Ghost
-                            },
+                            i == selected,
                             self.timers.busy,
                             t,
                         )

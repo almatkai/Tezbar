@@ -674,6 +674,12 @@ impl TextInput {
             cx.propagate();
         }
     }
+    /// Only what an empty field shows; its accessible name stays.
+    pub fn set_placeholder(&mut self, text: &'static str) {
+        if self.placeholder != text {
+            self.placeholder = text.into();
+        }
+    }
     pub fn configure(&mut self, options: FieldOptions) {
         self.placeholder = options.placeholder.clone();
         self.options = options;
@@ -1451,9 +1457,11 @@ impl Render for TextInput {
                 },
             )
             .border(if self.options.border { px(1.) } else { px(0.) })
-            .rounded(px(7.))
+            .rounded(px(if t.glass { 14. * t.zoom } else { 7. }))
             .when(self.options.border, |d| {
-                d.px(px(10. * t.zoom)).py(px(5. * t.zoom)).bg(t.field)
+                d.px(px(if t.glass { 12. } else { 10. } * t.zoom))
+                    .py(px(5. * t.zoom))
+                    .bg(t.field)
             })
             .border_color(if self.options.error.is_some() {
                 t.danger

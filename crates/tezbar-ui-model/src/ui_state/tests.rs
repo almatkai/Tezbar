@@ -198,6 +198,18 @@ fn theme_recognizes_preferences() {
     assert!(UiState::default().import_key(KEYS[9], "light").is_err());
 }
 #[test]
+fn look_is_glass_until_the_classic_one_is_chosen() {
+    let old = UiState::decode(r#"{"version":1,"theme":"dark"}"#).unwrap();
+    assert_eq!(old.look, super::Look::Glass);
+    let chosen = UiState {
+        look: super::Look::Classic,
+        ..old
+    };
+    let saved = chosen.encode().unwrap();
+    assert!(saved.contains(r#""look": "classic""#));
+    assert_eq!(UiState::decode(&saved).unwrap(), chosen);
+}
+#[test]
 fn theme_resolves_explicit_preferences() {
     assert_eq!(Theme::White.resolved(true), Theme::White);
     assert_eq!(Theme::Dark.resolved(false), Theme::Dark);

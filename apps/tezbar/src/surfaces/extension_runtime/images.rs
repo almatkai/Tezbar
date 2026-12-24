@@ -363,7 +363,7 @@ impl RuntimeView {
                         .unwrap_or(start);
                     v.viewport = start..end.min(start + 108);
                 } else {
-                    v.viewport = top.min(v.rows.len())..(top + count.min(108)).min(v.rows.len());
+                    v.viewport = v.rows_among(top, count.min(108));
                 }
                 v.prepare_images(cx);
                 cx.notify();
