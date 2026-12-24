@@ -57,7 +57,8 @@ export function changes(previous, next) {
       if (!old) added.push(id)
       else if (JSON.stringify(old) !== JSON.stringify(item))
         updated.push(old.version === item.version ? id : `${id} ${old.version} -> ${item.version}`)
-      if (old && name === 'native' && compareVersions(item.version, old.version) < 0)
+      // compareVersions knows only the app's own version forms, not every valid one such as 2.0.0-dev.1.
+      if (old && name === 'native' && item.version !== old.version && compareVersions(item.version, old.version) < 0)
         lost.push(`${id} would go back from ${old.version} to ${item.version}`)
     }
     for (const id of before.keys()) if (!after.has(id)) lost.push(`${id} would disappear`)
