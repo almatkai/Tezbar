@@ -57,7 +57,7 @@ use tezbar_ui_model::{
         controller::{Effect, Input, Launcher as Model},
     },
     router::{Effect as RouteEffect, Router, Surface},
-    ui_state::{self, UiState},
+    ui_state::{self, Look, UiState},
 };
 static VIEW_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 /// Key context on the launcher root; a keystroke without it lost its focused element.
@@ -576,7 +576,9 @@ impl Launcher {
             drag: None,
             move_arm: None,
             pin_bounds: Default::default(),
-            glass: glass_integration::Integration::install(w),
+            glass: (state.look == Look::Glass)
+                .then(|| glass_integration::Integration::install(w))
+                .flatten(),
             mode_shift: Default::default(),
             pointer: None,
             suppress_pin_click: false,

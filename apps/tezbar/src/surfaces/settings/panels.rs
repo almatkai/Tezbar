@@ -157,6 +157,80 @@ pub(super) fn setting(
                 }),
         )
 }
+/// A tiny launcher over a wallpaper, drawn in the given look.
+fn miniature(look: Look, t: Tokens) -> Div {
+    let paint = |light: u32, dark: u32| rgba(if t.light { light } else { dark });
+    let mark = |width: f32| {
+        div()
+            .w(px(width))
+            .h(px(3.))
+            .rounded_full()
+            .bg(paint(0x0f172a73, 0xffffff99))
+    };
+    let rows = |chosen: f32| {
+        let row = |width: f32| div().px(px(5.)).py(px(3.)).child(mark(width));
+        stack()
+            .flex_1()
+            .p(px(3.))
+            .gap(px(1.))
+            .child(
+                row(46.)
+                    .rounded(px(chosen))
+                    .bg(paint(0x0f172a1f, 0xffffff2e)),
+            )
+            .child(row(34.))
+            .child(row(40.))
+    };
+    let bar = |width: f32| div().px(px(7.)).flex().items_center().child(mark(width));
+    let launcher = stack().gap(px(0.)).w(px(92.)).h(px(62.));
+    let launcher = match look {
+        Look::Glass => {
+            let glass = |d: Div, radius: f32| {
+                d.rounded(px(radius))
+                    .bg(paint(0xffffff99, 0xffffff24))
+                    .border_1()
+                    .border_color(paint(0xffffffd9, 0xffffff4d))
+            };
+            launcher
+                .gap(px(3.))
+                .child(glass(bar(30.).h(px(11.)), 5.5))
+                .child(glass(rows(4.), 7.))
+                .child(glass(bar(18.).h(px(9.)), 4.5))
+        }
+        Look::Classic => launcher
+            .rounded(px(5.))
+            .overflow_hidden()
+            .bg(paint(0xfafafbff, 0x1c1d21ff))
+            .border_1()
+            .border_color(paint(0x0f172a33, 0xffffff24))
+            .child(
+                bar(30.)
+                    .h(px(12.))
+                    .border_b_1()
+                    .border_color(paint(0x0f172a1f, 0xffffff1f)),
+            )
+            .child(rows(2.))
+            .child(
+                bar(18.)
+                    .h(px(9.))
+                    .border_t_1()
+                    .border_color(paint(0x0f172a1f, 0xffffff1f)),
+            ),
+    };
+    div()
+        .w(px(122.))
+        .h(px(76.))
+        .rounded(px(6.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(linear_gradient(
+            135.,
+            linear_color_stop(paint(0x8ec5ffff, 0x24479cff), 0.),
+            linear_color_stop(paint(0xf3b1d6ff, 0x8a3a8fff), 1.),
+        ))
+        .child(launcher)
+}
 pub(super) fn progress(id: String, value: f64, t: Tokens) -> Stateful<Div> {
     let value = value.clamp(0., 1.);
     div()
@@ -441,48 +515,16 @@ impl SettingsContent {
             ("Dark", Theme::Dark, rgb(0x020617)),
             ("System", Theme::System, rgb(0x94a3b8)),
         ] {
+            let swatch = div()
+                .size(px(24.))
+                .rounded_full()
+                .bg(color)
+                .border_1()
+                .border_color(t.rim);
             themes = themes.child(
-                self.choice(label, Action::Theme(theme), t, cx)
-                    .text_size(px(0.))
+                self.tile(label, Action::Theme(theme), swatch, t, cx)
                     .w(px(72.))
-                    .h(px(58.))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(4.))
-                    .border_1()
-                    .border_color(if self.state.theme == theme {
-                        t.accent_strong
-                    } else {
-                        t.hairline
-                    })
-                    .child(
-                        div()
-                            .size(px(24.))
-                            .rounded_full()
-                            .bg(color)
-                            .border_1()
-                            .border_color(t.rim),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(label),
-                    )
-                    .when(self.state.theme == theme, |d| {
-                        d.child(
-                            div()
-                                .absolute()
-                                .right(px(6.))
-                                .top(px(6.))
-                                .text_size(px(10.))
-                                .text_color(t.accent_strong)
-                                .child("✓"),
-                        )
-                    })
-                    .relative(),
+                    .h(px(58.)),
             );
         }
         d = d
@@ -492,6 +534,22 @@ impl SettingsContent {
                 themes,
                 t,
             ))
+            .when(crate::windows::glass::available(), |d| {
+                let mut looks = line().gap(px(12.));
+                for (label, look) in [("Liquid Glass", Look::Glass), ("Classic", Look::Classic)] {
+                    looks = looks.child(
+                        self.tile(label, Action::Look(look), miniature(look, t), t, cx)
+                            .w(px(136.))
+                            .h(px(112.)),
+                    );
+                }
+                d.child(setting(
+                    "Style",
+                    "Choose how the launcher window looks. Liquid Glass bends what is behind it, Classic is one flat sheet.",
+                    looks,
+                    t,
+                ))
+            })
             .child(setting("Updates", "", self.render_updates(t, cx), t));
         let currency = self.state.currency.pinned.as_deref().unwrap_or("");
         let mut currencies = vec![(

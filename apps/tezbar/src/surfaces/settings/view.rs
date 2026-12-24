@@ -98,6 +98,7 @@ impl SettingsContent {
                         && value == "stdio")
             }
             Action::Theme(theme) => self.state.theme == *theme,
+            Action::Look(look) => self.state.look == *look,
             Action::UpdateChannel(channel) => self.update_channel == *channel,
             Action::Knowledge(knowledge::Operation::Depth(depth)) => self
                 .knowledge
@@ -136,6 +137,58 @@ impl SettingsContent {
                 Toggled::False
             })
             .when(selected, |d| d.bg(t.selected))
+    }
+    /// A choice shown as a picture over its name.
+    pub(super) fn tile(
+        &self,
+        label: &str,
+        action: Action,
+        picture: Div,
+        t: Tokens,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let selected = self.choice_selected(&action);
+        self.choice(label, action, t, cx)
+            .relative()
+            // The button writes its label itself; here that goes under the picture instead.
+            .text_size(px(0.))
+            .line_height(px(0.))
+            .p(px(0.))
+            .pb(px(4.))
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(4.))
+            .border_1()
+            .border_color(if selected { t.accent_strong } else { t.hairline })
+            .child(picture.flex_shrink_0())
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .line_height(px(16.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(label.to_owned()),
+            )
+            .when(selected, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .right(px(5.))
+                        .top(px(5.))
+                        .size(px(14.))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        // Reads on any picture, unlike a bare tick.
+                        .bg(t.accent)
+                        .text_size(px(9.))
+                        .line_height(px(14.))
+                        .text_color(white())
+                        .child("✓"),
+                )
+            })
     }
     pub(super) fn field_view(&self, id: &str) -> AnyElement {
         self.fields

@@ -6,7 +6,7 @@ use crate::surfaces::{
     settings::{EffectBarrier, SettingsEffect, SettingsStore},
 };
 use ::core::prelude::v1::test;
-use tezbar_ui_model::ui_state::{Theme, UiState};
+use tezbar_ui_model::ui_state::{Look, Theme, UiState};
 fn await_ui(
     rt: &tokio::runtime::Runtime,
     cx: &mut VisualTestContext,
@@ -62,6 +62,38 @@ fn settings_preferences_use_the_launcher_atomic_owner_and_retry_real_file_failur
     let saved: UiState = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     assert_eq!(saved.theme, Theme::Dark);
     assert_eq!(saved.currency.pinned.as_deref(), Some("KZT"));
+}
+#[gpui::test]
+fn the_chosen_look_is_saved_and_worn_at_once(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let f = backend();
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("ui-state-v1.json");
+    let store = SettingsStore::new(f.clone());
+    let (relay, _) = Relay::new();
+    let (view, cx) = cx.add_window_view(|w, cx| {
+        Launcher::with_adapter_and_settings(
+            Arc::new(Backend(f)),
+            relay,
+            Some(path.clone()),
+            Some(store),
+            w,
+            cx,
+        )
+    });
+    for look in [Look::Classic, Look::Glass] {
+        let write = view.update(cx, |v, cx| {
+            v.save_settings_ui(&SettingsEffect::Look(look), cx)
+        });
+        cx.update(|w, cx| {
+            view.update(cx, |v, cx| v.apply_look(w, cx));
+            // A test window has no glass to put on, whichever look is chosen.
+            assert!(!tezbar_ui::tokens::tokens(w).glass);
+        });
+        await_ui(&rt, cx, write).unwrap();
+        let saved: UiState = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved.look, look);
+    }
 }
 #[gpui::test]
 fn boot_gate_mounts_without_a_launcher_flash_and_finish_is_source_fenced(cx: &mut TestAppContext) {

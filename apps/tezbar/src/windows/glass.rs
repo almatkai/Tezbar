@@ -6,6 +6,8 @@
 //! The selection is a plain highlight at rest, so its row reads crisply; while it travels, a
 //! lens *above* the Metal view fades in and bends the text and icons it passes over.
 //!
+//! The user may prefer the regular sheet: [`Glass::remove`] gives the window back as it was.
+//!
 //! `Motion` holds every animated value and knows nothing about AppKit. Other platforms and
 //! older macOS versions get `None` from [`Glass::install`] and keep the regular sheet.
 use std::time::Instant;
@@ -359,6 +361,10 @@ pub struct Glass {
     /// A frame callback is already queued.
     pub ticking: bool,
 }
+/// Whether this system can draw Liquid Glass at all.
+pub fn available() -> bool {
+    native::available()
+}
 impl Glass {
     /// `None` where the system has no Liquid Glass.
     pub fn install(w: &gpui::Window) -> Option<Self> {
@@ -368,6 +374,9 @@ impl Glass {
             last: None,
             ticking: false,
         })
+    }
+    pub fn remove(self) {
+        self.scene.remove();
     }
     /// Without the sharp lens the selected row keeps a painted highlight.
     pub fn has_lens(&self) -> bool {
@@ -403,9 +412,15 @@ impl Glass {
 mod native {
     use super::{Frame, Rect};
     pub enum Scene {}
+    pub fn available() -> bool {
+        false
+    }
     impl Scene {
         pub fn install(_: &gpui::Window) -> Option<Self> {
             None
+        }
+        pub fn remove(self) {
+            match self {}
         }
         pub fn has_lens(&self) -> bool {
             match *self {}
@@ -462,6 +477,9 @@ mod native {
         lens: Option<Lens>,
         shown: Option<(Frame, Rect, NSSize)>,
         light: Option<bool>,
+        /// What the launcher window looked like before: its shadow and its title bar views.
+        shadow: Bool,
+        titlebar: Vec<Object>,
     }
     /// `under` and `over` are clipping views below and above the Metal view.
     struct Lens {
@@ -541,6 +559,10 @@ mod native {
             Retained::from_raw(view)
         }
     }
+    pub fn available() -> bool {
+        AnyClass::get(c"NSGlassEffectView").is_some()
+            && AnyClass::get(c"NSGlassEffectContainerView").is_some()
+    }
     impl Scene {
         pub fn install(w: &gpui::Window) -> Option<Self> {
             objc2::MainThreadMarker::new()?;
@@ -589,18 +611,22 @@ mod native {
                     let _: () = msg_send![&*mask[0], addSublayer: &**piece];
                 }
                 // The window's own shadow and rim trace its full rectangle, not the glass in it.
+                let shadow: Bool = msg_send![&*window, hasShadow];
                 let _: () = msg_send![&*window, setHasShadow: false];
                 // Said explicitly, clicks no longer fall through the transparent pixels.
                 let _: () = msg_send![&*window, setIgnoresMouseEvents: Bool::NO];
                 // The empty title bar next to it still draws a highlight along the top edge.
+                let mut titlebar = Vec::new();
                 let frame: *mut AnyObject = msg_send![&*content, superview];
                 if !frame.is_null() {
                     let views: Object = msg_send![frame, subviews];
                     let count: usize = msg_send![&*views, count];
                     for i in 0..count {
                         let view: *mut AnyObject = msg_send![&*views, objectAtIndex: i];
-                        if !std::ptr::eq(view, &*content) {
+                        let hidden: Bool = msg_send![view, isHidden];
+                        if !std::ptr::eq(view, &*content) && !hidden.as_bool() {
                             let _: () = msg_send![view, setHidden: Bool::YES];
+                            titlebar.extend(Retained::retain(view));
                         }
                     }
                 }
@@ -618,7 +644,27 @@ mod native {
                     lens,
                     shown: None,
                     light: None,
+                    shadow,
+                    titlebar,
                 })
+            }
+        }
+        /// Undoes `install` and whatever `apply` left on the Metal view.
+        pub fn remove(self) {
+            unsafe {
+                let _: () = msg_send![&*self.window, removeChildWindow: &*self.underlay];
+                let _: () = msg_send![&*self.underlay, close];
+                if let Some(lens) = &self.lens {
+                    let _: () = msg_send![&*lens.under, removeFromSuperview];
+                    let _: () = msg_send![&*lens.over, removeFromSuperview];
+                }
+                let _: () = msg_send![&*self.metal, setAlphaValue: 1f64];
+                let layer: *mut AnyObject = msg_send![&*self.metal, layer];
+                let _: () = msg_send![layer, setMask: std::ptr::null::<AnyObject>()];
+                for view in &self.titlebar {
+                    let _: () = msg_send![&**view, setHidden: Bool::NO];
+                }
+                let _: () = msg_send![&*self.window, setHasShadow: self.shadow];
             }
         }
         unsafe fn lens(

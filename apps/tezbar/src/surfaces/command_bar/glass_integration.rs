@@ -10,12 +10,33 @@ impl Integration {
         let glass = Glass::install(w)?;
         // Replaces GPUI's own window blur; the glass samples the desktop directly.
         w.set_background_appearance(WindowBackgroundAppearance::Transparent);
-        tokens::set_glass_window(w);
+        tokens::set_glass_window(Some(w));
         set_lens(glass.has_lens());
         Some(Self { glass })
     }
+    fn remove(self, w: &Window) {
+        self.glass.remove();
+        w.set_background_appearance(WindowBackgroundAppearance::Blurred);
+        tokens::set_glass_window(None);
+        set_lens(false);
+    }
 }
 impl Launcher {
+    /// Puts the glass on or takes it off, as the saved preference says.
+    pub(crate) fn apply_look(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let wanted = self.state.look == Look::Glass;
+        if wanted == self.glass.is_some() {
+            return;
+        }
+        match self.glass.take() {
+            Some(it) => it.remove(w),
+            None => self.glass = Integration::install(w),
+        }
+        if self.visible {
+            self.open_glass(w, cx);
+        }
+        cx.notify();
+    }
     pub(super) fn open_glass(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.mode_shift.reset();
         if let Some(it) = &mut self.glass {

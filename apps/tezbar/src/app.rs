@@ -1257,6 +1257,7 @@ impl Owner {
                     {
                         apply_theme(theme, cx);
                     }
+                    self.apply_look(cx);
                     self.m7 = m7::State::new(self.m7.store.clone());
                     self.start_core(cx);
                     self.mount_updater_after_recovery(cx);
@@ -1274,6 +1275,7 @@ impl Owner {
                     {
                         apply_theme(theme, cx);
                     }
+                    self.apply_look(cx);
                     self.m7 = m7::State::new(self.m7.store.clone());
                     self.start_core(cx);
                     self.mount_updater_after_recovery(cx);

@@ -1,10 +1,12 @@
 use gpui::{Hsla, Window, WindowAppearance, rgb, rgba};
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 static CHOICE: AtomicU8 = AtomicU8::new(0);
+const NO_WINDOW: u64 = u64::MAX;
 /// The one window whose sheet is drawn by the system as Liquid Glass.
-static GLASS_WINDOW: AtomicU64 = AtomicU64::new(u64::MAX);
-pub fn set_glass_window(w: &Window) {
-    GLASS_WINDOW.store(w.window_handle().window_id().as_u64(), Ordering::Relaxed);
+static GLASS_WINDOW: AtomicU64 = AtomicU64::new(NO_WINDOW);
+pub fn set_glass_window(w: Option<&Window>) {
+    let id = w.map_or(NO_WINDOW, |w| w.window_handle().window_id().as_u64());
+    GLASS_WINDOW.store(id, Ordering::Relaxed);
 }
 pub fn set(choice: &str) -> Result<(), String> {
     CHOICE.store(
