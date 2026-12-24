@@ -1,21 +1,21 @@
 {
-  "version": "0.3.0-beta.36",
+  "version": "0.3.0-beta.37",
   "channel": "beta",
   "appIdentifier": "com.tezbar.app",
-  "notes": "# Tezbar 0.3.0-beta.36\n\nYour saved terminals stay in the list. Type `>` and they are there by name; keep typing to narrow them by name, folder or last command. Before, the list could load and then vanish, leaving \"No saved terminal sessions yet\".\n\nOn Windows, a restored terminal opens in an ordinary folder path again, so `cmd` and tools such as `npm` run where you expect. Sessions you already saved are repaired the first time you open this version, and names you chose yourself are kept.\n\nThe terminal and AI chat do less work while text is arriving. Full-screen terminal programs repaint with fewer steps, and scrolling up to read earlier messages during an answer no longer jumps you back to the top.\n",
-  "pub_date": "2026-12-24T09:49:53.909Z",
+  "notes": "# Tezbar 0.3.0-beta.37\n\nExtensions work from the keyboard again. Press Enter as soon as a list opens and the first row opens; before, nothing happened in extensions that search on their own, such as Archives. After you click a row, Enter opens that row, and a double click opens it too.\n\nForms put the cursor in the first field, so you can type a password and press Enter without touching the mouse. If the password was wrong, the message appears at the field and you can type again.\n\nErrors now appear in a banner at the top, above the results, instead of the small line at the bottom. The banner is not a row, so the arrow keys skip it. It stays until you close it or run another command. Extensions also show their own explanation instead of \"Extension request failed. Try again.\"\n",
+  "pub_date": "2026-12-24T13:55:33.219Z",
   "platforms": {
     "darwin-aarch64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.36/Tezbar_0.3.0-beta.36_aarch64.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNElPd2dIeGpGL1Q5ZytjcGhMaGVZTXZSbk5hUDluUkxvSGVBU2lBYSt1Sm9WL0ZnVDVJSW1PdkxlR0wyWE9WVEhnTEdHS29yelZkV0hOazhLU0RLTWdVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk0OTQzCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzZfYWFyY2g2NC5hcHAudGFyLmd6CmRWbnVGZ0x2VzVDM2ppMERhTmtFSGZYUVY2VU5ZWE42U0dKb2Y5Z3BkSlNCUXBIOFNJa3VFK3VyNkkzeStiS0ZtTVRsWVUzVzgwd3dxYmNNTE9UV0RBPT0K"
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.37/Tezbar_0.3.0-beta.37_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEQvd3I0c1JHYitnOXo5VlhNNWg0ZjNFTFNkWXRVd2h0cURaWWZ5S2dNR0dYV29BN1Q1RlUyYmppVEFHTHJPN1JBSVF3TWxvblRlSis4bU9DUFVpaFFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTE1ODAwCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzdfYWFyY2g2NC5hcHAudGFyLmd6CjJ1TTJiUmN3R1lXNHNMejc1c0Npc3Q4NHdVRDBhRytxWENuWTNHQTBLZ1RUZnpCRnhXV3hVRTB0cm5LUjl5U0hkQlNBeC91MzBaT05uU3FaeW1RTUNRPT0K"
     },
     "windows-x86_64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.36/Tezbar_0.3.0-beta.36_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEROZGdTVm82LzZnMmFoLzY4c2toNjZFZE50aUpxdG80MmRhOVY1U1NWY1pJU29XaS94U1ZZU1Fka0VoTlVtNzFYUXJJRFpjQzdrbDU2NlA1VS9aeEFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk0MTY1CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzZfeDY0LXNldHVwLmV4ZQpWOEpvM3NDVWhvTm1HRTlOQ0F6UlhNSEpKMXEyZ0xpWVBsTmpNcDlqZ2orQmZWa0JGMlJISHJvdERLMHNiZGI0MFZKbXJ0a1FNTWNwQ0ZIUEVyYVVDQT09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.37/Tezbar_0.3.0-beta.37_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNE9mNEFidTNkMzZocmhyQnFqaGVqMm1zQ3B1V01YbElTYVFPNmNmMStSRmI1RkpuS0doa3htUm5GSk8wT2VjYW9KWTQvQk16SVpkUmtPSnR1a09MSGdvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTE2MTU4CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzdfeDY0LXNldHVwLmV4ZQpHUlcvbTNKakdOanhQMUg5MXhzSE13MXRsYlc0V1o1UnhaK0l5LzcrV3pYS256RHl4MzIxenBVbEZQZTBxVWxVOHZHUUp0d2lMUmtjNVcxMFk4RGFBQT09Cg=="
     },
     "windows-x86_64-nsis": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.36/Tezbar_0.3.0-beta.36_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEROZGdTVm82LzZnMmFoLzY4c2toNjZFZE50aUpxdG80MmRhOVY1U1NWY1pJU29XaS94U1ZZU1Fka0VoTlVtNzFYUXJJRFpjQzdrbDU2NlA1VS9aeEFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDk0MTY1CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzZfeDY0LXNldHVwLmV4ZQpWOEpvM3NDVWhvTm1HRTlOQ0F6UlhNSEpKMXEyZ0xpWVBsTmpNcDlqZ2orQmZWa0JGMlJISHJvdERLMHNiZGI0MFZKbXJ0a1FNTWNwQ0ZIUEVyYVVDQT09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.37/Tezbar_0.3.0-beta.37_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNE9mNEFidTNkMzZocmhyQnFqaGVqMm1zQ3B1V01YbElTYVFPNmNmMStSRmI1RkpuS0doa3htUm5GSk8wT2VjYW9KWTQvQk16SVpkUmtPSnR1a09MSGdvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTE2MTU4CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzdfeDY0LXNldHVwLmV4ZQpHUlcvbTNKakdOanhQMUg5MXhzSE13MXRsYlc0V1o1UnhaK0l5LzcrV3pYS256RHl4MzIxenBVbEZQZTBxVWxVOHZHUUp0d2lMUmtjNVcxMFk4RGFBQT09Cg=="
     }
   }
 }
