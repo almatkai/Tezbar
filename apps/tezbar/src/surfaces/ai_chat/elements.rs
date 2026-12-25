@@ -227,6 +227,9 @@ pub(super) fn alert(
     text: impl Into<SharedString>,
     t: Tokens,
 ) -> Stateful<Div> {
+    if t.glass {
+        return glass_alert(id, text.into(), t);
+    }
     div()
         .id(id)
         .role(Role::Alert)
@@ -250,6 +253,98 @@ pub(super) fn alert(
         .child(div().flex_1().min_w_0().child(text.into()))
 }
 
+/// What the user wrote lies on glass of the accent colour, lit from above.
+pub(super) fn own_words(d: Div, t: Tokens) -> Div {
+    let (top, bottom, rim) = if t.light {
+        (0.22, 0.14, 0.7)
+    } else {
+        (0.62, 0.42, 0.18)
+    };
+    d.border_color(white().opacity(rim)).bg(linear_gradient(
+        180.,
+        linear_color_stop(t.accent_strong.opacity(top), 0.),
+        linear_color_stop(t.accent_strong.opacity(bottom), 1.),
+    ))
+}
+/// The first sentence of a failure is its headline; what to do about it follows below.
+fn headline(text: &str) -> (&str, &str) {
+    let text = text.trim();
+    text.match_indices(". ")
+        .find(|(at, _)| text[at + 2..].starts_with(char::is_uppercase))
+        .filter(|(at, _)| *at <= 90 && !text[..*at].contains('\n'))
+        .map_or((text, ""), |(at, _)| (&text[..at], text[at + 2..].trim()))
+}
+/// A card of the same glass as the composer. Only the round sign is red, so that the words
+/// stay easy to read.
+fn glass_alert(id: impl Into<ElementId>, text: SharedString, t: Tokens) -> Stateful<Div> {
+    let (title, detail) = headline(&text);
+    let sign = 28. * t.zoom;
+    div()
+        .id(id)
+        .role(Role::Alert)
+        .aria_label(text.clone())
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_x(px(11. * t.zoom))
+        .gap_y(px(8. * t.zoom))
+        .px(px(12. * t.zoom))
+        .py(px(10. * t.zoom))
+        .rounded(px(18. * t.zoom))
+        .border_1()
+        .border_color(t.hairline)
+        .bg(t.field)
+        .child(
+            div()
+                .size(px(sign))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(linear_gradient(
+                    180.,
+                    linear_color_stop(rgb(0xf87171), 0.),
+                    linear_color_stop(rgb(0xdc2626), 1.),
+                ))
+                .child(
+                    svg()
+                        .data(
+                            br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="3" stroke-linecap="round"><path d="M12 5v8.5M12 18.9v.1"/></svg>"#
+                                .as_slice(),
+                        )
+                        .size(px(sign * 0.62))
+                        .text_color(white()),
+                ),
+        )
+        .child(
+            div()
+                .flex_1()
+                // Narrower than this the buttons go to the next line.
+                .min_w(px(180. * t.zoom))
+                .flex()
+                .flex_col()
+                .gap(px(1. * t.zoom))
+                .child(
+                    div()
+                        .text_size(px(13. * t.zoom))
+                        .line_height(relative(1.4))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(t.text1)
+                        .child(title.to_owned()),
+                )
+                .when(!detail.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .text_size(px(12. * t.zoom))
+                            .line_height(relative(1.45))
+                            .text_color(t.text3)
+                            .child(detail.to_owned()),
+                    )
+                }),
+        )
+}
+
 pub(super) fn duration(ms: u64) -> String {
     if ms < 1000 {
         format!("{ms} ms")
@@ -257,5 +352,28 @@ pub(super) fn duration(ms: u64) -> String {
         format!("{:.1}s", ms as f32 / 1000.)
     } else {
         format!("{}m {}s", ms / 60_000, (ms % 60_000) / 1000)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[::core::prelude::v1::test]
+    fn the_first_sentence_of_a_failure_is_its_headline() {
+        for (text, title, detail) in [
+            (
+                "Quota reached on all accounts. Try later.",
+                "Quota reached on all accounts",
+                "Try later.",
+            ),
+            ("Stopped by you.", "Stopped by you.", ""),
+            ("gpt 5.1 e.g. mini is off", "gpt 5.1 e.g. mini is off", ""),
+            (
+                "Сбой сети. Попробуй ещё раз.",
+                "Сбой сети",
+                "Попробуй ещё раз.",
+            ),
+        ] {
+            assert_eq!(super::headline(text), (title, detail));
+        }
     }
 }

@@ -839,6 +839,23 @@ fn vault_opened_from_search_selects_the_requested_item(cx: &mut TestAppContext) 
         assert_eq!(v.vault.selected, 1, "The requested row is the selected row");
         assert_eq!(v.vault.detail.as_ref().map(|d| d.id.as_str()), Some("second"));
     });
+    // Hidden or shown, the secret is level with its buttons.
+    for glass in [false, true] {
+        for (revealed, secret) in [(false, "vault-dots"), (true, "vault-value")] {
+            cx.update(|w, cx| {
+                tezbar_ui::tokens::set_glass_window(glass.then_some(&*w));
+                view.update(cx, |v, cx| {
+                    v.vault.revealed = revealed;
+                    cx.notify();
+                })
+            });
+            cx.run_until_parked();
+            let secret = cx.debug_bounds(secret).expect(secret).center().y;
+            let button = cx.debug_bounds("Copy").expect("Copy").center().y;
+            assert!((secret - button).abs() < px(0.6), "{glass} {revealed}: {secret} / {button}");
+        }
+    }
+    cx.update(|_, _| tezbar_ui::tokens::set_glass_window(None));
 }
 #[gpui::test]
 fn vault_locked_screen_hides_browsing_and_unlock_restores_it(cx: &mut TestAppContext) {

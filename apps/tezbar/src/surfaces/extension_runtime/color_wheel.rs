@@ -5,6 +5,7 @@ use std::{
     rc::Rc,
     sync::Arc,
 };
+use tezbar_ui::tokens::Tokens;
 use tezbar_core::instant::color::{ColorFormatRow, Rgba, Source, build_color_format_rows};
 
 pub(super) fn legacy(n: &Node) -> bool {
@@ -84,6 +85,41 @@ fn hsv(h: f32, s: f32, v: f32, a: f32) -> Hsla {
     )
     .into()
 }
+/// What the pointer holds while its button is down.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Grab {
+    Wheel,
+    Bar(usize),
+}
+/// Where the bars of hue, saturation, brightness and opacity were painted.
+pub(super) type BarBounds = Rc<Cell<[Option<Bounds<Pixels>>; 4]>>;
+/// The form fields of the wheel, in the order of its values, with their highest whole number.
+pub(super) const FIELDS: [(&str, f64); 4] = [
+    ("hue", 359.),
+    ("saturation", 100.),
+    ("value", 100.),
+    ("alpha", 100.),
+];
+const BEAD: f32 = 20.;
+/// The value of a bar for a pointer `x` from its left edge. The bead stays inside the bar.
+pub(super) fn bar_value(x: f32, width: f32, bead: f32, max: f64) -> f64 {
+    let room = (width - bead).max(1.);
+    (((x - bead / 2.) / room).clamp(0., 1.) as f64 * max).round()
+}
+/// A drop of the picked colour in a white ring over a soft shadow.
+fn paint_bead(w: &mut Window, at: Point<Pixels>, d: f32, ring: f32, color: Hsla) {
+    let dot = |d: f32| Bounds::new(at - point(px(d / 2.), px(d / 2.)), size(px(d), px(d)));
+    for (d, color, ring) in [(d + 4., rgba(0x00000033).into(), 0.), (d, color, ring)] {
+        w.paint_quad(quad(
+            dot(d),
+            px(d / 2.),
+            color,
+            px(ring),
+            if ring > 0. { white() } else { transparent_black() },
+            Default::default(),
+        ));
+    }
+}
 /// (device diameter, brightness ×10, texture). One live texture per view.
 pub(super) type WheelImage = Rc<RefCell<Option<(u32, u32, Arc<RenderImage>)>>>;
 pub(super) fn new_image() -> WheelImage {
@@ -110,7 +146,7 @@ pub(super) fn wheel_pixels(diameter: u32, v: f32) -> image::RgbaImage {
     buffer
 }
 impl RuntimeView {
-    pub(super) fn wheel(&self, diameter: f32, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn wheel(&self, diameter: f32, t: Tokens, cx: &mut Context<Self>) -> AnyElement {
         let values = self.wheel_values();
         let bounds = self.wheel_bounds.clone();
         let paint_bounds = bounds.clone();
@@ -130,7 +166,9 @@ impl RuntimeView {
             .on_mouse_down(MouseButton::Left, move |e, w, cx| {
                 let _ = owner.update(cx, |v, cx| {
                     // Only a press on the disc starts a drag; the square's corners are inert.
-                    v.wheel_drag = v.wheel_pointer(e.position, false, w, cx);
+                    v.wheel_drag = v
+                        .wheel_pointer(e.position, false, w, cx)
+                        .then_some(Grab::Wheel);
                 });
             })
             .on_key_down(move |e, w, cx| {
@@ -161,19 +199,21 @@ impl RuntimeView {
                                 return;
                             }
                             let _ = drag.update(cx, |v, cx| {
-                                if !v.wheel_drag {
+                                let Some(grab) = v.wheel_drag else {
                                     return;
-                                }
-                                if e.pressed_button == Some(MouseButton::Left) {
-                                    v.wheel_pointer(e.position, true, w, cx);
+                                };
+                                if e.pressed_button != Some(MouseButton::Left) {
+                                    v.wheel_drag = None;
+                                } else if let Grab::Bar(index) = grab {
+                                    v.bar_pointer(index, e.position, w, cx);
                                 } else {
-                                    v.wheel_drag = false;
+                                    v.wheel_pointer(e.position, true, w, cx);
                                 }
                             });
                         });
                         w.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
                             if phase == DispatchPhase::Bubble && e.button == MouseButton::Left {
-                                let _ = up.update(cx, |v, _| v.wheel_drag = false);
+                                let _ = up.update(cx, |v, _| v.wheel_drag = None);
                             }
                         });
                         let center = b.center();
@@ -209,33 +249,114 @@ impl RuntimeView {
                         let angle = values[0] as f32 * std::f32::consts::PI / 180.;
                         let r = radius * values[1] as f32 / 100.;
                         let at = center + point(px(r * angle.sin()), px(-r * angle.cos()));
-                        let dot = |d: f32| Bounds::new(at - point(px(d / 2.), px(d / 2.)), size(px(d), px(d)));
-                        w.paint_quad(quad(
-                            dot(20.),
-                            px(10.),
-                            rgba(0x00000033),
-                            px(0.),
-                            transparent_black(),
-                            Default::default(),
-                        ));
-                        w.paint_quad(quad(
-                            dot(16.),
-                            px(8.),
-                            hsv(
-                                values[0] as f32,
-                                values[1] as f32 / 100.,
-                                values[2] as f32 / 100.,
-                                1.,
-                            ),
-                            px(2.5),
-                            white(),
-                            Default::default(),
-                        ));
+                        let (d, ring) = if t.glass { (BEAD * t.zoom, 3.) } else { (16., 2.5) };
+                        paint_bead(w, at, d, ring, swatch(values));
                     },
                 )
                 .size_full(),
             )
             .into_any_element()
+    }
+    /// One value of the colour as a bar painted with every colour it leads to. A drag that
+    /// starts on it is followed by the listeners of the wheel, which is always beside it.
+    pub(super) fn bar(&self, index: usize, t: Tokens, cx: &mut Context<Self>) -> AnyElement {
+        let values = self.wheel_values();
+        let (id, max) = FIELDS[index];
+        let part = (values[index] / max).clamp(0., 1.) as f32;
+        let bars = self.wheel_bars.clone();
+        let owner = cx.entity().downgrade();
+        let keys = owner.clone();
+        let step = move |v: &mut Self, by: f64, w: &mut Window, cx: &mut Context<Self>| {
+            let mut values = v.wheel_values();
+            values[index] = (values[index] + by).clamp(0., max);
+            v.wheel_update(values, w, cx);
+        };
+        div()
+            .id(format!("wheel-bar-{id}"))
+            .debug_selector(move || format!("wheel-bar-{id}"))
+            .role(Role::Slider)
+            .aria_label(["Hue", "Saturation", "Brightness", "Opacity"][index])
+            .aria_value(values[index].round().to_string())
+            .tab_index(0)
+            .flex_1()
+            .min_w_0()
+            .h(px((BEAD + 4.) * t.zoom))
+            .rounded_full()
+            .focus_visible(move |d| d.bg(t.selected))
+            .cursor_pointer()
+            .on_mouse_down(MouseButton::Left, move |e, w, cx| {
+                let _ = owner.update(cx, |v, cx| {
+                    v.wheel_drag = Some(Grab::Bar(index));
+                    v.bar_pointer(index, e.position, w, cx);
+                });
+            })
+            .on_key_down(move |e, w, cx| {
+                let by = match e.keystroke.key.as_str() {
+                    "left" | "down" => -1.,
+                    "right" | "up" => 1.,
+                    _ => return,
+                };
+                let by = if e.keystroke.modifiers.shift { by * 10. } else { by };
+                let _ = keys.update(cx, |v, cx| step(v, by, w, cx));
+                cx.stop_propagation();
+            })
+            .child(
+                canvas(
+                    move |b, _, _| {
+                        let mut all = bars.get();
+                        all[index] = Some(b);
+                        bars.set(all);
+                    },
+                    move |b, _, w, _| paint_bar(w, b, index, part, values, t),
+                )
+                .size_full(),
+            )
+            .into_any_element()
+    }
+    fn bar_pointer(
+        &mut self,
+        index: usize,
+        p: Point<Pixels>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(b) = self.wheel_bars.get()[index] else {
+            return;
+        };
+        let bead = BEAD * tezbar_ui::tokens::tokens(w).zoom;
+        let mut values = self.wheel_values();
+        let value = bar_value(
+            f32::from(p.x - b.left()),
+            f32::from(b.size.width),
+            bead,
+            FIELDS[index].1,
+        );
+        if values[index] != value {
+            values[index] = value;
+            self.wheel_update(values, w, cx);
+        }
+    }
+    /// The colour with a field of the native wheel changed, if that is a number it can take.
+    pub(super) fn typed_wheel(&self, id: &str, value: &Value) -> Option<[f64; 4]> {
+        let root = &self.session.as_ref()?.root;
+        root.props.get("nativeColorWheel")?["changeActionId"].as_str()?;
+        let index = FIELDS.iter().position(|(field, _)| *field == id)?;
+        let text = value.as_str()?;
+        let number: f64 = text.parse().ok()?;
+        // Only what reads back the same: "5." and "05" are still being typed.
+        if !(0. ..=FIELDS[index].1).contains(&number) || number.to_string() != text {
+            return None;
+        }
+        let mut values = self.wheel_values();
+        values[index] = number;
+        Some(values)
+    }
+    /// Whether the form has exactly what the bars show, so that they can take its place.
+    pub(super) fn has_bars(&self) -> bool {
+        self.session.as_ref().is_some_and(|s| {
+            s.root.props.contains_key("nativeColorWheel")
+                && FIELDS.iter().all(|(id, _)| self.fields.contains_key(*id))
+        })
     }
     pub(super) fn wheel_values(&self) -> [f64; 4] {
         let Some(s) = &self.session else {
@@ -250,7 +371,7 @@ impl RuntimeView {
                     .props
                     .get("nativeColorWheel")
                     .and_then(|v| v[key].as_f64())
-                    .unwrap_or(if key == "alpha" { 1. } else { 100. })
+                    .unwrap_or(100.)
             })
         })
     }
@@ -283,7 +404,11 @@ impl RuntimeView {
         true
     }
     pub(super) fn color_formats(&self) -> Vec<ColorFormatRow> {
-        let [h, s, v, a] = self.wheel_values();
+        let [h, s, v, mut a] = self.wheel_values();
+        // The native wheel gives opacity in per cent, the legacy one as a part of 1.
+        if self.session.as_ref().is_some_and(|s| !legacy(&s.root)) {
+            a /= 100.;
+        }
         let c = v / 100. * s / 100.;
         let x = c * (1. - ((h / 60.) % 2. - 1.).abs());
         let m = v / 100. - c;
@@ -348,6 +473,88 @@ pub(super) fn wheel_coordinates(x: f32, y: f32, radius: f32, clamp: bool) -> Opt
     let hue = (x.atan2(-y).to_degrees().round() + 360.) % 360.;
     let saturation = (distance / radius * 100.).min(100.).round();
     Some((hue as f64, saturation as f64))
+}
+fn paint_bar(
+    w: &mut Window,
+    b: Bounds<Pixels>,
+    index: usize,
+    part: f32,
+    values: [f64; 4],
+    t: Tokens,
+) {
+    let height = px(12. * t.zoom);
+    let track = Bounds::new(
+        point(b.left(), b.center().y - height / 2.),
+        size(b.size.width, height),
+    );
+    let color = swatch(values);
+    let (hue, saturation, value) = (
+        values[0] as f32,
+        values[1] as f32 / 100.,
+        values[2] as f32 / 100.,
+    );
+    // Dark colours would hide what saturation does.
+    let shown = value.max(0.45);
+    let stops: Vec<Hsla> = match index {
+        0 => (0..=6).map(|i| hsv(i as f32 * 60., 1., 1., 1.)).collect(),
+        1 => vec![hsv(hue, 0., shown, 1.), hsv(hue, 1., shown, 1.)],
+        2 => vec![rgb(0x000000).into(), hsv(hue, saturation, 1., 1.)],
+        _ => vec![Hsla { a: 0., ..color }, color],
+    };
+    if index == 3 {
+        // The chequer every opacity control lies on.
+        w.paint_quad(fill(track, white().opacity(0.85)).corner_radii(height / 2.));
+        let side = height / 3.;
+        let columns = ((track.size.width - height) / side) as usize;
+        for column in 0..columns {
+            for row in (column % 2..3).step_by(2) {
+                let at = track.origin
+                    + point(height / 2. + side * column as f32, side * row as f32);
+                w.paint_quad(fill(Bounds::new(at, size(side, side)), black().opacity(0.22)));
+            }
+        }
+    }
+    let parts = stops.len() - 1;
+    let length = track.size.width / parts as f32;
+    for (i, pair) in stops.windows(2).enumerate() {
+        let r = |edge: bool| if edge { height / 2. } else { px(0.) };
+        let (first, last) = (r(i == 0), r(i + 1 == parts));
+        w.paint_quad(
+            fill(
+                Bounds::new(
+                    track.origin + point(length * i as f32, px(0.)),
+                    size(length, height),
+                ),
+                linear_gradient(
+                    90.,
+                    linear_color_stop(pair[0], 0.),
+                    linear_color_stop(pair[1], 1.),
+                ),
+            )
+            .corner_radii(Corners {
+                top_left: first,
+                bottom_left: first,
+                top_right: last,
+                bottom_right: last,
+            }),
+        );
+    }
+    w.paint_quad(quad(
+        track,
+        height / 2.,
+        transparent_black(),
+        px(1.),
+        if t.light { black().opacity(0.14) } else { white().opacity(0.22) },
+        Default::default(),
+    ));
+    let bead = BEAD * t.zoom;
+    let x = bead / 2. + part * (f32::from(b.size.width) - bead).max(0.);
+    let color = match index {
+        0 => hsv(hue, 1., 1., 1.),
+        1 => hsv(hue, saturation, shown, 1.),
+        _ => color,
+    };
+    paint_bead(w, point(b.left() + px(x), b.center().y), bead, 3., color);
 }
 /// Swatch colour for the current wheel values (alpha ignored).
 pub(super) fn swatch([h, s, v, _]: [f64; 4]) -> Hsla {

@@ -85,7 +85,7 @@ impl SessionsPanel {
         }
     }
 }
-fn session_age(at: u64) -> String {
+pub(crate) fn session_age(at: u64) -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()

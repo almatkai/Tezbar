@@ -144,6 +144,35 @@ fn enter_opens_a_row_that_was_clicked_and_a_double_click_opens_it(cx: &mut TestA
 }
 
 #[gpui::test]
+fn on_glass_a_locked_archive_asks_only_for_the_password(cx: &mut TestAppContext) {
+    let wrong = password("password-1", Some("That password did not work. Try again."));
+    let (rt, script, view, cx) = open(cx, vec![password("password-0", None), wrong]);
+    cx.update(|w, _| tezbar_ui::tokens::set_glass_window(Some(w)));
+    cx.simulate_keystrokes("enter");
+    settle(&rt, cx);
+    assert!(cx.debug_bounds("extension-lock").is_some());
+    cx.simulate_input("wrong");
+    let masked = |cx: &mut VisualTestContext, field: &str| {
+        view.read_with(cx, |v, cx| v.fields[field].input.read(cx).options.password)
+    };
+    assert!(masked(cx, "password-0"));
+    let eye = cx.debug_bounds("show-password").unwrap().center();
+    cx.simulate_click(eye, Modifiers::default());
+    settle(&rt, cx);
+    assert!(!masked(cx, "password-0"), "the eye shows what is typed");
+    assert_eq!(
+        view.read_with(cx, |v, cx| v.fields["password-0"].input.read(cx).content.to_string()),
+        "wrong"
+    );
+    cx.update(|w, cx| view.update(cx, |v, cx| v.event(UiEvent::Primary, w, cx)));
+    settle(&rt, cx);
+    assert_eq!(actions(&script), ["open-am", "unlock"]);
+    // The next question starts hidden again.
+    assert!(cx.debug_bounds("extension-lock").is_some());
+    assert!(masked(cx, "password-1"));
+}
+
+#[gpui::test]
 fn password_can_be_typed_and_retried_without_the_mouse(cx: &mut TestAppContext) {
     let (rt, script, view, cx) = open(
         cx,

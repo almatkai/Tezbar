@@ -909,6 +909,85 @@ fn dragging_a_result_onto_the_rail_pins_it_at_the_drop_line(cx: &mut TestAppCont
 }
 
 #[gpui::test]
+fn on_glass_a_held_pin_follows_the_pointer_into_the_trash(cx: &mut TestAppContext) {
+    let _rt = runtime(cx);
+    let adapter = Arc::new(Fixture::default());
+    let (relay, _rx) = Relay::new();
+    let (view, cx) =
+        cx.add_window_view(|w, cx| Launcher::with_adapter(adapter.clone(), relay, None, w, cx));
+    cx.update(|w, _| tokens::set_glass_window(Some(w)));
+    view.update(cx, |v, cx| {
+        let a = Row::command("a", "First");
+        let b = Row::command("b", "Second");
+        seed(v, vec![a.clone(), b.clone()]);
+        v.model.input.clear();
+        ui_state::insert_pin(&mut v.state.pins, &a, None);
+        ui_state::insert_pin(&mut v.state.pins, &b, None);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let left = Some(MouseButton::Left);
+    let start = cx.debug_bounds("pin-0").unwrap().center();
+    assert!(cx.debug_bounds("pin-held").is_none());
+    cx.simulate_mouse_down(start, MouseButton::Left, Modifiers::default());
+    let aside = start + point(px(90.), px(60.));
+    cx.simulate_mouse_move(aside, left, Modifiers::default());
+    cx.run_until_parked();
+    let held = cx.debug_bounds("pin-held").expect("the pin is in the hand");
+    assert!((held.center().x - aside.x).abs() < px(1.) && (held.center().y - aside.y).abs() < px(1.));
+    let trash = cx.debug_bounds("pin-unpin-target").expect("trash while dragging");
+    cx.simulate_mouse_move(trash.center(), left, Modifiers::default());
+    cx.run_until_parked();
+    let falling = cx.debug_bounds("pin-held").unwrap();
+    assert!(falling.size.width < held.size.width, "about to fall in");
+    // The drop swells, the target does not move away from the pointer.
+    assert_eq!(cx.debug_bounds("pin-unpin-target").unwrap(), trash);
+    cx.simulate_mouse_up(trash.center(), MouseButton::Left, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(
+        view.read_with(cx, |v, _| v.state.pins.iter().map(|p| p.id.clone()).collect::<Vec<_>>()),
+        ["command:b"]
+    );
+    assert!(cx.debug_bounds("pin-held").is_none());
+    cx.update(|_, _| tokens::set_glass_window(None));
+}
+
+#[gpui::test]
+fn pin_tooltip_stays_beside_the_rail_with_a_small_key(cx: &mut TestAppContext) {
+    let _rt = runtime(cx);
+    let adapter = Arc::new(Fixture::default());
+    let (relay, _rx) = Relay::new();
+    let (view, cx) =
+        cx.add_window_view(|w, cx| Launcher::with_adapter(adapter.clone(), relay, None, w, cx));
+    view.update(cx, |v, cx| {
+        let mut a = Row::command("a", "Clipboard History");
+        a.subtitle = "Browse everything you have copied".into();
+        let b = Row::command("b", "Second");
+        seed(v, vec![a.clone(), b.clone()]);
+        v.model.input.clear();
+        ui_state::insert_pin(&mut v.state.pins, &a, None);
+        ui_state::insert_pin(&mut v.state.pins, &b, None);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let pin = cx.debug_bounds("pin-0").unwrap();
+    // Wherever the pointer is on the pin, the tooltip is at the same place next to it.
+    for pointer in [pin.center(), pin.origin + point(px(3.), px(30.))] {
+        cx.simulate_mouse_move(point(px(300.), px(5.)), None, Modifiers::default());
+        cx.run_until_parked();
+        cx.simulate_mouse_move(pointer, None, Modifiers::default());
+        cx.executor().advance_clock(Duration::from_millis(600));
+        cx.run_until_parked();
+        let tooltip = cx.debug_bounds("pin-tooltip").expect("tooltip");
+        let key = cx.debug_bounds("pin-tooltip-key").unwrap();
+        assert!(tooltip.left() > pin.right(), "{tooltip:?} covers {pin:?}");
+        assert!((tooltip.top() - pin.top()).abs() < px(2.), "{tooltip:?} beside {pin:?}");
+        assert!(key.size.width < px(50.), "stretched: {key:?}");
+        assert!(key.left() - tooltip.left() < px(12.));
+    }
+}
+
+#[gpui::test]
 fn starting_core_preserves_latest_text_and_searches_once_when_ready(cx: &mut TestAppContext) {
     let rt = runtime(cx);
     let adapter = Arc::new(Loopback::default());

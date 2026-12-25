@@ -13,27 +13,155 @@ struct PinTooltip {
     title: String,
     subtitle: String,
     slot: usize,
+    /// From the pointer to the corner beside the pin, so that no other pin is covered.
+    offset: Point<Pixels>,
 }
 impl Render for PinTooltip {
     fn render(&mut self, w: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let t = tokens::tokens(w);
-        controls::popover("pin-tooltip", self.title.clone(), t)
-            .role(Role::Tooltip)
-            .p(px(8. * t.zoom))
-            .max_w(px(340. * t.zoom))
-            .text_size(px(12. * t.zoom))
-            .text_color(t.text1)
+        let key = controls::keycap(format!("⌥{}", ui_state::slot_key(self.slot)), t)
+            .debug_selector(|| "pin-tooltip-key".into())
+            .flex_shrink_0()
+            .h(px(22. * t.zoom))
+            .px(px(8. * t.zoom))
+            .rounded(px(t.capsule(6.)))
+            .line_height(px(22. * t.zoom))
+            .text_size(px(11. * t.zoom))
+            .text_color(t.text2);
+        let text = div()
+            .min_w_0()
             .child(div().child(self.title.clone()))
             .when(!self.subtitle.is_empty(), |d| {
                 d.child(div().text_color(t.text3).child(self.subtitle.clone()))
-            })
-            .child(controls::keycap(
-                format!("⌥{}", ui_state::slot_key(self.slot)),
-                t,
-            ))
+            });
+        let popover = controls::popover("pin-tooltip", self.title.clone(), t)
+            .debug_selector(|| "pin-tooltip".into())
+            .role(Role::Tooltip)
+            .flex()
+            .items_center()
+            .gap(px(10. * t.zoom))
+            .p(px(9. * t.zoom))
+            .pr(px(14. * t.zoom))
+            .max_w(px(420. * t.zoom))
+            .text_size(px(12. * t.zoom))
+            .text_color(t.text1)
+            .child(key)
+            .child(text);
+        div()
+            .flex()
+            .pl(self.offset.x)
+            .child(popover.mt(self.offset.y))
     }
 }
+/// Where a held pin is thrown away: a drop of glass at the foot of the rail. With the pin above
+/// it, it swells, turns red and opens its lid.
+fn trash(
+    open: bool,
+    bounds: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
+    t: tokens::Tokens,
+    cx: &App,
+) -> Div {
+    const SHUT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -4 28 28" fill="none" stroke="black" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M10 11v6M14 11v6"/></svg>"#;
+    const OPEN: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -4 28 28" fill="none" stroke="black" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path transform="rotate(-16 3 6) translate(0 -1.5)" d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 8v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V8M10 12v5M14 12v5"/></svg>"#;
+    const RED: u32 = 0xef4444;
+    let edge = move |open: bool| if open { 34. } else { 28. } * t.zoom;
+    let glass = move |edge: f32| {
+        icons::disc(if open { RED } else { 0x71717a }, edge, t)
+            .map(|d| {
+                if open {
+                    // Dense enough to warn on any wallpaper.
+                    d.bg(linear_gradient(
+                        180.,
+                        linear_color_stop(rgb(0xf87171), 0.),
+                        linear_color_stop(rgb(0xdc2626), 1.),
+                    ))
+                } else {
+                    d.opacity(0.85)
+                }
+            })
+            .child(
+                svg()
+                    .data(if open { OPEN } else { SHUT })
+                    .size(px(edge * 0.6))
+                    .text_color(if open { white() } else { t.text2 }),
+            )
+    };
+    div()
+        .debug_selector(|| "pin-unpin-target".into())
+        .relative()
+        .mt(px(4. * t.zoom))
+        // The size of a pin, however large the drop in it is.
+        .size(px(36. * t.zoom))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            canvas(|_, _, _| (), move |b, _, _, _| bounds.set(Some(b)))
+                .absolute()
+                .size_full(),
+        )
+        .child(if cx.reduce_motion() {
+            glass(edge(open)).into_any_element()
+        } else {
+            div()
+                .with_animation(
+                    if open { "trash-open" } else { "trash-shut" },
+                    Animation::new(std::time::Duration::from_millis(180))
+                        .with_easing(ease_out_quint()),
+                    move |d, part| {
+                        let from = edge(!open);
+                        d.child(glass(from + (edge(open) - from) * part))
+                    },
+                )
+                .into_any_element()
+        })
+}
 impl Launcher {
+    /// What is being dragged, under the pointer. The trash draws it over its mouth, smaller.
+    fn held(
+        &self,
+        trash: Option<Bounds<Pixels>>,
+        t: tokens::Tokens,
+        w: &Window,
+    ) -> Option<AnyElement> {
+        let drag = self.drag.as_ref().filter(|drag| drag.active && t.glass)?;
+        let row = match &drag.source {
+            DragSource::Result(row) => row.clone(),
+            DragSource::Pin => {
+                presentation::pinned_row(self.state.pins.iter().find(|p| p.id == drag.id)?)
+            }
+        };
+        let pointer = w.mouse_position();
+        let mouth = trash
+            .filter(|trash| drag.unpin && trash.contains(&pointer))
+            .map(|trash| point(trash.center().x, trash.top() - px(9. * t.zoom)));
+        let edge = if mouth.is_some() { 18. } else { 26. } * t.zoom;
+        let icon = match self.icons.get(&row.id) {
+            Some(image) => img(image.clone()).size(px(edge)).into_any_element(),
+            None => icons::tile(&row, edge, t).into_any_element(),
+        };
+        let at = mouth.unwrap_or(pointer) - point(px(edge / 2.), px(edge / 2.));
+        Some(
+            deferred(
+                anchored().position(at).child(
+                    div()
+                        .debug_selector(|| "pin-held".into())
+                        .size(px(edge))
+                        .rounded_full()
+                        .shadow(vec![BoxShadow {
+                            color: black().opacity(0.35),
+                            offset: point(px(0.), px(4. * t.zoom)),
+                            blur_radius: px(10. * t.zoom),
+                            spread_radius: px(0.),
+                            inset: false,
+                        }])
+                        .child(icon),
+                ),
+            )
+            .into_any_element(),
+        )
+    }
     fn selected(&self) -> Option<Row> {
         self.model
             .session
@@ -2138,7 +2266,7 @@ impl Launcher {
         .size_full();
         // Geometry is repainted every frame; stale bounds must not survive a hidden rail.
         self.pin_bounds.set(None);
-        self.trash_bounds.set(None);
+        let trash_was = self.trash_bounds.take();
         *self.pin_item_bounds.borrow_mut() = vec![None; self.state.pins.len()];
         let accent: Hsla = rgb(0x5b5ef0).into();
         let dragging_pin = self
@@ -2177,7 +2305,7 @@ impl Launcher {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .rounded(px(8. * t.zoom))
+                        .rounded(px(t.capsule(8.) * t.zoom))
                         .border_1()
                         .border_dashed()
                         .border_color(Hsla { a: 0.6, ..accent })
@@ -2199,7 +2327,9 @@ impl Launcher {
                     title: pin.title.clone(),
                     subtitle: pin.subtitle.clone(),
                     slot: index + 1,
+                    offset: Point::default(),
                 };
+                let tooltip_bounds = self.pin_item_bounds.clone();
                 pin_list = pin_list.child(
                     div()
                         .id(SharedString::from(format!("pin-{id}")))
@@ -2213,7 +2343,7 @@ impl Launcher {
                         .relative()
                         .flex_shrink_0()
                         .size(px(36. * t.zoom))
-                        .rounded(px(8. * t.zoom))
+                        .rounded(px(t.capsule(8.) * t.zoom))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -2234,7 +2364,15 @@ impl Launcher {
                             d.child(drop_line().bottom(px(-3.)))
                         })
                         .when(self.drag.is_none(), |d| {
-                            d.tooltip(move |_, cx| cx.new(|_| tooltip.clone()).into())
+                            d.tooltip(move |w, cx| {
+                                let pin = tooltip_bounds.borrow().get(index).copied().flatten();
+                                let offset = pin.map_or(Point::default(), |pin| {
+                                    let gap = point(px(10.), px(0.));
+                                    pin.top_right() + gap - w.mouse_position()
+                                });
+                                let tooltip = PinTooltip { offset, ..tooltip.clone() };
+                                cx.new(|_| tooltip).into()
+                            })
                         })
                         .child(if let Some(image) = self.icons.get(&pin.id) {
                             img(image.clone()).size(px(22. * t.zoom)).into_any_element()
@@ -2245,12 +2383,29 @@ impl Launcher {
                         .child(
                             div()
                                 .absolute()
-                                .right_0()
-                                .bottom_0()
-                                .rounded(px(4.))
-                                .px(px(2.))
-                                .bg(t.pill_strong)
                                 .text_size(px(8.5 * t.zoom))
+                                .map(|d| {
+                                    if !t.glass {
+                                        return d
+                                            .right_0()
+                                            .bottom_0()
+                                            .rounded(px(4.))
+                                            .px(px(2.))
+                                            .bg(t.pill_strong);
+                                    }
+                                    // Solid, and inside the round hover: the icon must not show
+                                    // through the number, nor the edge cut it.
+                                    d.right(px(3. * t.zoom))
+                                        .bottom(px(3. * t.zoom))
+                                        .size(px(13. * t.zoom))
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .rounded_full()
+                                        .bg(t.popover_solid)
+                                        .text_color(t.text2)
+                                        .line_height(px(13. * t.zoom))
+                                })
                                 .child(ui_state::slot_key(index + 1)),
                         )
                         .debug_selector(move || format!("pin-{index}"))
@@ -2300,7 +2455,8 @@ impl Launcher {
             .pb(px((footer_inset + 4.) * t.zoom))
             .border_r_1()
             .border_color(t.hairline)
-            .when(unpin_active, |d| {
+            // On glass the trash itself lights up.
+            .when(unpin_active && !t.glass, |d| {
                 d.border_color(Hsla { a: 0.35, ..rgb(0xfda4af).into() })
                     .bg(Hsla { a: 0.04, ..rose })
             })
@@ -2309,7 +2465,8 @@ impl Launcher {
             })
             .child(pin_geometry)
             .child(pin_list)
-            .when(dragging_pin.is_some(), |d| {
+            .when(dragging_pin.is_some() && t.glass, |d| d.child(trash(unpin_active, trash_bounds.clone(), t, cx)))
+            .when(dragging_pin.is_some() && !t.glass, |d| {
                 d.child(
                     div()
                         .debug_selector(|| "pin-unpin-target".into())
@@ -2820,6 +2977,7 @@ impl Launcher {
                         )),
                 )
             })
+            .when_some(self.held(trash_was, t, w), |d, held| d.child(held))
             .when(!utility_active, |d| {
                 // Full-width bar floating over the results (legacy `.launcher-footer`).
                 d.child(

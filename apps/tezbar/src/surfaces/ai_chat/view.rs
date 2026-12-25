@@ -483,8 +483,13 @@ impl ChatView {
                             .when(user, |d| {
                                 d.max_w(gpui::relative(0.82))
                                     .min_w_0()
-                                    .rounded(px(14. * t.zoom))
-                                    .bg(t.pill_strong)
+                                    .map(|d| match t.glass {
+                                        true => d
+                                            .rounded(px(18. * t.zoom))
+                                            .border_1()
+                                            .map(|d| elements::own_words(d, t)),
+                                        false => d.rounded(px(14. * t.zoom)).bg(t.pill_strong),
+                                    })
                                     .px(px(14. * t.zoom))
                                     .py(px(7. * t.zoom))
                             })
@@ -557,7 +562,8 @@ impl ChatView {
                     .gap(px(8. * t.zoom))
                     .px(px(12. * t.zoom))
                     .py(px(9. * t.zoom))
-                    .rounded(px(0.))
+                    // Its hover keeps to the corners of the card around it.
+                    .rounded(px(if t.glass && !expanded { 15. } else { 0. } * t.zoom))
                     .line_height(px(18. * t.zoom))
                     .bg(transparent_black())
                     .hover(|d| d.bg(t.hover))
@@ -619,7 +625,7 @@ impl ChatView {
                     .child(
                         div()
                             .w_full()
-                            .rounded(px(10. * t.zoom))
+                            .rounded(px(if t.glass { 16. } else { 10. } * t.zoom))
                             .border_1()
                             .border_color(t.hairline)
                             .bg(elements::surface(t))
@@ -758,18 +764,54 @@ impl ChatView {
                         )
                     })
                     .when_some(turn.error.clone(), |d, e| {
-                        d.child(
-                            div().px(px(4. * t.zoom)).child(elements::alert(
-                                format!("turn-error-{}", turn.id),
-                                chat::format_error(
-                                    &e,
-                                    turn.response_meta
-                                        .as_ref()
-                                        .map(|m| m.provider.as_str())
-                                        .unwrap_or(""),
-                                ),
+                        let text = chat::format_error(
+                            &e,
+                            turn.response_meta
+                                .as_ref()
+                                .map(|m| m.provider.as_str())
+                                .unwrap_or(""),
+                        );
+                        // On glass the card offers what can be done about it.
+                        let mut remedies = Vec::new();
+                        if t.glass && text.contains("AI settings") {
+                            remedies.push(self.b(
+                                format!("error-settings-{}", turn.id),
+                                "AI settings",
+                                Action::Settings,
                                 t,
-                            )),
+                                cx,
+                            ));
+                        }
+                        if t.glass && retry {
+                            let again = format!("chat-retry-{}", turn.id);
+                            remedies.push(
+                                self.b(
+                                    format!("retry-{}", turn.id),
+                                    "Try again",
+                                    Action::Retry(turn.id.clone()),
+                                    t,
+                                    cx,
+                                )
+                                .debug_selector(move || again.clone()),
+                            );
+                        }
+                        let id = format!("turn-error-{}", turn.id);
+                        d.child(
+                            div().px(px(4. * t.zoom)).child(
+                                elements::alert(id.clone(), text, t)
+                                    .debug_selector(move || id.clone())
+                                    .when(!remedies.is_empty(), |d| {
+                                        d.child(div().flex_shrink_0().ml_auto().child(
+                                            controls::group(
+                                                format!("turn-remedies-{}", turn.id),
+                                                ButtonTone::Quiet,
+                                                6.,
+                                                t,
+                                                remedies,
+                                            ),
+                                        ))
+                                    }),
+                            ),
                         )
                     })
                     .when(actions, |d| {
@@ -782,7 +824,7 @@ impl ChatView {
                                 .gap(px(2. * t.zoom))
                                 .child({
                                     let mut row = Vec::new();
-                                    if retry {
+                                    if retry && !t.glass {
                                         row.push(self.icon_button(
                                             format!("retry-{}", turn.id),
                                             Icon::Retry,

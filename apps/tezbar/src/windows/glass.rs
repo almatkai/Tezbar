@@ -61,8 +61,12 @@ pub struct Frame {
     /// How much of the lens lies above the content: 0 at rest, 1 in full flight.
     pub bend: f64,
     pub content_alpha: f64,
+    /// How far to the right of its place the content is.
+    pub content_shift: f64,
     /// Keep the content inside glass that is still growing.
     pub clipped: bool,
+    /// The part of the results that shows its content while `clipped`.
+    pub shown: Rect,
     /// Glass closer together than this flows into one shape.
     pub merge: f64,
 }
@@ -151,6 +155,23 @@ impl Shape {
 
 /// Merge distance while the shapes pour out of one bead.
 const POUR: f64 = 56.;
+/// How long one screen takes to make way for another.
+const TURN: f64 = 0.30;
+/// How long the highlight of the chosen row takes to become the new screen.
+const BLOOM: f64 = 0.24;
+/// How far the content of a new screen slides into place.
+const SLIDE: f64 = 22.;
+/// One screen makes way for another. Going in, the chosen row opens up into the new screen;
+/// going back, the screen shrinks onto the row it came from.
+#[derive(Debug)]
+struct Turn {
+    t: f64,
+    forward: bool,
+    /// Going in: what has opened up so far.
+    bloom: Shape,
+    /// Going back: the highlight has started to shrink.
+    shrinking: bool,
+}
 #[derive(Debug, Default)]
 pub struct Motion {
     layout: Layout,
@@ -164,8 +185,60 @@ pub struct Motion {
     lens_alpha: f64,
     merge: f64,
     reduced: bool,
+    turn: Option<Turn>,
 }
 impl Motion {
+    /// The next layout is another screen. Called before `set`, while the row that was chosen is
+    /// still known.
+    pub fn turn(&mut self, forward: bool) {
+        // The window pours out anyway, and a screen on its way in is not started over.
+        if self.reduced || self.opening.is_some() || !self.laid_out {
+            return;
+        }
+        if self
+            .turn
+            .as_ref()
+            .is_some_and(|turn| turn.forward == forward && turn.t < TURN)
+        {
+            return;
+        }
+        let body = self.layout.body;
+        let from = if self.lens_alpha > 0.5 {
+            self.lens.rect()
+        } else {
+            // Opened by a key or a pin.
+            Rect {
+                x: body.x + body.w * 0.08,
+                y: body.y + body.h * 0.08,
+                w: body.w * 0.84,
+                h: body.h * 0.84,
+            }
+        };
+        self.turn = Some(Turn {
+            t: 0.,
+            forward,
+            bloom: Shape::at(if forward { from } else { body }),
+            shrinking: false,
+        });
+        self.lens_alpha = 0.;
+        // The sheet gives a little, like a drop that was touched.
+        for (edge, by) in self.body.0.iter_mut().zip([4., -4., 3., -3.]) {
+            edge.x += by;
+        }
+    }
+    /// The highlight is still the size of a screen.
+    fn blooming(&self) -> Option<&Turn> {
+        self.turn
+            .as_ref()
+            .filter(|turn| turn.forward && turn.t < BLOOM)
+    }
+    /// What the highlight may not leave.
+    fn viewport(&self) -> Rect {
+        match self.blooming() {
+            Some(_) => self.layout.body,
+            None => self.layout.viewport,
+        }
+    }
     fn seed(&self) -> Rect {
         let h = self.layout.bar.map_or(52., |b| b.h);
         Rect {
@@ -188,6 +261,7 @@ impl Motion {
     pub fn open(&mut self, reduced: bool) {
         self.reduced = reduced;
         self.lens_alpha = 0.;
+        self.turn = None;
         if reduced {
             self.settle();
             return;
@@ -222,7 +296,8 @@ impl Motion {
             self.foot = self.body.drip(self.layout.foot.map_or(0., |f| f.h));
         }
         // Another list altogether: its lens appears in place instead of flying across.
-        let moved = (old.viewport.x, old.viewport.w) != (self.layout.viewport.x, self.layout.viewport.w);
+        let moved =
+            (old.viewport.x, old.viewport.w) != (self.layout.viewport.x, self.layout.viewport.w);
         match (&old.lens, &self.layout.lens) {
             (Some(a), Some(b)) if moved && a.key != b.key => {
                 self.lens = Shape::at(b.rect);
@@ -238,6 +313,13 @@ impl Motion {
             }
             (None, Some(b)) => self.lens = Shape::at(b.rect),
             _ => {}
+        }
+        if let (Some(turn), Some(lens)) = (&mut self.turn, &self.layout.lens) {
+            if turn.forward && turn.t < BLOOM {
+                self.lens = Shape::at(lens.rect);
+            } else if !turn.forward && !std::mem::replace(&mut turn.shrinking, true) {
+                self.lens = Shape::at(self.layout.body);
+            }
         }
         if self.reduced {
             self.settle();
@@ -284,8 +366,24 @@ impl Motion {
                 busy = true;
             }
         }
+        let flying = layout
+            .lens
+            .as_ref()
+            .is_some_and(|lens| self.lens.chase(lens.rect, dt));
+        busy |= flying;
+        if let Some(turn) = &mut self.turn {
+            turn.t += dt;
+            // A highlight still the size of a screen would bend all of it: the turn lasts until
+            // it is back on its row.
+            let moving = turn.bloom.step(layout.body, 0.34, 0.06, dt) || (turn.shrinking && flying);
+            busy = true;
+            if turn.t >= TURN && !moving {
+                self.turn = None;
+            }
+        }
         // The lens waits until its row is there to bend.
-        let shown = if layout.lens.is_some() && started(0.26) {
+        let opened = self.blooming().is_none();
+        let shown = if layout.lens.is_some() && started(0.26) && opened {
             1.
         } else {
             0.
@@ -300,33 +398,56 @@ impl Motion {
         } else {
             busy = true;
         }
-        if let Some(lens) = &layout.lens {
-            busy |= self.lens.chase(lens.rect, dt);
-        }
         self.opening = t.filter(|t| *t < 0.3 || busy);
         busy || self.opening.is_some()
     }
     pub fn frame(&self) -> Frame {
+        let blooming = self.blooming();
+        let turned = self
+            .turn
+            .as_ref()
+            .map_or(1., |turn| (turn.t / TURN).min(1.));
+        let side = match &self.turn {
+            Some(turn) if turn.forward => SLIDE,
+            _ => -SLIDE,
+        };
         Frame {
             bar: self.layout.bar.map(|_| self.bar.rect()),
             body: self.body.rect(),
             foot: self.layout.foot.map(|_| self.foot.rect()),
-            lens: (self.lens_alpha > 0.).then(|| self.lens.rect()),
-            lens_alpha: self.lens_alpha,
+            lens: match blooming {
+                Some(turn) => Some(turn.bloom.rect()),
+                None => (self.lens_alpha > 0.).then(|| self.lens.rect()),
+            },
+            // The highlight of the chosen row thins out over the screen it becomes.
+            lens_alpha: blooming.map_or(self.lens_alpha, |turn| {
+                (1. - (turn.t - 0.05) / (BLOOM - 0.05)).clamp(0., 1.)
+            }),
             // A lens only as tall as its row would squash the text beyond reading.
             bend: self
                 .layout
                 .lens
                 .as_ref()
-                .filter(|_| !self.layout.covered)
+                .filter(|_| !self.layout.covered && self.turn.is_none())
                 .map_or(0., |lens| {
                     ((self.lens.rect().h - lens.rect.h - 4.) / 18.).clamp(0., 1.)
                 }),
-            clipped: self.opening.is_some(),
+            clipped: self.opening.is_some() || self.turn.is_some(),
+            shown: match &self.turn {
+                Some(turn) if turn.forward => turn.bloom.rect(),
+                _ => self.body.rect(),
+            },
             // Readable within ~0.15 s: typing never waits for the glass.
-            content_alpha: self
-                .opening
-                .map_or(1., |t| ((t - 0.05) / 0.12).clamp(0., 1.)),
+            content_alpha: match (&self.turn, self.opening) {
+                (Some(turn), _) => (turn.t / 0.16).clamp(0., 1.),
+                (_, Some(t)) => ((t - 0.05) / 0.12).clamp(0., 1.),
+                _ => 1.,
+            },
+            content_shift: if turned < 1. {
+                side * (1. - turned).powi(3)
+            } else {
+                0.
+            },
             merge: self.merge,
         }
     }
@@ -387,7 +508,11 @@ impl Glass {
         self.last = None;
         self.apply();
     }
-    pub fn set(&mut self, layout: Layout) {
+    /// `turn` tells that this is another screen, and whether it lies deeper than the last one.
+    pub fn set(&mut self, layout: Layout, turn: Option<bool>) {
+        if let Some(forward) = turn {
+            self.motion.turn(forward);
+        }
         self.motion.set(layout);
         self.apply();
     }
@@ -402,9 +527,11 @@ impl Glass {
         busy
     }
     fn apply(&mut self) {
-        let layout = &self.motion.layout;
-        self.scene
-            .apply(self.motion.frame(), layout.viewport, layout.light);
+        self.scene.apply(
+            self.motion.frame(),
+            self.motion.viewport(),
+            self.motion.layout.light,
+        );
     }
 }
 
@@ -659,6 +786,7 @@ mod native {
                     let _: () = msg_send![&*lens.over, removeFromSuperview];
                 }
                 let _: () = msg_send![&*self.metal, setAlphaValue: 1f64];
+                let _: () = msg_send![&*self.metal, setFrameOrigin: NSPoint::new(0., 0.)];
                 let layer: *mut AnyObject = msg_send![&*self.metal, layer];
                 let _: () = msg_send![layer, setMask: std::ptr::null::<AnyObject>()];
                 for view in &self.titlebar {
@@ -800,14 +928,21 @@ mod native {
                     }
                 }
                 let _: () = msg_send![&*self.metal, setAlphaValue: frame.content_alpha];
+                let _: () =
+                    msg_send![&*self.metal, setFrameOrigin: NSPoint::new(frame.content_shift, 0.)];
                 let layer: *mut AnyObject = msg_send![&*self.metal, layer];
                 let mask: *const AnyObject = if frame.clipped {
                     let _: () = msg_send![&*self.mask[0], setFrame: bounds];
                     for (piece, rect, round) in [
                         (&self.mask[1], frame.bar.unwrap_or_default(), f64::MAX),
-                        (&self.mask[2], frame.body, BODY_RADIUS),
+                        (&self.mask[2], frame.shown, BODY_RADIUS),
                         (&self.mask[3], frame.foot.unwrap_or_default(), f64::MAX),
                     ] {
+                        // The glass stays where it is when the content slides.
+                        let rect = Rect {
+                            x: rect.x - frame.content_shift,
+                            ..rect
+                        };
                         let _: () = msg_send![&**piece, setFrame: flip(rect, height)];
                         let round = round.min(rect.h / 2.).min(rect.w / 2.);
                         let _: () = msg_send![&**piece, setCornerRadius: round];
@@ -932,6 +1067,68 @@ mod tests {
         );
         assert_eq!((last.lens, last.lens_alpha), (Some(row(0).rect), 1.));
         assert!(last.merge < BODY.y - BAR.h, "the pieces rest apart");
+    }
+    #[::core::prelude::v1::test]
+    fn the_chosen_row_opens_up_into_a_screen_and_the_screen_shrinks_back_onto_it() {
+        let mut motion = opened();
+        let screen = Layout {
+            lens: None,
+            ..layout(0)
+        };
+        motion.turn(true);
+        motion.set(screen.clone());
+        let first = motion.frame();
+        assert_eq!((first.content_alpha, first.content_shift), (0., SLIDE));
+        assert_eq!((first.lens, first.shown), (Some(row(0).rect), row(0).rect));
+        let mut height = first.shown.h;
+        for _ in 0..20 {
+            motion.step(1. / 120.);
+            let frame = motion.frame();
+            assert!(frame.shown.h > height && frame.bend == 0., "{frame:?}");
+            height = frame.shown.h;
+        }
+        assert_eq!(motion.frame().content_alpha, 1., "readable at once");
+        assert!(run(&mut motion) < 100, "over within a second");
+        let last = motion.frame();
+        assert_eq!((last.body, last.lens, last.clipped), (BODY, None, false));
+        assert_eq!((last.content_alpha, last.content_shift), (1., 0.));
+        // The rows of the launcher may come a few frames after the launcher itself.
+        motion.turn(false);
+        motion.set(screen);
+        motion.step(1. / 120.);
+        assert!(motion.frame().content_shift < 0.);
+        motion.set(layout(0));
+        assert_eq!(motion.lens.rect(), BODY);
+        for _ in 0..20 {
+            motion.step(1. / 120.);
+            assert_eq!(motion.frame().bend, 0., "the whole screen is not bent");
+        }
+        assert!(motion.frame().lens.unwrap().h < BODY.h / 2.);
+        run(&mut motion);
+        let last = motion.frame();
+        assert_eq!((last.lens, last.lens_alpha), (Some(row(0).rect), 1.));
+        assert!(!last.clipped);
+    }
+    #[::core::prelude::v1::test]
+    fn a_screen_comes_without_a_turn_in_an_opening_window_or_with_reduced_motion() {
+        let mut motion = Motion::default();
+        motion.set(layout(0));
+        motion.open(false);
+        motion.turn(true);
+        assert!(motion.turn.is_none());
+        let mut still = Motion::default();
+        still.set(layout(0));
+        still.open(true);
+        still.turn(true);
+        assert_eq!(still.frame().content_alpha, 1.);
+        // What arrives while the screen opens does not start it over.
+        let mut motion = opened();
+        motion.turn(true);
+        motion.set(layout(1));
+        motion.step(1. / 60.);
+        let there = motion.frame().shown;
+        motion.turn(true);
+        assert_eq!(motion.frame().shown, there);
     }
     #[::core::prelude::v1::test]
     fn the_lens_is_clipped_only_in_the_corners_its_list_reaches() {

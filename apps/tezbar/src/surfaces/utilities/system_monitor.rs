@@ -1,3 +1,4 @@
+use super::monitor_glass::{self as liquid, Tides};
 use super::*;
 impl Utilities {
     pub(super) fn monitor_action(&mut self, a: Action, cx: &mut Context<Self>) {
@@ -170,7 +171,7 @@ impl Utilities {
                         div()
                             .flex_1()
                             .h(px(108. * z))
-                            .rounded(px(14. * z))
+                            .rounded(px(t.card(14.) * z))
                             .border_1()
                             .border_color(if t.glass { t.hairline } else { rgba(0xffffff0f).into() })
                             .bg(if t.glass { t.bar } else { rgba(0xffffff06).into() })
@@ -248,6 +249,24 @@ impl Utilities {
                 )
             })
             .unwrap_or_else(|| "No internal battery detected".into());
+        // Beside a vessel there is room for the short form only.
+        let (cpu_detail, memory_detail) = if t.glass {
+            (
+                format!(
+                    "{:.0}% user · {:.0}% system",
+                    monitor_number(&v["cpu"]["userPercent"]).unwrap_or(0.),
+                    monitor_number(&v["cpu"]["systemPercent"]).unwrap_or(0.)
+                ),
+                format!(
+                    "of {:.0} GB · {} free",
+                    memory_total.unwrap_or(0.) / 1024_f64.powi(3),
+                    monitor_bytes(&v["memory"]["freeBytes"])
+                ),
+            )
+        } else {
+            (cpu_detail, memory_detail)
+        };
+        let tides = &self.tides;
         let top = div()
             .flex()
             .gap(px(10. * z))
@@ -260,6 +279,7 @@ impl Utilities {
                 0x7dd3fc,
                 cpu.unwrap_or(0.),
                 "CPU load",
+                tides,
                 t,
             ))
             .child(monitor_stat(
@@ -272,6 +292,7 @@ impl Utilities {
                 0x6ee7b7,
                 memory.unwrap_or(0.) / memory_total.unwrap_or(1.).max(1.) * 100.,
                 "Memory used",
+                tides,
                 t,
             ))
             .child(monitor_stat(
@@ -284,6 +305,7 @@ impl Utilities {
                 if charge <= 20. { 0xfda4af } else { 0xfcd34d },
                 charge,
                 "Battery charge",
+                tides,
                 t,
             ));
         let percent = monitor_number(&v["storage"]["usedBytes"]).unwrap_or(0.)
@@ -303,11 +325,11 @@ impl Utilities {
                         div()
                             .min_w_0()
                             .flex_1()
-                            .child(monitor_label("Storage", t))
+                            .child(monitor_heading("Storage", t))
                             .child(
                                 div()
-                                    .mt(px(6. * z))
-                                    .text_size(px(17. * z))
+                                    .mt(px(if t.glass { 10. } else { 6. } * z))
+                                    .text_size(px(if t.glass { 20. } else { 17. } * z))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(format!(
                                         "{} free",
@@ -334,6 +356,12 @@ impl Utilities {
                     ),
             )
             .child(monitor_meter(percent, "Storage used", t).mt(px(12. * z)));
+        let drive = monitor_text(
+            v["storage"]
+                .get("device")
+                .filter(|d| !d.is_null())
+                .unwrap_or(&v["storage"]["name"]),
+        );
         // Decimal size, with the exact byte count on its own line (it never fits beside it
         // in a half-width column, so it used to be cut off mid-number).
         let exact = |label: &'static str, key: &str| {
@@ -348,43 +376,34 @@ impl Utilities {
                 .unwrap_or_else(|| ("—".into(), None));
             monitor_detail_exact(label, primary, exact, t)
         };
+        // As tall as the card next to it: one row each, with the exact count beside the size.
         storage = storage.child(
             div()
                 .flex()
-                .gap(px(20. * z))
-                .mt(px(10. * z))
+                .when(t.glass, |d| d.flex_col().gap(px(0.)).mt(px(6. * z)))
+                .when(!t.glass, |d| d.gap(px(20. * z)).mt(px(10. * z)))
                 .child(
                     div()
-                        .flex_1()
+                        .when(!t.glass, |d| d.flex_1())
                         .min_w_0()
                         .child(exact("Free", "freeBytes"))
                         .child(monitor_detail(
                             "Used",
                             monitor_bytes(&v["storage"]["usedBytes"]),
-                            true,
+                            !t.glass,
                             t,
                         )),
                 )
                 .child(
                     div()
-                        .flex_1()
+                        .when(!t.glass, |d| d.flex_1())
                         .min_w_0()
                         .child(exact("Capacity", "totalBytes"))
-                        .child(monitor_detail(
-                            "Drive",
-                            monitor_text(
-                                v["storage"]
-                                    .get("device")
-                                    .filter(|d| !d.is_null())
-                                    .unwrap_or(&v["storage"]["name"]),
-                            ),
-                            true,
-                            t,
-                        )),
+                        .child(monitor_detail("Drive", drive, true, t)),
                 ),
         );
         let mut health = monitor_panel("monitor-battery-health", "Battery Health", t)
-            .child(monitor_label("Battery Health", t));
+            .child(monitor_heading("Battery Health", t));
         if let Some(b) = battery {
             let remaining = monitor_count(&b["timeRemainingMinutes"])
                 .filter(|n| *n > 0)
@@ -427,7 +446,7 @@ impl Utilities {
             );
         }
         let processor = monitor_panel("monitor-processor", "Processor & GPU", t)
-            .child(monitor_label("Processor & GPU", t))
+            .child(monitor_heading("Processor & GPU", t))
             .child(
                 monitor_details(
                     [
@@ -478,7 +497,7 @@ impl Utilities {
             );
         let windows = v["device"]["platform"] == "Windows";
         let network = monitor_panel("monitor-network", "Network Activity", t)
-            .child(monitor_label("Network Activity", t))
+            .child(monitor_heading("Network Activity", t))
             .child(
                 div()
                     .flex()
@@ -541,7 +560,7 @@ impl Utilities {
             })
             .unwrap_or_else(|| monitor_text(&v["fans"]["status"]));
         let thermals = monitor_panel("monitor-thermals", "Thermals & Activity", t)
-            .child(monitor_label("Thermals & Activity", t))
+            .child(monitor_heading("Thermals & Activity", t))
             .child(
                 monitor_details(
                     [
@@ -634,6 +653,21 @@ fn monitor_label(title: &'static str, t: tokens::Tokens) -> Div {
         .text_color(t.text4)
         .child(title)
 }
+fn monitor_heading(title: &'static str, t: tokens::Tokens) -> Div {
+    if t.glass {
+        liquid::heading(title, t)
+    } else {
+        monitor_label(title, t)
+    }
+}
+/// The line between two rows.
+fn monitor_line(t: tokens::Tokens) -> Hsla {
+    if t.glass {
+        t.hairline
+    } else {
+        rgba(0xffffff0b).into()
+    }
+}
 /// Light glass: the dark theme's black washes would turn the cards a muddy grey on it.
 fn lit(t: tokens::Tokens) -> bool {
     t.glass && t.light
@@ -646,11 +680,15 @@ fn monitor_panel(id: &'static str, title: &'static str, t: tokens::Tokens) -> St
         .aria_label(title)
         .flex_1()
         .min_w_0()
-        .rounded(px(14. * t.zoom))
-        .border_1()
-        .border_color(if lit(t) { t.hairline } else { rgba(0xffffff12).into() })
-        .bg(rgba(if lit(t) { 0xffffff66 } else { 0x0000001c }))
         .p(px(14. * t.zoom))
+        .map(|d| match t.glass {
+            true => liquid::pane(d, 18., None, t),
+            false => d
+                .rounded(px(14. * t.zoom))
+                .border_1()
+                .border_color(rgba(0xffffff12))
+                .bg(rgba(0x0000001c)),
+        })
 }
 fn monitor_meter(value: f64, name: &'static str, t: tokens::Tokens) -> Stateful<Div> {
     let value = if value.is_finite() {
@@ -658,6 +696,12 @@ fn monitor_meter(value: f64, name: &'static str, t: tokens::Tokens) -> Stateful<
     } else {
         0.
     };
+    if t.glass {
+        return liquid::tube(value, name, liquid::load_color(value, 0x34d399), t);
+    }
+    // Little charge is what a battery warns of.
+    let battery = name == "Battery charge";
+    let alarm = if battery { 100. - value } else { value };
     div()
         .id(SharedString::from(format!("meter-{name}")))
         .role(Role::ProgressIndicator)
@@ -666,15 +710,15 @@ fn monitor_meter(value: f64, name: &'static str, t: tokens::Tokens) -> Stateful<
         .w_full()
         .rounded_full()
         .overflow_hidden()
-        .bg(rgba(if lit(t) { 0x0f172a1a } else { 0x00000040 }))
+        .bg(rgba(0x00000040))
         .child(
             div()
                 .h_full()
                 .w(relative((value / 100.) as f32))
                 .rounded_full()
-                .bg(rgb(if value >= 85. {
+                .bg(rgb(if alarm >= if battery { 80. } else { 85. } {
                     0xfb7185
-                } else if value >= 65. {
+                } else if alarm >= if battery { 60. } else { 65. } {
                     0xfcd34d
                 } else {
                     0x6ee7b7
@@ -690,11 +734,51 @@ fn monitor_stat(
     accent: u32,
     percent: f64,
     meter: &'static str,
+    tides: &Tides,
     t: tokens::Tokens,
 ) -> Stateful<Div> {
+    if t.glass {
+        let color = match id {
+            "monitor-stat-battery" if value == "Not found" => 0x94a3b8,
+            "monitor-stat-battery" => liquid::charge_color(percent),
+            "monitor-stat-memory" => liquid::load_color(percent, 0x34d399),
+            _ => liquid::load_color(percent, 0x38bdf8),
+        };
+        return monitor_panel(id, title, t)
+            .map(|d| liquid::pane(d, 18., Some(color), t))
+            .flex()
+            .items_center()
+            .gap(px(12. * t.zoom))
+            .child(liquid::vessel(id, meter, percent, color, tides, t))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(monitor_label(title, t).text_color(t.text2))
+                    .child(
+                        div()
+                            .mt(px(2. * t.zoom))
+                            .line_height(px(24. * t.zoom))
+                            .text_size(px(20. * t.zoom))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(t.text1)
+                            .truncate()
+                            .child(value),
+                    )
+                    .child(
+                        div()
+                            .mt(px(2. * t.zoom))
+                            .line_height(px(14. * t.zoom))
+                            .text_size(px(10.5 * t.zoom))
+                            .text_color(t.text3)
+                            .line_clamp(2)
+                            .child(detail),
+                    ),
+            );
+    }
     monitor_panel(id, title, t)
         .border_color(rgba((accent << 8) | 0x33))
-        .when(!lit(t), |d| d.bg(rgba((accent << 8) | 0x0e)))
+        .bg(rgba((accent << 8) | 0x0e))
         .child(monitor_label(title, t))
         .child(
             div()
@@ -724,7 +808,7 @@ fn monitor_detail(label: &'static str, value: String, last: bool, t: tokens::Tok
         .justify_between()
         .gap(px(12. * t.zoom))
         .py(px(8. * t.zoom))
-        .when(!last, |d| d.border_b_1().border_color(rgba(0xffffff0b)))
+        .when(!last, |d| d.border_b_1().border_color(monitor_line(t)))
         .child(
             div()
                 .flex_shrink_0()
@@ -753,15 +837,20 @@ fn monitor_detail_exact(label: &'static str, value: String, exact: Option<String
         .gap(px(12. * t.zoom))
         .py(px(8. * t.zoom))
         .border_b_1()
-        .border_color(rgba(0xffffff0b))
+        .border_color(monitor_line(t))
         .child(div().flex_shrink_0().text_size(px(10.5 * t.zoom)).text_color(t.text4).child(label))
         .child(
             div()
                 .min_w_0()
                 .flex_1()
                 .flex()
-                .flex_col()
-                .items_end()
+                .map(|d| match t.glass {
+                    true => d
+                        .flex_row_reverse()
+                        .items_baseline()
+                        .gap(px(8. * t.zoom)),
+                    false => d.flex_col().items_end(),
+                })
                 .child(
                     div()
                         .truncate()
@@ -788,25 +877,35 @@ fn monitor_rate_card(
     tint: u32,
     color: u32,
     t: tokens::Tokens,
-) -> Div {
+) -> Stateful<Div> {
     div()
+        .id(title)
         .flex_1()
         .min_w_0()
-        .rounded(px(9. * t.zoom))
-        .border_1()
-        .border_color(rgba((tint << 8) | 0x1a))
-        .bg(rgba((tint << 8) | 0x0b))
-        .p(px(8. * t.zoom))
+        .map(|d| match t.glass {
+            true => liquid::pane(d, 12., Some(tint), t),
+            false => d
+                .rounded(px(9. * t.zoom))
+                .border_1()
+                .border_color(rgba((tint << 8) | 0x1a))
+                .bg(rgba((tint << 8) | 0x0b)),
+        })
+        .p(px(if t.glass { 10. } else { 8. } * t.zoom))
         .child(
             div()
                 .text_size(px(9. * t.zoom))
-                .text_color(t.text4)
-                .child(title),
+                .text_color(if t.glass { t.text2 } else { t.text4 })
+                .child(match (t.glass, title) {
+                    (true, "Download") => "↓ Download",
+                    (true, _) => "↑ Upload",
+                    _ => title,
+                }),
         )
         .child(
             div()
                 .mt(px(4. * t.zoom))
-                .text_size(px(14. * t.zoom))
+                .text_size(px(if t.glass { 13. } else { 14. } * t.zoom))
+                .when(t.glass, |d| d.truncate())
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if lit(t) { t.text1 } else { rgb(color).into() })
                 .child(value),

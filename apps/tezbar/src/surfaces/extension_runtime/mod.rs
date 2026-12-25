@@ -67,7 +67,11 @@ pub struct RuntimeView {
     wheel_bounds: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     /// Smooth per-pixel wheel texture, keyed by device size and brightness.
     wheel_image: color_wheel::WheelImage,
-    wheel_drag: bool,
+    wheel_drag: Option<color_wheel::Grab>,
+    wheel_bars: color_wheel::BarBounds,
+    /// The session and the password field in it that is shown as it is typed. Any other, also
+    /// the one that asks again after a wrong password, starts hidden.
+    password_shown: Option<(tezbar_ui_model::extensions::runtime::SessionKey, String)>,
     transport: Arc<dyn ExtensionTransport>,
     assets: Arc<dyn ExtensionAssets>,
     pub(super) session: Option<RuntimeSession>,
@@ -151,6 +155,12 @@ impl RuntimeView {
         } else {
             self.focus.focus(w, cx);
         }
+    }
+    /// Which of its screens the extension shows. Its title may count seconds, so it does not
+    /// tell one from another.
+    pub(crate) fn page(&self) -> Option<(String, NodeKind)> {
+        let session = self.session.as_ref()?;
+        Some((session.key.session_id.clone(), session.root.kind))
     }
     fn form_focus_default(&self) -> Option<&str> {
         let root = &self.session.as_ref()?.root;
@@ -256,7 +266,9 @@ impl RuntimeView {
             host_generation: 0,
             wheel_bounds: color_wheel::new_bounds(),
             wheel_image: color_wheel::new_image(),
-            wheel_drag: false,
+            wheel_drag: None,
+            wheel_bars: Default::default(),
+            password_shown: None,
             transport,
             assets,
             session: None,
@@ -407,7 +419,8 @@ impl RuntimeView {
             return;
         }
         self.host_generation += 1;
-        self.wheel_drag = false;
+        self.wheel_drag = None;
+        self.password_shown = None;
         self.visible = visible;
         self.timer = None;
         if !visible {
@@ -612,8 +625,13 @@ impl RuntimeView {
             return;
         }
         self.error = None;
-        if matches!(event, UiEvent::ChangeField { .. }) {
+        if let UiEvent::ChangeField { id, value } = &event {
             self.field_picker = None;
+            // A number typed beside the colour wheel moves the wheel like a drag does.
+            if let Some(values) = self.typed_wheel(id, value) {
+                self.wheel_update(values, w, cx);
+                return;
+            }
         }
         let open_actions = matches!(event, UiEvent::OpenActions);
         let close_actions = matches!(event, UiEvent::CloseActions);
@@ -1129,6 +1147,7 @@ impl RuntimeView {
             .map(|f| (f.id.clone(), f.kind, f.error.clone()))
             .collect::<Vec<_>>();
         let values = s.form.values().clone();
+        let shown = self.password_shown.clone().filter(|(key, _)| *key == s.key).map(|(_, id)| id);
         let mut keep = std::collections::BTreeSet::new();
         for (id, kind, error) in definitions {
             keep.insert(id.clone());
@@ -1177,7 +1196,7 @@ impl RuntimeView {
                         .to_owned()
                         .into(),
                     multiline: kind == NodeKind::TextArea,
-                    password: kind == NodeKind::PasswordField,
+                    password: kind == NodeKind::PasswordField && shown.as_ref() != Some(&id),
                     error: error.map(Into::into),
                     ..Default::default()
                 });

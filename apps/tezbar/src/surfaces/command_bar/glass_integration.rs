@@ -2,8 +2,21 @@
 use super::*;
 use crate::windows::glass::{Glass, Layout, Lens};
 use tezbar_ui::glass::{Chrome, set_lens, take_chrome};
+use tezbar_ui_model::{extensions::runtime::NodeKind, router::Surface};
 pub(super) struct Integration {
     glass: Glass,
+    screen: Option<Screen>,
+    /// The next frame shows another screen: does it lie deeper than the last one?
+    turn: Option<bool>,
+}
+/// What fills the window, as far as a change of it is a change of screens.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Screen {
+    /// 0 is the launcher itself.
+    depth: u8,
+    surface: Option<Surface>,
+    /// An extension opens screens of its own.
+    page: Option<(String, NodeKind)>,
 }
 impl Integration {
     pub(super) fn install(w: &Window) -> Option<Self> {
@@ -12,7 +25,11 @@ impl Integration {
         w.set_background_appearance(WindowBackgroundAppearance::Transparent);
         tokens::set_glass_window(Some(w));
         set_lens(glass.has_lens());
-        Some(Self { glass })
+        Some(Self {
+            glass,
+            screen: None,
+            turn: None,
+        })
     }
     fn remove(self, w: &Window) {
         self.glass.remove();
@@ -41,6 +58,8 @@ impl Launcher {
         self.mode_shift.reset();
         if let Some(it) = &mut self.glass {
             it.glass.open(cx.reduce_motion());
+            // It pours out with whatever is in it.
+            (it.screen, it.turn) = (None, None);
             self.tick_glass(w, cx);
         }
     }
@@ -49,13 +68,36 @@ impl Launcher {
     pub(super) fn lens_active(&self) -> bool {
         self.glass.as_ref().is_some_and(|it| it.glass.has_lens())
             && self.menu.is_none()
-            && !self.model_menu
             && !self.drag.as_ref().is_some_and(|drag| drag.active)
+    }
+    pub(super) fn screen(&self, cx: &App) -> Screen {
+        let surface = self.navigation.as_ref().map(|n| n.surface.clone());
+        let page = (surface == Some(Surface::ExtensionRuntime))
+            .then(|| self.extensions.runtime.as_ref()?.read(cx).page())
+            .flatten();
+        let list = page
+            .as_ref()
+            .is_none_or(|(_, kind)| matches!(kind, NodeKind::List | NodeKind::Grid));
+        Screen {
+            depth: match surface {
+                None => u8::from(self.terminal_settings),
+                Some(_) if list => 1,
+                Some(_) => 2,
+            },
+            surface,
+            page,
+        }
     }
     /// Wraps whichever surface is mounted; the trailing canvas paints after all of it.
     pub(super) fn with_glass(&mut self, surface: AnyElement, cx: &mut Context<Self>) -> AnyElement {
-        if self.glass.is_none() {
+        let screen = self.screen(cx);
+        let Some(it) = &mut self.glass else {
             return surface;
+        };
+        if let Some(last) = it.screen.replace(screen.clone())
+            && last != screen
+        {
+            it.turn = Some(screen.depth >= last.depth);
         }
         take_chrome();
         let view = cx.entity();
@@ -77,12 +119,7 @@ impl Launcher {
             )
             .into_any_element()
     }
-    fn sync_glass(
-        &mut self,
-        window: Bounds<Pixels>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn sync_glass(&mut self, window: Bounds<Pixels>, w: &mut Window, cx: &mut Context<Self>) {
         let light = tokens::tokens(w).light;
         let Chrome {
             bar,
@@ -104,7 +141,8 @@ impl Launcher {
             rect: row.bounds.into(),
         });
         if let Some(it) = &mut self.glass {
-            it.glass.set(Layout {
+            let turn = it.turn.take();
+            let layout = Layout {
                 size: (f64::from(window.size.width), f64::from(window.size.height)),
                 bar: bar.map(Into::into),
                 body: body.into(),
@@ -113,7 +151,8 @@ impl Launcher {
                 viewport: viewport.into(),
                 covered,
                 light,
-            });
+            };
+            it.glass.set(layout, turn);
             self.tick_glass(w, cx);
         }
     }

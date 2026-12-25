@@ -260,7 +260,20 @@ impl TerminalView {
             t,
         )
         .px(px(10. * t.zoom))
-        .on_click(cx.listener(|this, _, _, cx| {
+        .debug_selector(|| "terminal-sessions-button".into())
+        // Seen before the card hears of a press outside it and goes.
+        .capture_any_mouse_down(
+            cx.listener(|this, _, _, _| this.sessions_pressed = this.sessions_menu.is_some()),
+        )
+        .on_click(cx.listener(|this, _, w, cx| {
+            if tezbar_ui::tokens::tokens(w).glass {
+                if !std::mem::take(&mut this.sessions_pressed) {
+                    this.toggle_sessions(cx);
+                }
+                // Enter is for the list now, not for the button once more.
+                this.focus.focus(w, cx);
+                return;
+            }
             this.state.emit(TerminalEffect::SessionsToggle);
             this.changed(cx);
         }));
@@ -453,6 +466,7 @@ impl Render for TerminalView {
                         footer.child(indicator)
                     }),
             );
+        sheet = sheet.children(self.sessions_card(t, w, cx));
         if let Some(c) = self.state.configure.clone() {
             let mut drawer = div()
                 .id("terminal-configure")

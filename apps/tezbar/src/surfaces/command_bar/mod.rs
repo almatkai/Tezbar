@@ -15,6 +15,7 @@ pub use terminal_integration::TerminalSource;
 mod interactions;
 pub(crate) mod locale;
 mod mode_shift;
+mod model_icons;
 mod model_picker;
 pub mod navigation;
 pub(crate) mod presentation;

@@ -862,8 +862,17 @@ impl Utilities {
             "↻" => "M20 7v5h-5M4 17v-5h5M6 6a8 8 0 0 1 13 2l1 4M4 12l1 4a8 8 0 0 0 13 2",
             _ => "M4 6h16M4 12h16M4 18h16M8 4v4M16 10v4M10 16v4",
         };
+        // The Vault's lie on the accent colour, where the greys of the sheet look dirty.
+        let filled = self.surface == Surface::Vault;
+        let (stroke, ink) = if filled {
+            (2.5, white())
+        } else if t.glass && disabled {
+            (2., t.text4)
+        } else {
+            (2., t.text3)
+        };
         let image = format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{path}"/></svg>"#
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{stroke}" stroke-linecap="round" stroke-linejoin="round"><path d="{path}"/></svg>"#
         );
         let button = self
             .action_button_with_id(id, label, action, disabled, cx, t)
@@ -871,7 +880,7 @@ impl Utilities {
             .p_0()
             .size(px(28. * t.zoom))
             .rounded(px(t.capsule(8.) * t.zoom))
-            .when(self.surface != Surface::Vault && !disabled, |d| {
+            .when(!filled && !disabled, |d| {
                 d.cursor_pointer()
                     .when(!t.glass, |d| d.hover(move |d| d.bg(t.hover)))
             })
@@ -882,7 +891,7 @@ impl Utilities {
                 svg()
                     .data(image.as_bytes())
                     .size(px(14. * t.zoom))
-                    .text_color(if t.glass && disabled { t.text4 } else { t.text3 }),
+                    .text_color(ink),
             );
         // Its neighbour flows together with it even while there is nothing for it to do; that it
         // is off shows in the colour of its icon.
@@ -1766,18 +1775,23 @@ impl Utilities {
                         .child(
                             div()
                                 .flex()
-                                .items_start()
                                 .gap(px(8. * t.zoom))
                                 .rounded(px(t.card(8.) * t.zoom))
                                 .border_1()
                                 .border_color(t.hairline)
                                 .bg(t.field)
-                                .px(px(12. * t.zoom))
+                                .pl(px(12. * t.zoom))
+                                // The buttons keep the same room on all sides.
+                                .pr(px(if t.glass { 8. } else { 12. } * t.zoom))
                                 .py(px(8. * t.zoom))
                                 .child(
                                     div()
                                         .flex_1()
                                         .min_w_0()
+                                        // As high as the buttons at least, so one line is level
+                                        // with them; beside a longer secret they stay at the top.
+                                        .flex()
+                                        .items_center()
                                         .font_family(tokens::font_family(cx, true))
                                         .whitespace_normal()
                                         .text_color(if self.vault.revealed {
@@ -1786,15 +1800,31 @@ impl Utilities {
                                             t.text3
                                         })
                                         .child(if self.vault.revealed {
-                                            d.value.clone()
+                                            div()
+                                                .debug_selector(|| "vault-value".into())
+                                                .flex_1()
+                                                .min_w_0()
+                                                .child(d.value.clone())
                                         } else {
-                                            "••••••••••••••••".into()
+                                            // Drawn: a bullet of a font is not in the middle of
+                                            // its line.
+                                            div()
+                                                .debug_selector(|| "vault-dots".into())
+                                                .flex()
+                                                .gap(px(3.5 * t.zoom))
+                                                .children((0..16).map(|_| {
+                                                    div()
+                                                        .size(px(4.5 * t.zoom))
+                                                        .rounded_full()
+                                                        .bg(t.text3)
+                                                }))
                                         }),
                                 )
                                 .child(
                                     div()
                                         .flex()
                                         .flex_shrink_0()
+                                        .self_start()
                                         .gap(px(4. * t.zoom))
                                         .child(self.action_button(
                                             if self.vault.revealed {

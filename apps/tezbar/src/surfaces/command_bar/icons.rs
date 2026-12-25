@@ -341,7 +341,7 @@ pub(crate) fn timer_glyph(edge: f32, color: Hsla) -> Svg {
 }
 
 /// What is drawn on a [`disc`]: the colour of the icon, made to stand out from the glass.
-pub(super) fn disc_ink(color: u32, light: bool) -> Hsla {
+pub(crate) fn disc_ink(color: u32, light: bool) -> Hsla {
     // Black is no colour to tint dark glass with.
     let color = Rgba::from(rgb(if !light && color == 0x27272a { 0xa1a1aa } else { color }));
     let (to, part) = if light { (0., 0.3) } else { (1., 0.5) };
@@ -358,7 +358,7 @@ pub(super) fn disc_ink(color: u32, light: bool) -> Hsla {
 /// A drop of tinted glass like the badge of the search bar, only without the liquid's motion: a
 /// list has many of them. It takes the room of `edge` and is a little larger than that, since a
 /// circle looks smaller than the square icons of applications next to it.
-pub(super) fn disc(color: u32, edge: f32, t: tezbar_ui::tokens::Tokens) -> Div {
+pub(crate) fn disc(color: u32, edge: f32, t: tezbar_ui::tokens::Tokens) -> Div {
     let tint = if color == 0x27272a { 0x71717a } else { color };
     let tint = |a: f32| Hsla {
         a,

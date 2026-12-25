@@ -5,6 +5,7 @@ pub(crate) mod background_tasks;
 mod clipboard;
 mod emoji;
 mod indexing;
+mod monitor_glass;
 mod notes;
 mod permissions;
 mod release_notes;
@@ -162,6 +163,8 @@ pub struct Utilities {
     pub indexing: model::Indexing,
     pub permissions: model::Permissions,
     pub monitor: model::UtilityPoll<Value>,
+    /// The liquid in the vessels of the System Monitor.
+    tides: monitor_glass::Tides,
     monitor_display: Vec<model::monitor::Row>,
     pub vault: vault::VaultScreen,
     pub background: background_tasks::Background,
@@ -293,6 +296,7 @@ impl Utilities {
             indexing: Default::default(),
             permissions: Default::default(),
             monitor: model::UtilityPoll::new(model::PollKind::SystemMonitor),
+            tides: Default::default(),
             monitor_display: vec![],
             vault: Default::default(),
             background: Default::default(),

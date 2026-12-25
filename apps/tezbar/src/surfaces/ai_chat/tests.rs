@@ -1782,3 +1782,46 @@ fn idle_polling_chat_reschedules_earliest_owner_and_removal(cx: &mut TestAppCont
     settle(&rt, cx);
     assert_eq!(f.count("agent:cancel"), cancellations);
 }
+#[gpui::test]
+fn on_glass_the_card_of_a_failed_turn_offers_what_can_be_done(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let f = Fixture::new();
+    let (v, cx) = mount(cx, &f);
+    cx.update(|w, _| tezbar_ui::tokens::set_glass_window(Some(w)));
+    new_chat(&v, cx, "A");
+    settle(&rt, cx);
+    edit(&v, cx, "Write a little essay");
+    action(&v, cx, Action::Send);
+    settle(&rt, cx);
+    let turn = f.last("agent:run")["assistantTurnId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let failed = run(&v, cx);
+    event(
+        &v,
+        cx,
+        json!({"type":"error","runId":failed,"message":"Quota reached on all linked accounts. Try later or add an account in AI settings."}),
+    );
+    settle(&rt, cx);
+    let card: &'static str = Box::leak(format!("turn-error-{turn}").into_boxed_str());
+    let again: &'static str = Box::leak(format!("chat-retry-{turn}").into_boxed_str());
+    let handle = cx.update(|w, _| w.window_handle());
+    for width in [420., 900.] {
+        cx.simulate_window_resize(handle, size(px(width), px(900.)));
+        cx.run_until_parked();
+        let card = cx.debug_bounds(card).unwrap();
+        let again = cx.debug_bounds(again).unwrap();
+        assert!(
+            card.contains(&again.origin) && card.contains(&again.bottom_right()),
+            "{again:?} in {card:?}"
+        );
+    }
+    let again = cx.debug_bounds(again).unwrap().center();
+    cx.simulate_click(again, Modifiers::default());
+    settle(&rt, cx);
+    let retry = f.last("agent:run");
+    assert_eq!(retry["retry"], true);
+    assert_eq!(retry["assistantTurnId"], turn.as_str());
+    cx.update(|_, _| tezbar_ui::tokens::set_glass_window(None));
+}

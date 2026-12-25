@@ -664,6 +664,61 @@ fn dragging_the_wheel_sends_every_step_without_an_unavailable_banner(cx: &mut Te
         .expect("drag steps reach the extension");
     assert_eq!(last.1[0]["formValues"]["hue"], 40., "the final position is never dropped");
 }
+#[gpui::test]
+fn bars_of_the_glass_wheel_are_dragged_and_typed_numbers_move_the_colour(cx: &mut TestAppContext) {
+    use super::color_wheel::bar_value;
+    assert_eq!(bar_value(-5., 120., 20., 100.), 0.);
+    assert_eq!(bar_value(60., 120., 20., 100.), 50.);
+    assert_eq!(bar_value(500., 120., 20., 359.), 359.);
+
+    let rt = runtime(cx);
+    let fake = Arc::new(Fake::default());
+    let (view, cx) =
+        cx.add_window_view(|w, cx| RuntimeView::new(fake.clone(), Arc::new(NoAssets), w, cx));
+    cx.update(|w, _| tezbar_ui::tokens::set_glass_window(Some(w)));
+    let fields: Vec<Value> = [("hue", "10"), ("saturation", "80"), ("value", "90"), ("alpha", "100")]
+        .iter()
+        .map(|(k, v)| json!({"type":"Form.TextField","props":{"id":k,"title":k,"value":v}}))
+        .collect();
+    cx.update(|w, cx| {
+        view.update(cx, |v, cx| {
+            let mut wire = reply(json!({"type":"Form","props":{"nativeColorWheel":{
+                "hue":10,"saturation":80,"value":90,"alpha":100,"preview":"#E6432E",
+                "changeActionId":"color-picker:wheel-change","saveActionId":"color-picker:wheel-submit",
+                "formats":[{"key":"hex","title":"HEX","value":"x","actionId":"color-picker:wheel-copy:hex"}]}},
+                "children":fields}));
+            wire["actions"] = json!([
+                {"id":"color-picker:wheel-submit","title":"Use Color","kind":"submit-form"},
+                {"id":"color-picker:wheel-change","title":"Update","kind":"submit-form"}]);
+            v.activate(wire, 1, w, cx).unwrap();
+        })
+    });
+    settle(&rt, cx);
+    let bar = cx.debug_bounds("wheel-bar-alpha").expect("bars on glass");
+    cx.simulate_mouse_down(bar.center(), MouseButton::Left, Modifiers::none());
+    assert_eq!(view.read_with(cx, |v, _| v.wheel_values()), [10., 80., 90., 50.]);
+    // Half opacity reaches the formats, and the drag goes on outside the bar.
+    let formats = |v: &RuntimeView| v.color_formats();
+    assert!(view.read_with(cx, |v, _| formats(v).iter().any(|r| r.value.contains("0.5"))));
+    let below = point(bar.left() - px(40.), bar.bottom() + px(30.));
+    cx.simulate_mouse_move(below, MouseButton::Left, Modifiers::none());
+    assert_eq!(view.read_with(cx, |v, _| v.wheel_values())[3], 0.);
+    cx.simulate_mouse_up(below, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(bar.center(), None, Modifiers::none());
+    assert_eq!(view.read_with(cx, |v, _| v.wheel_values())[3], 0., "released");
+
+    let typed = |text: &str, cx: &mut VisualTestContext| {
+        let event = UiEvent::ChangeField { id: "hue".into(), value: json!(text) };
+        cx.update(|w, cx| view.update(cx, |v, cx| v.event(event, w, cx)));
+        view.read_with(cx, |v, _| v.wheel_values()[0])
+    };
+    assert_eq!(typed("200", cx), 200.);
+    // Not a hue, or not finished: the wheel stays and the text is left alone.
+    for text in ["", "5.", "999", "red"] {
+        assert_eq!(typed(text, cx), 200., "{text:?}");
+    }
+    cx.update(|_, _| tezbar_ui::tokens::set_glass_window(None));
+}
 /// Answers every action with the same screen, as Color Picker's Color Wheel does for Back.
 struct RedrawsOnBack {
     calls: Mutex<Vec<(&'static str, Vec<Value>)>>,

@@ -3,6 +3,17 @@ use tezbar_ui::{
     controls::{self, ButtonTone},
     tokens::{self, Tokens},
 };
+const COPY: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/></svg>"#;
+/// The light from above along the upper edge of a glass card.
+fn glint(t: Tokens) -> BoxShadow {
+    BoxShadow {
+        color: white().opacity(if t.light { 0.8 } else { 0.16 }),
+        offset: point(px(0.), px(t.zoom)),
+        blur_radius: px(t.zoom),
+        spread_radius: px(0.),
+        inset: true,
+    }
+}
 #[derive(Clone)]
 pub(super) struct Row {
     pub id: String,
@@ -724,7 +735,7 @@ impl RuntimeView {
                         .items_center()
                         .justify_center()
                         .p(px(24.))
-                        .child(self.wheel(240., cx)),
+                        .child(self.wheel(240., t, cx)),
                 )
                 .child(formats)
                 .into_any_element();
@@ -1027,9 +1038,181 @@ impl RuntimeView {
         }
         d.into_any_element()
     }
+    /// A form that only asks for a password: a lock, what is locked, the field and the button.
+    fn lock(&self, nodes: &[&Node], t: Tokens, cx: &mut Context<Self>) -> Option<AnyElement> {
+        const LOCK: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="11" x="4" y="10.5" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5M12 15v2.5"/></svg>"#;
+        const EYE: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>"#;
+        const EYE_OFF: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="M4 3l16 18"/></svg>"#;
+        let mut fields = nodes.iter().filter(|n| n.kind.field());
+        let field = fields.next().filter(|n| n.kind == NodeKind::PasswordField)?;
+        if !t.glass || fields.next().is_some() {
+            return None;
+        }
+        let id = field_id(field, 0);
+        let error = field.string("error").filter(|error| !error.is_empty());
+        let mut texts = nodes
+            .iter()
+            .filter(|n| n.kind == NodeKind::Description)
+            .filter_map(|n| n.string("text"));
+        // "am.rar is locked. Enter its password to continue." is a title and what to do.
+        let first = texts.next().or(field.string("title")).unwrap_or("Password");
+        let (title, rest) = match first.rsplit_once(". ") {
+            Some((title, rest)) => (title, Some(rest)),
+            None => (first.trim_end_matches('.'), None),
+        };
+        let color: Hsla = if error.is_some() { t.danger } else { t.accent_strong };
+        let this = (self.session.as_ref()?.key.clone(), id.clone());
+        let shown = self.password_shown.as_ref() == Some(&this);
+        let owner = cx.entity().downgrade();
+        let (eye, submit) = (cx.entity().downgrade(), self.active_actions(cx).first().map(|a| a.title.clone()));
+        let hint = |text: String| {
+            div()
+                .text_center()
+                .text_size(px(12.5 * t.zoom))
+                .line_height(px(18. * t.zoom))
+                .text_color(t.text3)
+                .child(text)
+        };
+        Some(
+            div()
+                .debug_selector(|| "extension-lock".into())
+                .w_full()
+                .max_w(px(400. * t.zoom))
+                .mx_auto()
+                .px(px(16. * t.zoom))
+                .pt(px(72. * t.zoom))
+                .pb(px(24. * t.zoom))
+                .flex()
+                .flex_col()
+                .items_center()
+                .child(
+                    div()
+                        .size(px(64. * t.zoom))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(white().opacity(if t.light { 0.8 } else { 0.18 }))
+                        .bg(linear_gradient(
+                            180.,
+                            linear_color_stop(color.opacity(if t.light { 0.26 } else { 0.55 }), 0.),
+                            linear_color_stop(color.opacity(if t.light { 0.12 } else { 0.25 }), 1.),
+                        ))
+                        .shadow(vec![
+                            BoxShadow {
+                                color: color.opacity(if t.light { 0.22 } else { 0.35 }),
+                                offset: point(px(0.), px(0.)),
+                                blur_radius: px(26. * t.zoom),
+                                spread_radius: px(0.),
+                                inset: false,
+                            },
+                            glint(t),
+                        ])
+                        .child(
+                            svg()
+                                .data(LOCK)
+                                .size(px(28. * t.zoom))
+                                .text_color(if t.light { color } else { white() }),
+                        ),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .mt(px(16. * t.zoom))
+                        .mb(px(4. * t.zoom))
+                        .text_center()
+                        .text_size(px(17. * t.zoom))
+                        .line_height(px(23. * t.zoom))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(t.text1)
+                        .child(title.to_owned()),
+                )
+                .children(rest.into_iter().chain(texts).map(|text| hint(text.to_owned())))
+                .child(
+                    div()
+                        .w_full()
+                        .mt(px(20. * t.zoom))
+                        .flex()
+                        .items_center()
+                        .gap(px(8. * t.zoom))
+                        .child(
+                            div()
+                                .relative()
+                                .flex_1()
+                                .min_w_0()
+                                .child(self.text_field(&id))
+                                .child(
+                                    controls::plain_action(
+                                        "show-password",
+                                        "",
+                                        false,
+                                        t,
+                                        move |w, cx| {
+                                            let _ = eye.update(cx, |v, cx| {
+                                                v.password_shown = (!shown).then(|| this.clone());
+                                                v.prepare(w, cx);
+                                                cx.notify();
+                                            });
+                                        },
+                                    )
+                                    .debug_selector(|| "show-password".into())
+                                    .aria_label(if shown { "Hide password" } else { "Show password" })
+                                    .absolute()
+                                    .right(px(4. * t.zoom))
+                                    .top(px(4. * t.zoom))
+                                    .size(px(24. * t.zoom))
+                                    .p_0()
+                                    .rounded_full()
+                                    .cursor_pointer()
+                                    .hover(move |d| d.bg(t.hover))
+                                    .child(
+                                        svg()
+                                            .data(if shown { EYE_OFF } else { EYE })
+                                            .size(px(15. * t.zoom))
+                                            .text_color(t.text3),
+                                    ),
+                                ),
+                        )
+                        .child(
+                            controls::action_button(
+                                "submit-form",
+                                submit.unwrap_or_else(|| "Submit".into()),
+                                ButtonTone::Primary,
+                                false,
+                                t,
+                                move |w, cx| {
+                                    let _ = owner
+                                        .update(cx, |v, cx| v.event(UiEvent::Primary, w, cx));
+                                },
+                            )
+                            .flex_shrink_0()
+                            .h(px(32. * t.zoom))
+                            .px(px(18. * t.zoom)),
+                        ),
+                )
+                .when_some(error.map(str::to_owned), |d, error| {
+                    d.child(
+                        div()
+                            .id(format!("field-error-{id}"))
+                            .role(Role::Alert)
+                            .w_full()
+                            .mt(px(8. * t.zoom))
+                            .pl(px(13. * t.zoom))
+                            .text_size(px(12. * t.zoom))
+                            .text_color(t.danger)
+                            .child(error),
+                    )
+                })
+                .into_any_element(),
+        )
+    }
     fn form(&self, n: &Node, t: Tokens, cx: &mut Context<Self>) -> AnyElement {
         let mut nodes = vec![];
         n.visit(&mut nodes);
+        if let Some(lock) = self.lock(&nodes, t, cx) {
+            return lock;
+        }
         let mut d = div()
             .w_full()
             .max_w(px(704. * t.zoom))
@@ -1039,12 +1222,20 @@ impl RuntimeView {
             .flex()
             .flex_col();
         let wheel = n.props.get("nativeColorWheel");
+        let bars = t.glass && self.has_bars();
         let mut fields = vec![];
+        if bars {
+            fields.extend((0..4).map(|index| self.bar_row(index, t, cx)));
+        }
         let mut field_index = 0;
         for n in nodes {
             let id = field_id(n, field_index);
             if n.kind.field() {
                 field_index += 1;
+            }
+            // On glass these are the bars beside the wheel.
+            if bars && color_wheel::FIELDS.iter().any(|(field, _)| *field == id) {
+                continue;
             }
             if n.kind.field() || matches!(n.kind, NodeKind::Description | NodeKind::FormSeparator) {
                 fields.push(self.field(n, id, wheel.is_some(), t, cx));
@@ -1061,19 +1252,74 @@ impl RuntimeView {
         if wheel.is_some_and(|w| w["saveActionId"].is_string()) {
             return d.into_any_element();
         }
-        d.child(
-            self.button(
-                "submit-form".into(),
-                self.active_actions(cx)
-                    .first()
-                    .map(|a| a.title.clone())
-                    .unwrap_or_else(|| "Submit".into()),
-                UiEvent::Primary,
-                t,
-                cx,
-            ),
-        )
-        .into_any_element()
+        let title = self
+            .active_actions(cx)
+            .first()
+            .map(|a| a.title.clone())
+            .unwrap_or_else(|| "Submit".into());
+        if t.glass {
+            // As wide as its name, below the fields rather than below their names.
+            let owner = cx.entity().downgrade();
+            return d
+                .child(
+                    div().flex().pt(px(8. * t.zoom)).pl(px(152. * t.zoom)).child(
+                        controls::action_button(
+                            "submit-form",
+                            title,
+                            ButtonTone::Primary,
+                            false,
+                            t,
+                            move |w, cx| {
+                                let _ =
+                                    owner.update(cx, |v, cx| v.event(UiEvent::Primary, w, cx));
+                            },
+                        )
+                        .px(px(18. * t.zoom)),
+                    ),
+                )
+                .into_any_element();
+        }
+        d.child(self.button("submit-form".into(), title, UiEvent::Primary, t, cx))
+            .into_any_element()
+    }
+    /// A value of the colour: its name, a bar to drag and the number, which can be typed too.
+    fn bar_row(&self, index: usize, t: Tokens, cx: &mut Context<Self>) -> AnyElement {
+        let (id, _) = color_wheel::FIELDS[index];
+        let (label, unit) = [
+            ("Hue", "°"),
+            ("Saturation", "%"),
+            ("Brightness", "%"),
+            ("Opacity", "%"),
+        ][index];
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8. * t.zoom))
+            .h(px(40. * t.zoom))
+            .child(
+                div()
+                    .w(px(66. * t.zoom))
+                    .flex_shrink_0()
+                    .text_size(px(12. * t.zoom))
+                    .text_color(t.text3)
+                    .child(label),
+            )
+            .child(self.bar(index, t, cx))
+            .child(
+                div()
+                    .w(px(56. * t.zoom))
+                    .flex_shrink_0()
+                    .child(self.text_field(id)),
+            )
+            .child(
+                div()
+                    .w(px(10. * t.zoom))
+                    .flex_shrink_0()
+                    .text_size(px(11. * t.zoom))
+                    .text_color(t.text4)
+                    .child(unit),
+            )
+            .into_any_element()
     }
     /// Form `nativeColorWheel`: the wheel on the left and, beside it, a live swatch over
     /// the numeric fields. Every colour format follows below at full width as a grid of
@@ -1093,13 +1339,25 @@ impl RuntimeView {
             .find(|r| r.key == "hex")
             .map(|r| r.value.clone())
             .unwrap_or_default();
+        let color = color_wheel::swatch(values);
+        // On glass the picked colour shines into the cards from above.
         let panel = || {
             div()
                 .min_w_0()
                 .rounded(px(t.card(tokens::ROW_RADIUS)))
                 .border_1()
                 .border_color(t.hairline)
-                .bg(t.bar)
+                .map(|d| {
+                    if !t.glass {
+                        return d.bg(t.bar);
+                    }
+                    d.bg(linear_gradient(
+                        180.,
+                        linear_color_stop(color.opacity(if t.light { 0.22 } else { 0.20 }), 0.),
+                        linear_color_stop(color.opacity(0.04), 1.),
+                    ))
+                    .shadow(vec![glint(t)])
+                })
         };
         let mut tiles = vec![];
         let rows = wheel["formats"].as_array().into_iter().flatten().take(16);
@@ -1128,6 +1386,7 @@ impl RuntimeView {
                     },
                 )
                 .debug_selector(move || format!("wheel-format-{i}"))
+                .group("wheel-format")
                 .aria_label(format!("Copy as {title}"))
                 .flex_1()
                 .min_w_0()
@@ -1139,13 +1398,24 @@ impl RuntimeView {
                 .border_1()
                 .border_color(t.hairline)
                 .bg(t.bar)
-                .hover(move |d| d.bg(t.hover))
+                .hover(move |d| {
+                    if t.glass {
+                        d.bg(color.opacity(0.22)).border_color(color.opacity(0.55))
+                    } else {
+                        d.bg(t.hover)
+                    }
+                })
+                .when(t.glass, |d| {
+                    d.items_center()
+                        .px(px(14. * t.zoom))
+                        .shadow(vec![glint(t)])
+                })
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .items_start()
-                        .w_full()
+                        .map(|d| if t.glass { d.flex_1() } else { d.w_full() })
                         .min_w_0()
                         .gap(px(3. * t.zoom))
                         .child(
@@ -1168,11 +1438,25 @@ impl RuntimeView {
                                 .child(value),
                         ),
                 )
+                .when(t.glass, |d| {
+                    d.child(
+                        svg()
+                            .data(COPY)
+                            .size(px(14. * t.zoom))
+                            .flex_shrink_0()
+                            .text_color(t.text4)
+                            .opacity(0.55)
+                            .group_hover("wheel-format", move |s| {
+                                s.text_color(t.text1).opacity(1.)
+                            }),
+                    )
+                })
                 .into_any_element(),
             );
         }
-        // Three equal columns; the last row keeps that width with empty cells.
-        const COLUMNS: usize = 3;
+        // Equal columns; the last row keeps that width with empty cells. Two hold the longest
+        // value on glass, where the tiles also carry a sign for copying.
+        let columns = if t.glass { 2 } else { 3 };
         let mut grid = div()
             .id("wheel-formats")
             .debug_selector(|| "extension-wheel-formats".into())
@@ -1182,7 +1466,7 @@ impl RuntimeView {
         let mut tiles = tiles.into_iter().peekable();
         while tiles.peek().is_some() {
             let mut row = div().flex().gap(px(8. * t.zoom));
-            for _ in 0..COLUMNS {
+            for _ in 0..columns {
                 row = row.child(match tiles.next() {
                     Some(tile) => tile,
                     None => div().flex_1().min_w_0().into_any_element(),
@@ -1206,16 +1490,42 @@ impl RuntimeView {
                     .child(
                         panel()
                             .flex_1()
-                            .min_h(px(size + 24. * t.zoom))
+                            .min_h(px(size + if t.glass { 48. } else { 24. } * t.zoom))
                             .flex()
                             .items_center()
                             .justify_center()
-                            .child(self.wheel(size, cx)),
+                            .child(if t.glass {
+                                // Set into a ring of glass that glows with the picked colour.
+                                let ring = 12. * t.zoom;
+                                div()
+                                    .size(px(size + 2. * ring))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded_full()
+                                    .border_1()
+                                    .border_color(white().opacity(if t.light { 0.8 } else { 0.18 }))
+                                    .bg(white().opacity(if t.light { 0.45 } else { 0.08 }))
+                                    .shadow(vec![
+                                        BoxShadow {
+                                            color: color.opacity(if t.light { 0.30 } else { 0.38 }),
+                                            offset: point(px(0.), px(0.)),
+                                            blur_radius: px(28. * t.zoom),
+                                            spread_radius: px(0.),
+                                            inset: false,
+                                        },
+                                        glint(t),
+                                    ])
+                                    .child(self.wheel(size, t, cx))
+                                    .into_any_element()
+                            } else {
+                                self.wheel(size, t, cx)
+                            }),
                     )
                     .child(
                         panel()
                             .debug_selector(|| "extension-wheel-fields".into())
-                            .w(relative(0.5))
+                            .w(relative(if t.glass { 0.57 } else { 0.5 }))
                             .flex_shrink_0()
                             .flex()
                             .flex_col()
@@ -1234,14 +1544,19 @@ impl RuntimeView {
                                             .debug_selector(|| "extension-wheel-swatch".into())
                                             .size(px(28. * t.zoom))
                                             .flex_shrink_0()
-                                            .rounded(px(6. * t.zoom))
+                                            .rounded(px(t.capsule(6.) * t.zoom))
                                             .border_1()
-                                            .border_color(t.hairline)
-                                            .bg(color_wheel::swatch(values)),
+                                            .border_color(if t.glass {
+                                                white().opacity(0.35)
+                                            } else {
+                                                t.hairline
+                                            })
+                                            .bg(color)
+                                            .when(t.glass, |d| d.shadow(vec![glint(t)])),
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(13. * t.zoom))
+                                            .text_size(px(if t.glass { 16. } else { 13. } * t.zoom))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .font_family(tezbar_ui::tokens::mono_family())
                                             .text_color(t.text1)

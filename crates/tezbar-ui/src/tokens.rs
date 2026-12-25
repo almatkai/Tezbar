@@ -1,12 +1,18 @@
 use gpui::{Hsla, Window, WindowAppearance, rgb, rgba};
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::{
+    cell::Cell,
+    sync::atomic::{AtomicU8, Ordering},
+};
 static CHOICE: AtomicU8 = AtomicU8::new(0);
 const NO_WINDOW: u64 = u64::MAX;
-/// The one window whose sheet is drawn by the system as Liquid Glass.
-static GLASS_WINDOW: AtomicU64 = AtomicU64::new(NO_WINDOW);
+thread_local! {
+    /// The one window whose sheet is drawn by the system as Liquid Glass. Windows stay on their
+    /// thread; tests run on many, where the ids of windows repeat.
+    static GLASS_WINDOW: Cell<u64> = const { Cell::new(NO_WINDOW) };
+}
 pub fn set_glass_window(w: Option<&Window>) {
     let id = w.map_or(NO_WINDOW, |w| w.window_handle().window_id().as_u64());
-    GLASS_WINDOW.store(id, Ordering::Relaxed);
+    GLASS_WINDOW.set(id);
 }
 pub fn set(choice: &str) -> Result<(), String> {
     CHOICE.store(
@@ -64,7 +70,7 @@ pub fn tokens(w: &Window) -> Tokens {
         ),
     };
     let t = palette(light, f32::from(w.rem_size()) / 16.);
-    if GLASS_WINDOW.load(Ordering::Relaxed) == w.window_handle().window_id().as_u64() {
+    if GLASS_WINDOW.get() == w.window_handle().window_id().as_u64() {
         t.on_glass()
     } else {
         t

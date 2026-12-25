@@ -2,6 +2,7 @@
 mod ime;
 pub mod input;
 mod request;
+mod sessions_menu;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -41,6 +42,9 @@ pub struct TerminalView {
     motion: input::MotionReporter,
     frame: Option<tezbar_ui::terminal_grid::Frame>,
     task_indicator: Option<AnyView>,
+    sessions_menu: Option<sessions_menu::SessionsMenu>,
+    /// The mouse went down on the button while the card was open.
+    sessions_pressed: bool,
 }
 impl TerminalView {
     pub fn new(
@@ -93,6 +97,8 @@ impl TerminalView {
             motion: Default::default(),
             frame: None,
             task_indicator: None,
+            sessions_menu: None,
+            sessions_pressed: false,
         }
     }
     pub fn set_task_indicator(&mut self, view: AnyView, cx: &mut Context<Self>) {
@@ -145,6 +151,7 @@ impl TerminalView {
             self.state.refresh();
         } else {
             self.cwd_timer = None;
+            self.sessions_menu = None;
             self.selection_drag = false;
             self.motion.reset();
             self.scroll_wheel.reset();
@@ -408,6 +415,10 @@ impl TerminalView {
     }
     fn key(&mut self, event: &KeyDownEvent, w: &mut Window, cx: &mut Context<Self>) {
         if !self.state.visible || self.state.quit_preparing {
+            return;
+        }
+        if self.sessions_key(&event.keystroke, cx) {
+            cx.stop_propagation();
             return;
         }
         if event.prefer_character_input || !self.preedit.text.is_empty() {

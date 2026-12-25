@@ -1285,3 +1285,82 @@ fn review_m10_f8_replay_failure_refuses_queued_input_visibly() {
 mod m810_review_regressions;
 
 include!("native_input_tests.rs");
+#[gpui::test]
+fn on_glass_the_sessions_open_inside_the_window_and_go_away(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let fixture = Arc::new(Fixture::default());
+    let (view, cx) =
+        cx.add_window_view(|w, cx| TerminalView::new(fixture.clone(), &UiState::default(), w, cx));
+    cx.update(|w, cx| {
+        tezbar_ui::tokens::set_glass_window(Some(w));
+        view.update(cx, |v, cx| {
+            v.listeners_ready(true, true, cx);
+            v.activate(payload(), 1, w, cx);
+        })
+    });
+    settle(&rt, cx);
+    // Two more next to the one that is open.
+    view.update(cx, |v, cx| {
+        let first = v.state.sessions.rows[0].clone();
+        for id in ["b", "c"] {
+            let mut next = first.clone();
+            next.session_id = id.into();
+            next.name = id.into();
+            v.state.sessions.rows.push(next);
+        }
+        cx.notify();
+    });
+    let press = |cx: &mut VisualTestContext| {
+        let button = cx.debug_bounds("terminal-sessions-button").unwrap();
+        cx.simulate_click(button.center(), Modifiers::default());
+        cx.executor().advance_clock(Duration::from_millis(400));
+        cx.run_until_parked();
+        if !cx.update(|_, cx| cx.reduce_motion()) {
+            // The card grows by the real clock; until then it lies over its button.
+            std::thread::sleep(Duration::from_millis(400));
+            cx.update(|w, _| w.refresh());
+            cx.run_until_parked();
+        }
+    };
+    let open = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.sessions_menu.is_some());
+    for still in [false, true] {
+        cx.update(|_, cx| cx.set_reduce_motion(still));
+        press(cx);
+        assert!(open(cx), "still: {still}");
+        press(cx);
+        assert!(!open(cx), "the second press closes, still: {still}");
+    }
+    press(cx);
+    let card = cx.debug_bounds("sessions-menu").unwrap();
+    let window = cx.update(|w, _| w.viewport_size());
+    assert!(card.left() > px(0.) && card.right() < window.width);
+    assert!(card.top() > px(0.) && card.bottom() < window.height);
+    assert!(
+        view.read_with(cx, |v, _| v.state.effects.iter().all(|e| e.1 != TerminalEffect::SessionsToggle)),
+        "no second window"
+    );
+    // A press in the card stays in it, one outside closes it.
+    cx.simulate_click(card.origin + point(px(3.), px(20.)), Modifiers::default());
+    cx.executor().advance_clock(Duration::from_millis(400));
+    cx.run_until_parked();
+    assert!(open(cx));
+    cx.simulate_click(point(px(40.), window.height / 2.), Modifiers::default());
+    cx.executor().advance_clock(Duration::from_millis(400));
+    cx.run_until_parked();
+    assert!(!open(cx));
+    press(cx);
+    cx.simulate_keystrokes("escape");
+    cx.executor().advance_clock(Duration::from_millis(400));
+    cx.run_until_parked();
+    assert!(!open(cx));
+    assert!(view.read_with(cx, |v, _| v.state.visible), "only the card goes");
+    press(cx);
+    assert!(cx.update(|w, cx| view.read(cx).focus.is_focused(w)));
+    cx.simulate_keystrokes("down down up enter");
+    // Before the host answers with its own list, which knows only the first one.
+    assert_eq!(
+        view.read_with(cx, |v, _| v.state.active.clone()).as_deref(),
+        Some("b")
+    );
+    cx.update(|_, _| tezbar_ui::tokens::set_glass_window(None));
+}

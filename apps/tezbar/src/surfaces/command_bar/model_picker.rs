@@ -1,5 +1,6 @@
 //! Native provider preview and model search; no provider discovery or network in paint.
 use super::*;
+use tezbar_ui::glass;
 impl Launcher {
     pub(super) fn rebuild_models(&mut self, cx: &mut Context<Self>) {
         self.model_providers = presentation::picker_providers(&self.model_config);
@@ -158,9 +159,17 @@ impl Launcher {
                             .flex_shrink_0()
                             .items_center()
                             .gap(px(8. * t.zoom))
-                            .h(px(34. * t.zoom))
+                            .h(px(if t.glass { 36. } else { 34. } * t.zoom))
                             .px(px(12. * t.zoom))
                             .rounded(radius)
+                            .when(t.glass, |d| {
+                                // The rim of the lens, which is on the chosen model.
+                                d.pl(px(7. * t.zoom)).border_1().border_color(if selected {
+                                    t.hairline
+                                } else {
+                                    transparent_black()
+                                })
+                            })
                             .text_size(px(12.5 * t.zoom))
                             .text_color(if selected || configured {
                                 t.text1
@@ -172,6 +181,12 @@ impl Launcher {
                                 d.bg(t.selected).font_weight(FontWeight::MEDIUM)
                             })
                             .when(!selected, |d| d.hover(|s| s.bg(t.hover)))
+                            .when(t.glass, |d| {
+                                d.child(
+                                    model_icons::provider_disc(&id, 22. * t.zoom, t)
+                                        .when(!configured && !selected, |d| d.opacity(0.6)),
+                                )
+                            })
                             .child(div().flex_1().min_w_0().truncate().child(title.clone()))
                             // Ready to use, as opposed to those that still need a key.
                             .when(configured, |d| {
@@ -230,7 +245,15 @@ impl Launcher {
                             .text_size(px(13. * t.zoom))
                             .when(configured, |d| {
                                 d.cursor_pointer()
-                                    .when(index == this.model_choice, |d| d.bg(t.selected))
+                                    .when(index == this.model_choice, |d| {
+                                        glass::highlight(d, true, format!("{provider}/{model}"), t)
+                                    })
+                            })
+                            .when(t.glass, |d| {
+                                d.relative()
+                                    .pl(px(8. * t.zoom))
+                                    .gap(px(10. * t.zoom))
+                                    .child(model_icons::model_disc(model, 22. * t.zoom, t))
                             })
                             .when(!configured, |d| d.opacity(0.55))
                             // Pointer movement moves the highlight, as in the results list,
@@ -252,11 +275,13 @@ impl Launcher {
                                     .font_weight(FontWeight::MEDIUM)
                                     .child(model.clone()),
                             )
-                            .children(
-                                details
-                                    .split(" · ")
-                                    .filter(|part| !part.is_empty())
-                                    .map(|part| tag(part.to_owned())),
+                            .child(
+                                div().flex().flex_shrink_0().gap(px(6. * t.zoom)).children(
+                                    details
+                                        .split(" · ")
+                                        .filter(|part| !part.is_empty())
+                                        .map(|part| tag(part.to_owned())),
+                                ),
                             )
                             .child(
                                 div()
@@ -333,10 +358,14 @@ impl Launcher {
                     .flex_shrink_0()
                     .items_center()
                     .gap(px(12. * t.zoom))
-                    .pl(px(12. * t.zoom))
+                    .pl(px(if t.glass { 8. } else { 12. } * t.zoom))
                     .pr(px(6. * t.zoom))
                     .pt(px(4. * t.zoom))
                     .pb(px(8. * t.zoom))
+                    .when(t.glass, |d| {
+                        let disc = model_icons::provider_disc(&self.model_provider, 32. * t.zoom, t);
+                        d.child(disc.when(!configured, |d| d.opacity(0.6)))
+                    })
                     .child(
                         div()
                             .flex_1()
