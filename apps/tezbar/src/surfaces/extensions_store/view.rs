@@ -859,7 +859,7 @@ impl Render for StoreView {
             .track_scroll(&self.scroll.clone())
             .flex_1();
         list = list.child(if t.glass {
-            let past = px(tezbar_ui::roll::hidden(t));
+            let past = px(tezbar_ui::roll::padding(t));
             let scroll = tezbar_ui::roll::Scroll::Uniform(self.scroll.clone(), self.rows.len());
             tezbar_ui::roll::rolled(scroll, t, items.pt(past).pb(past))
                 .mb(px(-tokens::GLASS_GAP * t.zoom))

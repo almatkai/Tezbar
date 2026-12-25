@@ -170,6 +170,8 @@ pub struct ChatView {
     mutation_jobs: std::collections::BTreeSet<u64>,
     scroll: ScrollHandle,
     transcript: ListState,
+    /// The height of the composer when it was last drawn: that much of the transcript is under it.
+    composer: std::rc::Rc<std::cell::Cell<Pixels>>,
     projection: Vec<view::Row>,
     follow: bool,
 }
@@ -368,6 +370,7 @@ impl ChatView {
             mutation_jobs: Default::default(),
             scroll: ScrollHandle::new(),
             transcript,
+            composer: Default::default(),
             projection: vec![],
             follow: true,
         }

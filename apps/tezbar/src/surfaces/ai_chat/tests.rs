@@ -1643,6 +1643,46 @@ fn wheel_scrolling_a_populated_transcript_does_not_reborrow_the_list(cx: &mut Te
 }
 
 #[gpui::test]
+fn on_glass_the_transcript_goes_on_under_the_composer_and_ends_above_it(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let f = Fixture::new();
+    let (v, cx) = mount(cx, &f);
+    cx.update(|w, _| tezbar_ui::tokens::set_glass_window(Some(w)));
+    new_chat(&v, cx, "A");
+    settle(&rt, cx);
+    edit(&v, cx, "Write a little essay");
+    action(&v, cx, Action::Send);
+    settle(&rt, cx);
+    let live = run(&v, cx);
+    event(
+        &v,
+        cx,
+        json!({"type":"message","runId":live,"delta":"Line\n\n".repeat(60)}),
+    );
+    settle(&rt, cx);
+    cx.executor().advance_clock(Duration::from_millis(32));
+    settle(&rt, cx);
+    let composer = cx.debug_bounds("chat-composer").unwrap();
+    let list = v.read_with(cx, |v, _| v.transcript.viewport_bounds());
+    // The composer has a line around it.
+    let short = composer.bottom() - list.bottom() - px(view::SHORT);
+    assert!(short.abs() <= px(2.), "{list:?} {composer:?}");
+    // Scrolled to the end, nothing is left under it, and new text is followed.
+    cx.simulate_event(ScrollWheelEvent {
+        position: point(composer.center().x, composer.top() - px(40.)),
+        delta: ScrollDelta::Pixels(point(px(0.), px(-10_000.))),
+        ..Default::default()
+    });
+    cx.run_until_parked();
+    assert!(v.read_with(cx, |v, _| v.follow));
+    let last = v.read_with(cx, |v, _| {
+        v.transcript.bounds_for_item(v.transcript.item_count() - 1)
+    });
+    assert!(last.unwrap().bottom() <= composer.top(), "{last:?} {composer:?}");
+    cx.update(|_, _| tezbar_ui::tokens::set_glass_window(None));
+}
+
+#[gpui::test]
 fn idle_polling_settled_hidden_chat_owns_no_timer(cx: &mut TestAppContext) {
     let rt = runtime(cx);
     let f = Fixture::new();

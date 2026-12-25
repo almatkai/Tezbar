@@ -2516,7 +2516,7 @@ impl Render for RuntimeView {
                             .track_scroll(&self.list_scroll.clone())
                             .flex_1();
                         body = body.child(if t.glass {
-                            let past = px(tezbar_ui::roll::hidden(t));
+                            let past = px(tezbar_ui::roll::padding(t));
                             let scroll =
                                 tezbar_ui::roll::Scroll::Uniform(self.list_scroll.clone(), count);
                             tezbar_ui::roll::rolled(scroll, t, list.pt(past).pb(past))

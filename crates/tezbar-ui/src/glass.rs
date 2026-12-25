@@ -2,8 +2,9 @@
 //! row calls `mark_row` gets the same lens.
 use crate::{controls::RAISED_RADIUS, tokens::Tokens};
 use gpui::{
-    Bounds, Div, Hsla, IntoElement, ParentElement, Pixels, SharedString, Stateful, Styled, canvas,
-    px, transparent_black,
+    BorderStyle, Bounds, Corners, Div, Edges, Hsla, InteractiveElement, IntoElement, PaintQuad,
+    ParentElement, Pixels, SharedString, Stateful, Styled, black, canvas, div, px,
+    transparent_black,
 };
 use std::{
     cell::RefCell,
@@ -36,6 +37,43 @@ pub const HOLE: Hsla = Hsla {
     l: 1.,
     a: 1.,
 };
+/// A quad that frosts what was painted under it. No colour has this hue; keep in step with `FROST`
+/// in `vendor/gpui_apple/src/metal_renderer.rs`.
+const FROST: f32 = -10.;
+/// How much what lies under a card is blurred, and how far below its edge all of that is reached.
+const BLUR: f32 = 3.;
+const REACH: f32 = 20.;
+/// A card in the content that text scrolls under from above: `d` with its corners, without a
+/// background. The text is seen through it as through frosted glass, blurred enough to not disturb
+/// what the card has to say.
+pub fn over(d: Div, radius: f32, fill: Hsla, t: Tokens) -> Div {
+    let radius = px(radius * t.zoom);
+    let frost = canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            window.paint_quad(PaintQuad {
+                bounds,
+                corner_radii: Corners {
+                    top_left: radius,
+                    top_right: px(BLUR * t.zoom),
+                    bottom_right: px(REACH * t.zoom),
+                    bottom_left: px(0.),
+                },
+                background: black().into(),
+                border_widths: Edges::default(),
+                // `hsla` would clamp the hue.
+                border_color: Hsla { h: FROST, ..black() },
+                border_style: BorderStyle::default(),
+            });
+        },
+    );
+    let body = div().absolute().inset_0().rounded(radius).bg(fill);
+    d.relative()
+        .rounded(radius)
+        .occlude()
+        .child(frost.absolute().inset_0())
+        .child(body)
+}
 thread_local! {
     static CHROME: RefCell<Chrome> = RefCell::default();
 }

@@ -1039,7 +1039,7 @@ impl Utilities {
         if !t.glass {
             return list.into_any_element();
         }
-        let past = px(tezbar_ui::roll::hidden(t));
+        let past = px(tezbar_ui::roll::padding(t));
         let scroll = Scroll::Uniform(self.scroll.clone(), count);
         tezbar_ui::roll::rolled(scroll, t, list.pt(past).pb(past))
             .mb(px(-tokens::GLASS_GAP * t.zoom))

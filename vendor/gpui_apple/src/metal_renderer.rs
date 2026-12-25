@@ -136,6 +136,7 @@ pub struct MetalRenderer {
     holes_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     /// Tezbar: see `Roll`.
     roll_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    frost_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     /// What lay under a list, and the list itself. Made when a list first rolls.
     roll_textures: Option<[Retained<ProtocolObject<dyn MTLTexture>>; 2]>,
     underlines_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
@@ -369,7 +370,10 @@ impl MetalRenderer {
             MTLPixelFormat::BGRA8Unorm,
             (MTLBlendFactor::Zero, MTLBlendFactor::Zero),
         )?;
-        let roll_pipeline_state = build_roll_pipeline_state(&device, &library)?;
+        let roll_pipeline_state =
+            build_plain_pipeline_state(&device, &library, "roll_vertex", "roll_fragment")?;
+        let frost_pipeline_state =
+            build_plain_pipeline_state(&device, &library, "frost_vertex", "frost_fragment")?;
         let underlines_pipeline_state = build_pipeline_state(
             &device,
             &library,
@@ -437,6 +441,7 @@ impl MetalRenderer {
             quads_pipeline_state,
             holes_pipeline_state,
             roll_pipeline_state,
+            frost_pipeline_state,
             roll_textures: None,
             underlines_pipeline_state,
             monochrome_sprites_pipeline_state,
@@ -825,11 +830,15 @@ impl MetalRenderer {
                 PrimitiveBatch::Quads(range) => {
                     let mut start = range.start;
                     for run in scene.quads[range]
-                        .chunk_by(|a, b| is_hole(a) == is_hole(b) && !is_roll(a) && !is_roll(b))
+                        .chunk_by(|a, b| is_hole(a) == is_hole(b) && !is_effect(a) && !is_effect(b))
                     {
-                        if is_roll(&run[0]) {
+                        if is_effect(&run[0]) {
                             command_encoder.endEncoding();
-                            self.draw_roll(&run[0], texture, &command_buffer)?;
+                            if run[0].border_color.h == FROST {
+                                self.draw_frost(&run[0], texture, &command_buffer)?;
+                            } else {
+                                self.draw_roll(&run[0], texture, &command_buffer)?;
+                            }
                             command_encoder = new_command_encoder_for_texture(
                                 &command_buffer,
                                 texture,
@@ -1099,13 +1108,8 @@ impl MetalRenderer {
         }
     }
 
-    /// Tezbar: the two ends of a list, before and after its rows are painted. See `Roll`.
-    fn draw_roll(
-        &mut self,
-        quad: &gpui::Quad,
-        texture: &ProtocolObject<dyn MTLTexture>,
-        command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
-    ) -> Result<()> {
+    /// Tezbar: two textures like the one that is painted, to keep parts of it aside.
+    fn ensure_roll_textures(&mut self, texture: &ProtocolObject<dyn MTLTexture>) -> Result<()> {
         let (width, height) = (texture.width(), texture.height());
         let fits = |t: &Retained<ProtocolObject<dyn MTLTexture>>| {
             t.width() == width && t.height() == height
@@ -1120,13 +1124,85 @@ impl MetalRenderer {
                 }
                 descriptor.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
                 descriptor.setStorageMode(MTLStorageMode::Private);
-                descriptor.setUsage(MTLTextureUsage::ShaderRead);
+                descriptor.setUsage(MTLTextureUsage::ShaderRead | MTLTextureUsage::RenderTarget);
                 self.device
                     .newTextureWithDescriptor(&descriptor)
                     .context("allocating a texture for a rolled list")
             };
             self.roll_textures = Some([make()?, make()?]);
         }
+        Ok(())
+    }
+
+    /// Tezbar: a pane of frosted glass over what is painted so far. See `Frost`.
+    fn draw_frost(
+        &mut self,
+        quad: &gpui::Quad,
+        texture: &ProtocolObject<dyn MTLTexture>,
+        command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
+    ) -> Result<()> {
+        self.ensure_roll_textures(texture)?;
+        let Some([under, across]) = &self.roll_textures else {
+            return Ok(());
+        };
+        let (width, height) = (texture.width(), texture.height());
+        let Some(frost) = Frost::new(quad, width as f32, height as f32) else {
+            return Ok(());
+        };
+        let origin = MTLOrigin {
+            x: frost.strip[0] as usize,
+            y: frost.strip[1] as usize,
+            z: 0,
+        };
+        let copied = MTLSize {
+            width: frost.strip[2] as usize,
+            height: frost.strip[3] as usize,
+            depth: 1,
+        };
+        let blit = command_buffer
+            .blitCommandEncoder()
+            .context("creating blit command encoder")?;
+        // SAFETY: `Frost::new` keeps the strip inside textures of the same size and format.
+        unsafe {
+            blit.copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(
+                texture, 0, 0, origin, copied, under, 0, 0, origin,
+            );
+        }
+        blit.endEncoding();
+
+        let viewport_size = size(DevicePixels(width as i32), DevicePixels(height as i32));
+        // Blurred along the lines first, and then across them, where it takes its place.
+        for (target, source, down) in [(&**across, under, 0.), (texture, across, 1.)] {
+            let frost = Frost { down, ..frost };
+            let encoder =
+                new_command_encoder_for_texture(command_buffer, target, viewport_size, None)?;
+            encoder.setRenderPipelineState(&self.frost_pipeline_state);
+            // SAFETY: The bytes are copied from a live value of the type the shader reads, the unit
+            // vertices are six, and both textures outlive the command buffer that retains them.
+            unsafe {
+                encoder.setVertexBuffer_offset_atIndex(Some(&self.unit_vertices), 0, 0);
+                let bytes = ptr::NonNull::from(&frost).cast();
+                encoder.setVertexBytes_length_atIndex(bytes, mem::size_of_val(&frost), 1);
+                encoder.setFragmentBytes_length_atIndex(bytes, mem::size_of_val(&frost), 1);
+                encoder.setVertexTexture_atIndex(Some(under), 0);
+                encoder.setFragmentTexture_atIndex(Some(under), 0);
+                encoder.setFragmentTexture_atIndex(Some(source), 1);
+                encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, 0, 6);
+            }
+            encoder.endEncoding();
+        }
+        Ok(())
+    }
+
+    /// Tezbar: the two ends of a list, before and after its rows are painted. See `Roll`.
+    fn draw_roll(
+        &mut self,
+        quad: &gpui::Quad,
+        texture: &ProtocolObject<dyn MTLTexture>,
+        command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
+    ) -> Result<()> {
+        self.ensure_roll_textures(texture)?;
+        let (width, height) = (texture.width(), texture.height());
         let Some([under, list]) = &self.roll_textures else {
             return Ok(());
         };
@@ -1630,8 +1706,52 @@ fn is_hole(quad: &gpui::Quad) -> bool {
 const ROLL_BEFORE: f32 = -8.;
 const ROLL_AFTER: f32 = -9.;
 
-fn is_roll(quad: &gpui::Quad) -> bool {
-    quad.border_color.h == ROLL_BEFORE || quad.border_color.h == ROLL_AFTER
+/// Tezbar: the hue of a quad that frosts what was painted under it. Its corner radii carry the
+/// measures, see `Frost::new`. Keep in step with `tezbar_ui::glass::over`.
+const FROST: f32 = -10.;
+
+/// A quad that is drawn from what lies under it, with passes of its own.
+fn is_effect(quad: &gpui::Quad) -> bool {
+    [ROLL_BEFORE, ROLL_AFTER, FROST].contains(&quad.border_color.h)
+}
+
+/// A pane of frosted glass, in pixels, as the shader reads it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+struct Frost {
+    /// Origin and size of what is looked at: the pane and what blurs into it.
+    strip: [f32; 4],
+    pane: [f32; 4],
+    radius: f32,
+    /// The blur grows from nothing at the upper edge to `blur`, over the length of `reach`.
+    blur: f32,
+    reach: f32,
+    /// Which of the two passes it is.
+    down: f32,
+}
+
+impl Frost {
+    fn new(quad: &gpui::Quad, width: f32, height: f32) -> Option<Self> {
+        let (origin, size) = (quad.bounds.origin, quad.bounds.size);
+        let blur = quad.corner_radii.top_right.0;
+        let margin = 3. * blur;
+        let (left, top) = (
+            (origin.x.0 - margin).max(0.).floor(),
+            (origin.y.0 - margin).max(0.).floor(),
+        );
+        let (right, bottom) = (
+            (origin.x.0 + size.width.0 + margin).min(width).floor(),
+            (origin.y.0 + size.height.0 + margin).min(height).floor(),
+        );
+        (right > left && bottom > top && blur > 0.).then_some(Self {
+            strip: [left, top, right - left, bottom - top],
+            pane: [origin.x.0, origin.y.0, size.width.0, size.height.0],
+            radius: quad.corner_radii.top_left.0,
+            blur,
+            reach: quad.corner_radii.bottom_right.0,
+            down: 0.,
+        })
+    }
 }
 
 /// One end of a rolled list, in pixels, as the shader reads it.
@@ -1678,9 +1798,12 @@ impl Roll {
     }
 }
 
-fn build_roll_pipeline_state(
+/// Tezbar: a pipeline that replaces what is there.
+fn build_plain_pipeline_state(
     device: &ProtocolObject<dyn MTLDevice>,
     library: &ProtocolObject<dyn MTLLibrary>,
+    vertex: &str,
+    fragment: &str,
 ) -> Result<Retained<ProtocolObject<dyn MTLRenderPipelineState>>> {
     let function = |name: &str| {
         library
@@ -1688,15 +1811,15 @@ fn build_roll_pipeline_state(
             .with_context(|| format!("locating function {name}"))
     };
     let descriptor = MTLRenderPipelineDescriptor::new();
-    descriptor.setLabel(Some(&NSString::from_str("roll")));
-    descriptor.setVertexFunction(Some(function("roll_vertex")?.as_ref()));
-    descriptor.setFragmentFunction(Some(function("roll_fragment")?.as_ref()));
+    descriptor.setLabel(Some(&NSString::from_str(fragment)));
+    descriptor.setVertexFunction(Some(function(vertex)?.as_ref()));
+    descriptor.setFragmentFunction(Some(function(fragment)?.as_ref()));
     // SAFETY: Index zero is within the pipeline's color attachment array.
     let color_attachment = unsafe { descriptor.colorAttachments().objectAtIndexedSubscript(0) };
     color_attachment.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
     device
         .newRenderPipelineStateWithDescriptor_error(&descriptor)
-        .context("creating roll render pipeline")
+        .with_context(|| format!("creating {fragment} render pipeline"))
 }
 
 fn build_pipeline_state(

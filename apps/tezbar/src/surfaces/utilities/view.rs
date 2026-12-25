@@ -2881,7 +2881,7 @@ impl Render for Utilities {
                     .debug_selector(|| "utility-master".into())
                     .flex_1();
                 split = split.child(if t.glass {
-                    let past = px(tezbar_ui::roll::hidden(t));
+                    let past = px(tezbar_ui::roll::padding(t));
                     let scroll = Scroll::Uniform(self.scroll.clone(), count);
                     tezbar_ui::roll::rolled(scroll, t, list.pt(past).pb(past))
                         .my(px(-tokens::GLASS_GAP * t.zoom))

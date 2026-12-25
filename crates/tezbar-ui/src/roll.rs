@@ -15,6 +15,14 @@ const HIDDEN: f32 = RADIUS * (std::f32::consts::FRAC_PI_2 - 1.);
 const BEFORE: f32 = -8.;
 const AFTER: f32 = -9.;
 
+/// Between a list at rest and the capsules at its ends, or its chosen row would stick to them.
+/// It scrolls away with the rows.
+const REST: f32 = 6.;
+
+/// The padding of a uniform list that is rolled: what is hidden, and room at rest.
+pub fn padding(t: Tokens) -> f32 {
+    hidden(t) + REST * t.zoom
+}
 /// The padding of the first and of the last row of a rolled list, in whole points as layout has it.
 pub fn hidden(t: Tokens) -> f32 {
     (HIDDEN * t.zoom).ceil()
@@ -67,7 +75,8 @@ impl Scroll {
         }
         state.deferred_scroll_to_item = None;
         let offset = state.base_handle.offset();
-        let top = clear(-f32::from(offset.y), call.item_index as f32 * row, row, high, t.zoom);
+        let at = REST * t.zoom + call.item_index as f32 * row;
+        let top = clear(-f32::from(offset.y), at, row, high, t.zoom);
         state.base_handle.set_offset(point(offset.x, px(-top)));
     }
 }
@@ -157,7 +166,7 @@ impl Bends {
     }
 }
 /// A list whose ends roll away. The list must fill its parent, track `scroll`, and have `hidden`
-/// padding before its first and after its last row. Only for windows with Liquid Glass.
+/// padding or more before its first and after its last row. Only for windows with Liquid Glass.
 pub fn rolled(scroll: Scroll, t: Tokens, list: impl IntoElement) -> Div {
     let past = px(-hidden(t));
     div().relative().flex_1().min_w_0().min_h_0().child(Rolled {

@@ -1339,3 +1339,61 @@ fragment float4 roll_fragment(float4 position [[position]],
   }
   return color + below * (1. - color.a);
 }
+
+// Tezbar: a pane of frosted glass over what was painted. The layout is that of `Frost` in
+// metal_renderer.rs.
+struct Frost {
+  packed_float4 strip;
+  packed_float4 pane;
+  float radius;
+  float blur;
+  float reach;
+  float down;
+};
+
+vertex float4 frost_vertex(uint unit_vertex_id [[vertex_id]],
+                           constant float2 *unit_vertices [[buffer(0)]],
+                           constant Frost *frost [[buffer(1)]],
+                           texture2d<float> under [[texture(0)]]) {
+  float2 at = float2(frost->strip[0], frost->strip[1]) +
+              unit_vertices[unit_vertex_id] * float2(frost->strip[2], frost->strip[3]);
+  float2 size = float2(under.get_width(), under.get_height());
+  return float4(at / size * float2(2., -2.) + float2(-1., 1.), 0., 1.);
+}
+
+fragment float4 frost_fragment(float4 position [[position]],
+                               constant Frost *frost [[buffer(1)]],
+                               texture2d<float> under [[texture(0)]],
+                               texture2d<float> source [[texture(1)]]) {
+  float2 from = float2(frost->pane[0], frost->pane[1]);
+  float2 half_size = float2(frost->pane[2], frost->pane[3]) * 0.5;
+  bool down = frost->down > 0.5;
+  float deep = smoothstep(0., frost->reach, position.y - from.y);
+  float sigma = max(frost->blur * deep, 0.01);
+
+  // Text above the pane blurs into it, but nothing from its other sides does.
+  float2 least = float2(from.x + 0.5, frost->strip[1] + 0.5);
+  float2 most = from + half_size * 2. - 0.5;
+  float2 size = float2(under.get_width(), under.get_height());
+  constexpr sampler smooth(filter::linear, address::clamp_to_edge);
+  constexpr int taps = 12;
+  float4 color = float4(0.);
+  float total = 0.;
+  for (int i = -taps; i <= taps; i++) {
+    float away = float(i) / float(taps) * 2.5;
+    float weight = exp(-0.5 * away * away);
+    float2 at = position.xy + (down ? float2(0., 1.) : float2(1., 0.)) * away * sigma;
+    color += source.sample(smooth, clamp(at, least, most) / size) * weight;
+    total += weight;
+  }
+  color /= total;
+  if (!down) {
+    return color;
+  }
+  // Premultiplied: less of everything lets the glass through.
+  color *= mix(0.95, 0.75, deep);
+  float2 corner = abs(position.xy - from - half_size) - half_size + frost->radius;
+  float outside = length(max(corner, 0.)) + min(max(corner.x, corner.y), 0.) - frost->radius;
+  float4 sharp = under.read(uint2(position.xy));
+  return mix(sharp, color, saturate(0.5 - outside));
+}

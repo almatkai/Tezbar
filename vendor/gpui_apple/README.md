@@ -6,7 +6,8 @@
 - `src/metal_renderer.rs`: a quad of the hue `-7` takes away what was painted under it. Menus on
   Liquid Glass use it: the glass itself lies behind the window's content and shows through there.
 - `src/metal_renderer.rs`, `src/shaders.metal`: a pair of quads of the hues `-8` and `-9` around the rows
-  of a list roll its two ends away like paper on a drum (`tezbar_ui::roll`).
+  of a list roll its two ends away like paper on a drum (`tezbar_ui::roll`), and a quad of the hue
+  `-10` frosts what was painted under it (`tezbar_ui::glass::over`).
 - `build.rs` finds the sources of `gpui` in Cargo's checkout.
 - `Cargo.toml` spells out what it took from Zed's workspace.
 

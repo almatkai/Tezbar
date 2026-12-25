@@ -5,6 +5,11 @@ use tezbar_ui::{
     liquid::{Skin, drop, liquid},
     tokens::{self, Tokens},
 };
+/// The corners of the composer on glass. The transcript goes on under it, down to where the lower
+/// ones would let its text out again.
+const CORNER: f32 = 24.;
+pub(super) const SHORT: f32 = 9.;
+
 #[derive(Clone)]
 pub(super) enum Row {
     Header(Arc<Turn>),
@@ -1031,6 +1036,14 @@ impl ChatView {
                     ),
             )
     }
+    /// The transcript scrolls under the composer, unless something without a ground of its own
+    /// stands between the two.
+    fn runs_under(&self, t: Tokens) -> bool {
+        let id = self.controller.active.as_ref();
+        t.glass
+            && self.active().is_some_and(|c| c.approval.is_none())
+            && id.is_none_or(|id| !self.diagnostics.contains_key(id))
+    }
     /// AI Elements `PromptInput`: one bordered surface with the textarea on top and a
     /// tool row (attachments, folder, model, permission mode, submit) underneath.
     fn composer(&mut self, t: Tokens, cx: &mut Context<Self>) -> AnyElement {
@@ -1050,10 +1063,7 @@ impl ChatView {
             .border_1()
             // Concentric with the sheet it lies in.
             .map(|d| match t.glass {
-                true => d
-                    .rounded(px(24. * t.zoom))
-                    .border_color(t.hairline)
-                    .bg(t.field),
+                true => tezbar_ui::glass::over(d, CORNER, t.field, t).border_color(t.hairline),
                 false => d
                     .rounded(px(16. * t.zoom))
                     .border_color(t.rim)
@@ -1062,6 +1072,19 @@ impl ChatView {
             })
             .flex()
             .flex_col();
+
+        if t.glass {
+            let (known, view) = (self.composer.clone(), cx.entity_id());
+            let measure = canvas(
+                move |bounds, w, cx| {
+                    if known.replace(bounds.size.height) != bounds.size.height {
+                        w.defer(cx, move |_, cx| cx.notify(view));
+                    }
+                },
+                |_, _, _, _| (),
+            );
+            body = body.child(measure.absolute().inset_0());
+        }
 
         // Floating menus share the composer as their anchor.
         let slash = self.slash_items(cx);
@@ -2128,6 +2151,10 @@ impl Render for ChatView {
                 .flex_1()
                 .min_h_0()
                 .pt(px(4. * t.zoom))
+                .when(self.runs_under(t), |list| {
+                    let under = (self.composer.get() - px(SHORT * t.zoom)).max(px(0.));
+                    list.mb(-under).pb(under + px(10. * t.zoom))
+                })
                 .into_any_element()
             };
             root = root

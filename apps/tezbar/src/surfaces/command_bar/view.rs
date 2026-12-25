@@ -1897,7 +1897,10 @@ impl Launcher {
             .track_scroll(&self.scroll)
             .on_scroll(cx.listener(|this, _, w, cx| this.schedule_icon_viewport(w, cx)))
             .size_full()
-            .when(t.glass, |list| list.pt(past).pb(past))
+            .when(t.glass, |list| {
+                let past = px(tezbar_ui::roll::padding(t));
+                list.pt(past).pb(past)
+            })
             .into_any_element()
         } else {
             list(

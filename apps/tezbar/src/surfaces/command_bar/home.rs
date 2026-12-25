@@ -16,7 +16,9 @@ const LINE: f32 = 36.;
 /// Of the button that the menu flows out of.
 const MORE: f32 = 128.;
 /// Above the pinned ones; the header has left some room of its own.
-const ABOVE: f32 = 6.;
+const ABOVE: f32 = 2.;
+/// The height of their names.
+const NAME: f32 = 15.;
 
 /// A value on a spring. It can be sent elsewhere at any moment and keeps its speed.
 #[derive(Clone, Copy)]
@@ -83,14 +85,16 @@ fn cell(width: f32, count: usize) -> f32 {
     width / count.max(6) as f32
 }
 fn tile(cell: f32) -> f32 {
-    (cell * 0.47).clamp(28., 42.)
+    (cell * 0.47).clamp(26., 32.)
 }
 /// How much of their names there is room for.
 fn named(cell: f32) -> f32 {
     part(cell, 62., 72.)
 }
+/// The list below begins a `GLASS_GAP` early, to touch the field when nothing is pinned. That much
+/// is left free, or its rows would roll away over the names.
 fn rail(cell: f32) -> f32 {
-    ABOVE + tile(cell) + mix(6., 24., named(cell)) + 4.
+    ABOVE + tile(cell) + mix(4., 3. + NAME, named(cell)) + tokens::GLASS_GAP
 }
 /// Under an icon there is room for a word or two.
 fn short(title: &str) -> &str {
@@ -657,16 +661,16 @@ impl Launcher {
                                 div()
                                     .absolute()
                                     .right(px(-5. * t.zoom))
-                                    .bottom(px(-4. * t.zoom))
-                                    .size(px(16. * t.zoom))
+                                    .bottom(px(-3. * t.zoom))
+                                    .size(px(14. * t.zoom))
                                     .flex()
                                     .items_center()
                                     .justify_center()
                                     .rounded_full()
                                     .bg(t.popover_solid)
                                     .text_color(t.text1)
-                                    .text_size(px(10. * t.zoom))
-                                    .line_height(px(16. * t.zoom))
+                                    .text_size(px(9. * t.zoom))
+                                    .line_height(px(14. * t.zoom))
                                     .child(key),
                             )
                         }),
@@ -674,13 +678,13 @@ impl Launcher {
                 .when(names > 0., |d| {
                     d.child(
                         div()
-                            .mt(px(4. * t.zoom))
+                            .mt(px(3. * t.zoom))
                             .w_full()
                             .px(px(3. * t.zoom))
                             .text_center()
                             .truncate()
-                            .text_size(px(11.5 * t.zoom))
-                            .line_height(px(17. * t.zoom))
+                            .text_size(px(11. * t.zoom))
+                            .line_height(px(NAME * t.zoom))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(t.text2)
                             .opacity(names)
@@ -1074,9 +1078,10 @@ mod tests {
             assert!(tile(cell) <= last && tile(cell) + 4. <= cell);
             last = tile(cell);
         }
+        assert!(rail(cell(WIDTH, 6)) < 62., "a line, not a second list");
         assert_eq!(named(cell(WIDTH, 9)), 1., "nine still have names");
         assert_eq!(named(cell(WIDTH, 12)), 0., "twelve are icons only");
-        assert!(rail(cell(WIDTH, 12)) < rail(cell(WIDTH, 6)) - 20.);
+        assert!(rail(cell(WIDTH, 12)) < rail(cell(WIDTH, 6)) - 16.);
     }
     #[test]
     fn a_new_pin_pops_in_and_a_removed_one_closes_the_gap() {
