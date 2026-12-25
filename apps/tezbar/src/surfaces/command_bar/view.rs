@@ -1,13 +1,9 @@
 use super::*;
 use presentation::RowAction;
-use mode_shift::{Look, Shift};
-use tezbar_ui::liquid::{Skin, drop, liquid};
+use mode_shift::Look;
+use tezbar_ui::roll::Scroll;
 use tezbar_ui_model::chat::RunActivity;
 
-/// The widest the name of the model gets in the search bar.
-const MODEL_NAME: f32 = 190.;
-const CHEVRON_DOWN: &[u8] = b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"black\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m6 9 6 6 6-6\"/></svg>";
-const CHEVRON_UP: &[u8] = b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"black\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m6 15 6-6 6 6\"/></svg>";
 #[derive(Clone)]
 struct PinTooltip {
     title: String,
@@ -67,6 +63,7 @@ fn trash(
     let edge = move |open: bool| if open { 34. } else { 28. } * t.zoom;
     let glass = move |edge: f32| {
         icons::disc(if open { RED } else { 0x71717a }, edge, t)
+            .rounded_full()
             .map(|d| {
                 if open {
                     // Dense enough to warn on any wallpaper.
@@ -89,7 +86,6 @@ fn trash(
     div()
         .debug_selector(|| "pin-unpin-target".into())
         .relative()
-        .mt(px(4. * t.zoom))
         // The size of a pin, however large the drop in it is.
         .size(px(36. * t.zoom))
         .flex_shrink_0()
@@ -162,7 +158,84 @@ impl Launcher {
             .into_any_element(),
         )
     }
-    fn selected(&self) -> Option<Row> {
+    /// What the picture of a pin answers to: a click runs it, a pull takes it along.
+    pub(super) fn pin_button(
+        &self,
+        body: Stateful<Div>,
+        index: usize,
+        t: tokens::Tokens,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let Some(pin) = self.state.pins.get(index) else {
+            return body;
+        };
+        let (item_bounds, tooltip_bounds) =
+            (self.pin_item_bounds.clone(), self.pin_item_bounds.clone());
+        let drag_id = pin.id.clone();
+        let tooltip = PinTooltip {
+            title: pin.title.clone(),
+            subtitle: pin.subtitle.clone(),
+            slot: index + 1,
+            offset: Point::default(),
+        };
+        body.role(Role::Button)
+            .aria_label(format!(
+                "{} · pinned slot {}",
+                pin.title,
+                ui_state::slot_key(index + 1)
+            ))
+            .tab_index(0)
+            .child(
+                canvas(|_, _, _| (), move |bounds, _, _, _| {
+                    if let Some(slot) = item_bounds.borrow_mut().get_mut(index) {
+                        *slot = Some(bounds);
+                    }
+                })
+                .absolute()
+                .size_full(),
+            )
+            .when(self.drag.is_none(), |d| {
+                d.tooltip(move |w, cx| {
+                    let pin = tooltip_bounds.borrow().get(index).copied().flatten();
+                    let offset = pin.map_or(Point::default(), |pin| {
+                        // Beside the rail, but below the line.
+                        let corner = if t.glass {
+                            pin.bottom_left() + point(px(0.), px(4.))
+                        } else {
+                            pin.top_right() + point(px(10.), px(0.))
+                        };
+                        corner - w.mouse_position()
+                    });
+                    let tooltip = PinTooltip { offset, ..tooltip.clone() };
+                    cx.new(|_| tooltip).into()
+                })
+            })
+            .debug_selector(move || format!("pin-{index}"))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &MouseDownEvent, _, _| {
+                    this.suppress_pin_click = false;
+                    this.drag = Some(PinDrag {
+                        id: drag_id.clone(),
+                        start: e.position,
+                        active: false,
+                        target: Some(index),
+                        unpin: false,
+                        source: DragSource::Pin,
+                    })
+                }),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if !this.suppress_pin_click && this.drag.as_ref().is_none_or(|d| !d.active) {
+                    if let Some(pin) = this.state.pins.get(index) {
+                        let row = presentation::pinned_row(pin);
+                        this.dispatch(Input::ActivatePin { row, rank: index }, cx);
+                    }
+                }
+                this.suppress_pin_click = false;
+            }))
+    }
+    pub(super) fn selected(&self) -> Option<Row> {
         self.model
             .session
             .rows
@@ -178,6 +251,10 @@ impl Launcher {
         let rail = self.pin_bounds.get();
         let items = self.pin_item_bounds.borrow().clone();
         let trash = self.trash_bounds.get();
+        let glass = self.on_glass.then(|| {
+            let id = self.drag.as_ref().map(|drag| drag.id.as_str());
+            self.pin_target(pos, id.unwrap_or_default())
+        });
         let Some(drag) = &mut self.drag else {
             return;
         };
@@ -200,6 +277,10 @@ impl Launcher {
                 .unwrap_or(items.len())
         };
         let (target, unpin) = match drag.source {
+            DragSource::Pin if let Some(target) = glass => {
+                (target, trash.is_some_and(|b| b.contains(&pos)))
+            }
+            DragSource::Result(_) if let Some(target) = glass => (target, false),
             DragSource::Pin => {
                 let past_last = items
                     .iter()
@@ -280,17 +361,6 @@ impl Launcher {
         if self.form.is_some() {
             return vec![("Run", key("↵"))];
         }
-        if self.model_menu && self.glass.is_some() {
-            let mut hints = vec![("Back", key("Esc"))];
-            if tezbar_ui_model::settings::providers::configured(
-                &self.model_config,
-                &self.model_provider,
-            ) {
-                hints.insert(0, ("Choose", key("↑↓")));
-                hints.insert(1, ("Use model", key("↵")));
-            }
-            return hints;
-        }
         match mode {
             Mode::Terminal => vec![
                 ("Stop", chord("X")),
@@ -354,9 +424,21 @@ impl Launcher {
             self.message(format!("Pinned: {}", row.title), 2500, cx);
         }
     }
-    fn row_action(&mut self, row: Row, action: RowAction, cx: &mut Context<Self>) {
+    pub(super) fn row_action(
+        &mut self,
+        row: Row,
+        action: RowAction,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.menu = None;
         match action {
+            RowAction::Key(name) => self.press_key(name, w, cx),
+            RowAction::TerminalSettings => {
+                self.terminal_draft = self.state.terminal_defaults.clone();
+                self.terminal_settings = true;
+                cx.notify();
+            }
             RowAction::Arguments => {
                 self.edit_arguments_for = Some(row.id.clone());
                 self.click(self.model.session.generation, row.id, cx);
@@ -499,7 +581,7 @@ impl Launcher {
         self.dispatch(Input::Show, cx);
         self.input.focus_handle(cx).focus(w, cx);
     }
-    fn enter(&mut self, repeat: bool, secondary: bool, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn enter(&mut self, repeat: bool, secondary: bool, w: &mut Window, cx: &mut Context<Self>) {
         if repeat || self.model_saving {
             return;
         }
@@ -509,8 +591,9 @@ impl Launcher {
         }
         if let Some((row, selected)) = self.menu.take() {
             self.input.focus_handle(cx).focus(w, cx);
-            if let Some((_, action)) = presentation::menu(&row).get(selected) {
-                self.row_action(row, action.clone(), cx);
+            if let Some(line) = self.actions(&row).get(selected) {
+                let action = line.action.clone();
+                self.row_action(row, action, w, cx);
             }
             return;
         }
@@ -965,17 +1048,28 @@ impl Launcher {
             }
             return;
         }
-        if let Some((row, selected)) = &mut self.menu {
+        if let Some((row, _)) = &self.menu {
+            let last = self.actions(row).len().saturating_sub(1);
+            if primary && key == "k" {
+                self.menu = None;
+                self.input.focus_handle(cx).focus(w, cx);
+            }
+            let Some((_, selected)) = &mut self.menu else {
+                cx.notify();
+                w.prevent_default();
+                cx.stop_propagation();
+                return;
+            };
             match key {
                 "up" => *selected = selected.saturating_sub(1),
                 "down" => {
-                    *selected = (*selected + 1).min(presentation::menu(row).len().saturating_sub(1))
+                    *selected = (*selected + 1).min(last)
                 }
                 "tab" => {
                     *selected = if shift {
                         selected.saturating_sub(1)
                     } else {
-                        (*selected + 1).min(presentation::menu(row).len().saturating_sub(1))
+                        (*selected + 1).min(last)
                     }
                 }
                 "enter" => self.enter(e.is_held, false, w, cx),
@@ -1014,6 +1108,7 @@ impl Launcher {
         }
         if self.model.terminal_mode && primary && !e.is_held {
             match key {
+                "k" if self.on_glass => {}
                 "k" => {
                     self.terminal_draft = self.state.terminal_defaults.clone();
                     self.terminal_settings = true;
@@ -1023,7 +1118,7 @@ impl Launcher {
                 "d" => self.terminal_action(true, cx),
                 _ => {}
             }
-            if matches!(key, "k" | "p" | "x" | "d") {
+            if matches!(key, "p" | "x" | "d") || key == "k" && !self.on_glass {
                 cx.notify();
                 w.prevent_default();
                 cx.stop_propagation();
@@ -1043,7 +1138,9 @@ impl Launcher {
             return;
         }
         if primary && key == "k" {
-            if let Some(row) = self.selected() {
+            if self.on_glass {
+                self.open_menu(w, cx);
+            } else if let Some(row) = self.selected() {
                 self.menu = Some((row, 0));
                 self.popover_focus.focus(w, cx);
             }
@@ -1082,13 +1179,18 @@ impl Launcher {
         }
         if key == "enter" && shift && !primary && !alt && !e.is_held {
             if let Some(row) = self.selected().filter(|r| presentation::arguments_for(r, true).is_some()) {
-                self.row_action(row, RowAction::Arguments, cx);
+                self.row_action(row, RowAction::Arguments, w, cx);
                 w.prevent_default();
                 cx.stop_propagation();
                 return;
             }
         }
         let mode = launcher::input_mode(&self.model.input, self.model.terminal_mode).mode;
+        if key == "tab" && !primary && !alt && self.cycle_mode(shift, w, cx) {
+            w.prevent_default();
+            cx.stop_propagation();
+            return;
+        }
         if key == "tab" && mode == Mode::Path {
             self.complete_path(w, cx);
             w.prevent_default();
@@ -1107,7 +1209,7 @@ impl Launcher {
             && (self.deep_navigation || self.rows.len() == 1)
         {
             if let Some(row) = self.selected() {
-                self.row_action(row, RowAction::QuickLook, cx);
+                self.row_action(row, RowAction::QuickLook, w, cx);
             }
             w.prevent_default();
             cx.stop_propagation();
@@ -1140,8 +1242,13 @@ impl Launcher {
             self.deep_navigation = true;
             self.dispatch(Input::Move(delta), cx);
             if mode != Mode::Applications {
-                self.path_list
-                    .scroll_to_reveal_item(self.model.session.selected);
+                let index = self.model.session.selected;
+                let t = tokens::tokens(w);
+                if t.glass {
+                    tezbar_ui::roll::reveal(&self.path_list, index, t);
+                } else {
+                    self.path_list.scroll_to_reveal_item(index);
+                }
             } else {
                 tezbar_ui::virtual_list::reveal(
                     &self.scroll,
@@ -1194,6 +1301,8 @@ impl Launcher {
         // text badge, and the neutral glass selection instead of the accent fill.
         let path_meta = (!grid).then(|| self.paths.get(&id)).flatten();
         let path = path_meta.is_some();
+        // Every chat and every session would have the same icon.
+        let bare = t.glass && !grid && !path && matches!(row.category.as_str(), "chat" | "terminal");
         let path_badge: SharedString = path_meta
             .and_then(|v| v["badge"].as_str())
             .map(|badge| SharedString::from(badge.to_owned()))
@@ -1219,8 +1328,12 @@ impl Launcher {
                 .overflow_hidden()
         })
         .when(!grid, |d| d.px(px(8. * t.zoom)))
+        .when(!grid && t.glass, |d| {
+            d.h(px(tokens::GLASS_ROW * t.zoom)).px(px(14. * t.zoom))
+        })
         .when(instant, |d| d.h(px(52. * t.zoom)).px(px(8. * t.zoom)).py(px(6. * t.zoom)))
-        .gap(px(if grid { 8. } else { 10. } * t.zoom))
+        .when(instant && t.glass, |d| d.h(px(60. * t.zoom)).px(px(14. * t.zoom)))
+        .gap(px(if grid { 8. } else if t.glass { 13. } else { 10. } * t.zoom))
         .when(path, |d| {
             d.h_auto()
                 .min_h(px(36. * t.zoom))
@@ -1229,6 +1342,7 @@ impl Launcher {
                 .gap(px(12. * t.zoom))
                 .text_color(t.text2)
                 .bg(if selected { t.selected } else { transparent_black() })
+                .when(t.glass, |d| d.px(px(14. * t.zoom)).gap(px(13. * t.zoom)))
         })
         // On glass the lens above this row is its highlight; it needs to know where to go.
         .when(selected && t.glass && self.lens_active(), |d| {
@@ -1237,7 +1351,7 @@ impl Launcher {
                 .child(tezbar_ui::glass::mark_row(row.id.clone()))
         })
         // Pinned rows: a short amber tick on the leading edge (legacy launcher parity).
-        .when(pin_slot.is_some() && !grid, |d| {
+        .when(pin_slot.is_some() && !grid && !t.glass, |d| {
             d.relative().child(
                 div()
                     .absolute()
@@ -1304,7 +1418,9 @@ impl Launcher {
                 }
             }),
         )
-        .child(if instant {
+        .child(if bare {
+            Empty.into_any_element()
+        } else if instant {
             let glyph = if row.category == "color-converter" {
                 let raw = match &row.action { Action::CopyText { text } | Action::CopyAndPasteText { text } => text.as_str(), _ => self.model.input.as_str() };
                 let color = tezbar_core::instant::color::parse_color(raw);
@@ -1318,20 +1434,22 @@ impl Launcher {
                 } else {
                     br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" fill="none" stroke="black" stroke-width="1.1"><rect x="2.5" y="1.5" width="9" height="11" rx="1.5"/><path d="M4.25 3.25h5.5v2h-5.5zM4.5 7.5h1M6.5 7.5h1M8.5 7.5h1M4.5 9.75h1M6.5 9.75h1M8.5 9.75h1"/></svg>"#
                 };
-                svg().data(data).size(px(14. * t.zoom)).text_color(if t.glass { icons::disc_ink(0x71717a, t.light) } else { rgb(0xffffff).into() }).into_any_element()
+                svg().data(data).size(px(14. * t.zoom)).text_color(if t.glass { icons::disc_ink() } else { rgb(0xffffff).into() }).into_any_element()
             };
             if t.glass {
-                icons::disc(0x71717a, 22. * t.zoom, t).child(glyph).into_any_element()
+                icons::disc(0x71717a, 32. * t.zoom, t).child(glyph).into_any_element()
             } else {
                 div().size(px(22. * t.zoom)).flex_shrink_0().rounded(px(6. * t.zoom)).bg(rgb(0x71717a)).flex().items_center().justify_center().child(glyph).into_any_element()
             }
         } else if let Some(image) = image {
             img(image)
-                .size(px(if grid { 40. } else { 22. } * t.zoom))
+                // Icons of applications bring an empty margin along.
+                .size(px(if grid { 40. } else if t.glass { 34. } else { 22. } * t.zoom))
+                .when(t.glass && !grid, |d| d.m(px(-2. * t.zoom)))
                 .flex_shrink_0()
                 .into_any_element()
         } else {
-            icons::tile(&self.rows[index], if grid { 40. } else { 22. } * t.zoom, t).into_any_element()
+            icons::tile(&self.rows[index], if grid { 40. } else if t.glass { 30. } else { 22. } * t.zoom, t).into_any_element()
         })
         .when(path, |d| {
             d.child(
@@ -1395,6 +1513,9 @@ impl Launcher {
                         })
                         .text_size(px(13. * t.zoom))
                         .font_weight(FontWeight::MEDIUM)
+                        .when(t.glass && !grid, |d| {
+                            d.text_size(px(15. * t.zoom)).font_weight(FontWeight::SEMIBOLD)
+                        })
                         .when(instant, |d| d.font_family(tezbar_ui::tokens::mono_family()).text_size(px(14. * t.zoom)).font_weight(FontWeight::SEMIBOLD))
                         .text_ellipsis()
                         .child(title),
@@ -1407,8 +1528,8 @@ impl Launcher {
                                 .flex_1()
                                 .min_w_0()
                                 .text_ellipsis()
-                                .text_size(px(12. * t.zoom))
-                                .text_color(if selected && t.glass { t.text2 } else if selected && !instant { rgba(0xffffffb8).into() } else if instant { t.text3 } else { t.text4 })
+                                .text_size(px(if t.glass { 13.5 } else { 12. } * t.zoom))
+                                .text_color(if t.glass { t.text3 } else if selected && !instant { rgba(0xffffffb8).into() } else if instant { t.text3 } else { t.text4 })
                                 .when(instant, |d| d.font_family(tezbar_ui::tokens::mono_family()).text_size(px(11. * t.zoom)))
                                 .child(if timer_preview { subtitle } else if instant { format!("{} · {subtitle}", if self.rows[index].category == "color-converter" { "Color" } else if currency { "Currency" } else { "Calculator" }) } else { subtitle }),
                         )
@@ -1416,7 +1537,7 @@ impl Launcher {
                 }),
         ))
         .when(instant, |d| d.child(div().flex().items_center().gap(px(6.)).text_size(px(10.)).font_family(tezbar_ui::tokens::mono_family()).text_color(t.text3).child(controls::keycap("↵", t)).child(if timer_preview { if timer_start {"start"}else{"set"} } else {"copy"})))
-        .when_some(pin_slot.filter(|_| !grid && !instant && !path), |d, slot| {
+        .when_some(pin_slot.filter(|_| !grid && !instant && !path && !t.glass), |d, slot| {
             d.child(
                 div()
                     .flex_shrink_0()
@@ -1435,7 +1556,30 @@ impl Launcher {
             |d, status| d.child(row_status_pill(status, index, selected, t)),
         )
         .when(
-            !grid && !instant && !path && self.row_status_for(&row.id).is_none(),
+            t.glass && !grid && !instant && !path && activity.is_none()
+                && self.row_status_for(&row.id).is_none(),
+            |d| {
+                d.when_some(self.row_note(&row), |d, (live, note)| {
+                    d.child(
+                        div()
+                            .flex()
+                            .flex_shrink_0()
+                            .items_center()
+                            .gap(px(8. * t.zoom))
+                            .debug_selector(move || format!("result-kind-{index}"))
+                            .text_size(px(12.5 * t.zoom))
+                            .text_color(t.text3)
+                            .when(live, |d| {
+                                d.child(div().size(px(7. * t.zoom)).rounded_full().bg(rgb(0x30c85e)))
+                            })
+                            .child(note),
+                    )
+                })
+            },
+        )
+        .when(
+            !grid && !instant && !path && self.row_status_for(&row.id).is_none()
+                && (!t.glass || activity.is_some()),
             |d| {
             let badge = if let Some(activity) = activity {
                 if activity == RunActivity::WaitingForApproval || cx.reduce_motion() {
@@ -1602,247 +1746,6 @@ impl Render for Launcher {
     }
 }
 impl Launcher {
-    /// The mode chips as small glass capsules: the key that opens a mode, in that mode's
-    /// colour, and its name. A click does what typing the key in front of the query does.
-    /// The right end of the bar on glass: the chips of the other modes, or in AI mode the model.
-    /// It is one row of liquid. From one to the other, the chips run into the last of them and that
-    /// one becomes the button of the model.
-    fn glass_mode_chips(
-        &self,
-        shift: &Shift,
-        t: tokens::Tokens,
-        w: &Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let chips = shift.presence(|look| look.chips);
-        let ai = shift.presence(|look| look.mode == Mode::Ai);
-        let settled = !shift.moving();
-        let wide = |text: &str, size: f32, weight: FontWeight| {
-            let run = gpui::TextRun {
-                len: text.len(),
-                font: gpui::Font {
-                    weight,
-                    ..gpui::font(tokens::font_family(cx, false))
-                },
-                color: t.text1,
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
-            let text = SharedString::from(text.to_owned());
-            f32::from(
-                w.text_system()
-                    .shape_line(text, px(size * t.zoom), &[run], None)
-                    .width,
-            ) / t.zoom
-        };
-        let (plain, bold) = (FontWeight::NORMAL, FontWeight::SEMIBOLD);
-        let model: SharedString = self.model_config["model"]
-            .as_str()
-            .unwrap_or("Choose model")
-            .to_owned()
-            .into();
-        // What each of them measures when it is all there.
-        let deep_width = 42. + wide("Deep", 11.5, plain);
-        let terminal_width = 42. + wide("Terminal", 11.5, plain);
-        let ai_width = 38. + wide("Space", 10., bold) + wide("AI", 11.5, plain);
-        let model_width = 36. + wide(&model, 11.5, plain).min(MODEL_NAME);
-        let chip = |id: &'static str,
-                    trigger: &'static str,
-                    key: &'static str,
-                    label: &'static str,
-                    mode: Mode| {
-            let tint = icons::mode_tint(&mode, t.light);
-            div()
-                .id(id)
-                .debug_selector(move || id.into())
-                .role(Role::Button)
-                .aria_label(label)
-                .group(id)
-                .flex()
-                .flex_shrink_0()
-                .items_center()
-                .gap(px(6. * t.zoom))
-                .h(px(28. * t.zoom))
-                .pl(px(6. * t.zoom))
-                .pr(px(12. * t.zoom))
-                .whitespace_nowrap()
-                .text_size(px(11.5 * t.zoom))
-                .text_color(t.text2)
-                .cursor_pointer()
-                .hover(|d| d.text_color(t.text1))
-                .active(|d| d.opacity(0.7))
-                .child(
-                    div()
-                        .flex()
-                        .flex_shrink_0()
-                        .items_center()
-                        .justify_center()
-                        .h(px(18. * t.zoom))
-                        .min_w(px(18. * t.zoom))
-                        .when(key.len() > 1, |d| d.px(px(7. * t.zoom)))
-                        .rounded_full()
-                        .bg(gpui::Hsla { a: if t.light { 0.13 } else { 0.22 }, ..tint })
-                        .group_hover(id, |d| {
-                            d.bg(gpui::Hsla { a: if t.light { 0.22 } else { 0.36 }, ..tint })
-                        })
-                        .text_size(px(if key.len() > 1 { 10. } else { 11.5 } * t.zoom))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(tint)
-                        .child(key),
-                )
-                .child(label)
-                // Not while it moves: the second click of two would land on what comes next.
-                .when(settled, |d| {
-                    d.on_click(cx.listener(move |this, _, w, cx| {
-                        let query = format!("{trigger}{}", this.model.input);
-                        this.input.focus_handle(cx).focus(w, cx);
-                        this.edit(&query, w, cx);
-                    }))
-                })
-        };
-        let picking = shift.to.picking;
-        let model_button = |name: SharedString| {
-            div()
-                .id("model-picker")
-                .debug_selector(|| "model-picker".into())
-                .role(Role::ComboBox)
-                .aria_expanded(self.model_menu)
-                .aria_label("Choose AI model")
-                .tab_index(0)
-                .group("model-picker")
-                .flex()
-                .flex_shrink_0()
-                .items_center()
-                .gap(px(4. * t.zoom))
-                .h(px(28. * t.zoom))
-                .pl(px(12. * t.zoom))
-                .pr(px(9. * t.zoom))
-                .whitespace_nowrap()
-                .text_size(px(11.5 * t.zoom))
-                .text_color(if picking { t.text1 } else { t.text2 })
-                .cursor_pointer()
-                .hover(|d| d.text_color(t.text1))
-                .active(|d| d.opacity(0.7))
-                .when(self.model_saving, |d| d.opacity(0.5))
-                .child(
-                    div()
-                        .max_w(px(MODEL_NAME * t.zoom))
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .child(name),
-                )
-                .child(
-                    svg()
-                        .data(if picking { CHEVRON_UP } else { CHEVRON_DOWN })
-                        .size(px(11. * t.zoom))
-                        .flex_shrink_0()
-                        .text_color(t.text3),
-                )
-                .when(settled && !self.model_saving, |d| {
-                    d.on_click(cx.listener(move |this, _, w, cx| {
-                        if picking {
-                            this.close_models(w, cx);
-                            return;
-                        }
-                        this.open_models(cx);
-                        this.model_search.focus_handle(cx).focus(w, cx);
-                    }))
-                })
-        };
-        // A window onto a chip that gets narrower as the chip goes; its gap goes with it.
-        let slot = |width: f32| {
-            div()
-                .relative()
-                .flex_shrink_0()
-                .overflow_hidden()
-                .h(px(28. * t.zoom))
-                .w(px(width * t.zoom))
-        };
-        let layer = |there: f32| div().absolute().top_0().opacity(there * there);
-        let leaving = |width: f32, chip: gpui::Stateful<Div>| {
-            let live = settled && chips > 0.;
-            let gap = px(6. * chips * t.zoom);
-            let child = if live {
-                chip.mr(gap).into_any_element()
-            } else if chips > 0. {
-                slot(width * chips)
-                    .mr(gap)
-                    .child(layer(chips).left_0().child(chip))
-                    .into_any_element()
-            } else {
-                slot(0.).into_any_element()
-            };
-            drop(live, child).full((chips * 4.).min(1.))
-        };
-        let deep = leaving(deep_width, chip("mode-deep", "!", "!", "Deep", Mode::Deep));
-        let terminal = leaving(
-            terminal_width,
-            chip("mode-terminal", ">", ">", "Terminal", Mode::Terminal),
-        );
-        let ai_chip = || chip("mode-ai", " ", "Space", "AI", Mode::Ai).into_any_element();
-        let last = if settled {
-            if ai > 0. {
-                model_button(model).into_any_element()
-            } else {
-                ai_chip()
-            }
-        } else {
-            let there = chips + ai;
-            // Between the two it only changes its width; without either it goes altogether.
-            let all = if shift.to.mode == Mode::Ai && shift.from.chips
-                || shift.from.mode == Mode::Ai && shift.to.chips
-            {
-                1.
-            } else {
-                there
-            };
-            slot((ai_width * chips + model_width * ai) / there.max(0.001) * all)
-                // Both keep to the end of the bar, so neither text moves as the width changes.
-                .when(chips > 0., |d| d.child(layer(chips).right_0().child(ai_chip())))
-                .when(ai > 0., |d| {
-                    d.child(layer(ai).right_0().child(model_button(model)))
-                })
-                .into_any_element()
-        };
-        let stays = shift.to.chips || shift.to.mode == Mode::Ai;
-        div()
-            .debug_selector(|| "launcher-mode-chips".into())
-            // Reversed and clipped: a narrow window drops them from the left.
-            .flex()
-            .flex_row_reverse()
-            .items_center()
-            .flex_shrink_0()
-            .h(px(44. * t.zoom))
-            // Room for them to lean and swell; they end as far from the end of the bar as from its top.
-            .px(px(10. * t.zoom))
-            .overflow_hidden()
-            .map(|d| {
-                if stays {
-                    d.mr(px(-18. * t.zoom))
-                } else {
-                    // On its way out it takes no room from what comes.
-                    d.absolute().top_0().right(px(-2. * t.zoom))
-                }
-            })
-            .child(
-                liquid(
-                    "mode-liquid",
-                    Skin::glass(t),
-                    999.,
-                    // The chips bring their gaps along.
-                    0.,
-                    t.zoom,
-                    vec![
-                        deep,
-                        terminal,
-                        drop(true, last).full(if stays { 1. } else { (chips + ai).min(0.25) * 4. }),
-                    ],
-                )
-                // Coming back, they part before they are quite there.
-                .flowing(shift.moving() && (!shift.to.chips || shift.x < 0.7)),
-            )
-    }
     fn render_surface(&mut self, w: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         if self.migration_pending() {
             let t = tokens::tokens(w);
@@ -1947,6 +1850,9 @@ impl Launcher {
         }
         w.set_rem_size(px(16. * self.zoom));
         let t = tokens::tokens(w);
+        if std::mem::replace(&mut self.on_glass, t.glass) != t.glass {
+            self.path_list.remeasure();
+        }
         let utility = self
             .utilities
             .as_ref()
@@ -1961,16 +1867,25 @@ impl Launcher {
         let utility_active = utility.is_some();
         let mode = launcher::input_mode(&self.model.input, self.model.terminal_mode).mode;
         self.input.update(cx, |field, _| {
-            field.set_placeholder(if mode == Mode::Ai {
-                "Ask AI or find a chat"
-            } else {
-                "Search apps, files and commands"
+            field.set_size(if t.glass { 18. } else { 15. });
+            field.set_placeholder(match mode {
+                Mode::Ai if t.glass => "Ask anything",
+                Mode::Terminal if t.glass => "Type a command",
+                Mode::Deep if t.glass => "Search inside your files",
+                _ if t.glass => "Search or run anything",
+                Mode::Ai => "Ask AI or find a chat",
+                _ => "Search apps, files and commands",
             })
         });
         let grid = mode == Mode::Applications;
-        // Nothing opaque can cover scrolled rows on glass: there the results end above the
+        // Nothing opaque can cover scrolled rows on glass: there the results roll away above the
         // footer instead of running under it.
         let footer_inset = if t.glass { 0. } else { tokens::FOOTER };
+        let past = px(tezbar_ui::roll::hidden(t));
+        let scroll = match grid {
+            true => Scroll::Uniform(self.scroll.clone(), self.rows.len().div_ceil(7)),
+            false => Scroll::Rows(self.path_list.clone()),
+        };
         let list = if grid {
             tezbar_ui::virtual_list::grid(
                 "applications",
@@ -1982,6 +1897,7 @@ impl Launcher {
             .track_scroll(&self.scroll)
             .on_scroll(cx.listener(|this, _, w, cx| this.schedule_icon_viewport(w, cx)))
             .size_full()
+            .when(t.glass, |list| list.pt(past).pb(past))
             .into_any_element()
         } else {
             list(
@@ -1999,7 +1915,8 @@ impl Launcher {
                         section.and_then(presentation::path_section)
                     } else {
                         None
-                    };
+                    }
+                    .or_else(|| (t.glass && index == 0).then(|| this.heading()));
                     div()
                         .w_full()
                         .flex()
@@ -2017,14 +1934,21 @@ impl Launcher {
                                     .text_size(px(11. * t.zoom))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(t.text4)
+                                    .when(t.glass, |d| {
+                                        d.px(px(14. * t.zoom))
+                                            .pt(px(4. * t.zoom))
+                                            .pb(px(5. * t.zoom))
+                                            .text_size(px(12.5 * t.zoom))
+                                            .text_color(t.text3)
+                                    })
                                     .child(heading),
                             )
                         })
                         .child(this.row_element(index, false, t, cx))
-                        .when(index == 0, |d| d.pt(px(6. * t.zoom)))
-                        .when(index + 1 < this.rows.len(), |d| d.pb(px(2. * t.zoom)))
+                        .when(index == 0, |d| d.pt(if t.glass { past } else { px(6. * t.zoom) }))
+                        .when(index + 1 < this.rows.len() && !t.glass, |d| d.pb(px(2. * t.zoom)))
                         .when(index + 1 == this.rows.len(), |d| {
-                            d.pb(px((footer_inset + 8.) * t.zoom))
+                            d.pb(if t.glass { past } else { px((footer_inset + 8.) * t.zoom) })
                         })
                         .into_any_element()
                 }),
@@ -2032,11 +1956,18 @@ impl Launcher {
             .size_full()
             .into_any_element()
         };
+        let list = if t.glass {
+            tezbar_ui::roll::rolled(scroll, t, list)
+                // From the field to the buttons, without a gap.
+                .my(px(-tokens::GLASS_GAP * t.zoom))
+                .into_any_element()
+        } else {
+            list
+        };
         let picking = utility.is_none() && self.picking_model(t);
         let shift = self.mode_shift.go(
             Look {
                 mode: if mode == Mode::Path { Mode::Basic } else { mode },
-                chips: mode == Mode::Basic && self.form.is_none(),
                 picking,
             },
             !t.glass || cx.reduce_motion(),
@@ -2045,7 +1976,9 @@ impl Launcher {
         if shift.moving() {
             w.request_animation_frame();
         }
-        let deep_label = shift.presence(|look| look.mode == Mode::Deep);
+        if t.glass && !utility_active {
+            self.step_home(picking, t, w, cx);
+        }
         // The new contents come up into place.
         let arrived = if shift.turns() {
             shift.presence(|look| *look == shift.to)
@@ -2225,13 +2158,15 @@ impl Launcher {
                 .aria_label("Search results")
                 .flex_1()
                 .min_h_0()
-                .px(px(6. * t.zoom))
+                .px(px(if t.glass { tokens::GLASS_EDGE } else { 6. } * t.zoom))
                 // Lists scroll edge to edge under the header and footer; their first and
                 // last rows carry the breathing room instead of the clipping container.
-                .when(grid || self.rows.is_empty(), |d| d.pt(px(8.)))
+                .when((grid && !t.glass) || self.rows.is_empty(), |d| d.pt(px(8.)))
                 .when(grid, |d| d.pb(px(footer_inset * t.zoom)))
-                .when(self.rows.is_empty() && (mode == Mode::Ai || mode == Mode::Terminal || (mode == Mode::Deep && self.model.session.pending())), |d| {
-                    let text = if mode == Mode::Ai {
+                .when(self.rows.is_empty() && (mode == Mode::Ai || mode == Mode::Terminal || (mode == Mode::Deep && (t.glass || self.model.session.pending()))), |d| {
+                    let text = if mode == Mode::Deep && !self.model.session.pending() {
+                        if self.typed_query().is_empty() { "Type to search inside your files." } else { "Nothing found in your files." }
+                    } else if mode == Mode::Ai {
                         if self.model.session.pending() { "Loading conversations…" }
                         else if !launcher::input_mode(&self.model.input, self.model.terminal_mode).ai_task.trim().is_empty() { "No matching conversations. Press Enter to ask AI as a new chat." }
                         else { "No saved conversations yet. Type a question and press Enter to start one." }
@@ -2241,7 +2176,7 @@ impl Launcher {
                         else { "No saved terminal sessions yet. Press Enter to start a new terminal." }
                     } else { "Searching indexed files" };
                     let mut state = div().id("launcher-empty-state").role(Role::Status).flex_1().flex().flex_col().items_center().justify_center().gap(px(8.)).p(px(24.)).text_size(px(12.)).text_color(t.text3).child(text);
-                    if mode == Mode::Deep {
+                    if mode == Mode::Deep && self.model.session.pending() {
                         let skeleton = div().w_full().max_w(px(520. * t.zoom)).mt(px(20.)).flex().flex_col().gap(px(8.))
                             .children([0.82, 0.68, 0.91].into_iter().map(|width| {
                                 div().flex().items_center().gap(px(12.)).rounded(px(tokens::ROW_RADIUS)).border_1().border_color(t.hairline).bg(t.bar).px(px(12.)).py(px(10.))
@@ -2316,30 +2251,14 @@ impl Launcher {
                         .child("+"),
                 )
             });
-        if self.navigation.is_none() {
+        if self.navigation.is_none() && !t.glass {
             let count = self.state.pins.len();
             for (index, pin) in self.state.pins.iter().enumerate() {
                 let id = pin.id.clone();
-                let drag_id = id.clone();
-                let item_bounds = self.pin_item_bounds.clone();
                 let dimmed = dragging_pin_id.as_deref() == Some(id.as_str());
-                let tooltip = PinTooltip {
-                    title: pin.title.clone(),
-                    subtitle: pin.subtitle.clone(),
-                    slot: index + 1,
-                    offset: Point::default(),
-                };
-                let tooltip_bounds = self.pin_item_bounds.clone();
+                let body = div().id(SharedString::from(format!("pin-{id}")));
                 pin_list = pin_list.child(
-                    div()
-                        .id(SharedString::from(format!("pin-{id}")))
-                        .role(Role::Button)
-                        .aria_label(format!(
-                            "{} · pinned slot {}",
-                            pin.title,
-                            ui_state::slot_key(index + 1)
-                        ))
-                        .tab_index(0)
+                    self.pin_button(body, index, t, cx)
                         .relative()
                         .flex_shrink_0()
                         .size(px(36. * t.zoom))
@@ -2350,29 +2269,9 @@ impl Launcher {
                         .cursor(CursorStyle::OpenHand)
                         .when(dimmed, |d| d.opacity(0.45))
                         .when(!dimmed, |d| d.hover(|d| d.bg(t.selected)))
-                        .child(
-                            canvas(|_, _, _| (), move |bounds, _, _, _| {
-                                if let Some(slot) = item_bounds.borrow_mut().get_mut(index) {
-                                    *slot = Some(bounds);
-                                }
-                            })
-                            .absolute()
-                            .size_full(),
-                        )
                         .when(drop_index == Some(index), |d| d.child(drop_line().top(px(-3.))))
                         .when(index + 1 == count && drop_index == Some(count), |d| {
                             d.child(drop_line().bottom(px(-3.)))
-                        })
-                        .when(self.drag.is_none(), |d| {
-                            d.tooltip(move |w, cx| {
-                                let pin = tooltip_bounds.borrow().get(index).copied().flatten();
-                                let offset = pin.map_or(Point::default(), |pin| {
-                                    let gap = point(px(10.), px(0.));
-                                    pin.top_right() + gap - w.mouse_position()
-                                });
-                                let tooltip = PinTooltip { offset, ..tooltip.clone() };
-                                cx.new(|_| tooltip).into()
-                            })
                         })
                         .child(if let Some(image) = self.icons.get(&pin.id) {
                             img(image.clone()).size(px(22. * t.zoom)).into_any_element()
@@ -2384,60 +2283,19 @@ impl Launcher {
                             div()
                                 .absolute()
                                 .text_size(px(8.5 * t.zoom))
-                                .map(|d| {
-                                    if !t.glass {
-                                        return d
-                                            .right_0()
-                                            .bottom_0()
-                                            .rounded(px(4.))
-                                            .px(px(2.))
-                                            .bg(t.pill_strong);
-                                    }
-                                    // Solid, and inside the round hover: the icon must not show
-                                    // through the number, nor the edge cut it.
-                                    d.right(px(3. * t.zoom))
-                                        .bottom(px(3. * t.zoom))
-                                        .size(px(13. * t.zoom))
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .rounded_full()
-                                        .bg(t.popover_solid)
-                                        .text_color(t.text2)
-                                        .line_height(px(13. * t.zoom))
-                                })
+                                .right_0()
+                                .bottom_0()
+                                .rounded(px(4.))
+                                .px(px(2.))
+                                .bg(t.pill_strong)
                                 .child(ui_state::slot_key(index + 1)),
                         )
-                        .debug_selector(move || format!("pin-{index}"))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, e: &MouseDownEvent, _, _| {
-                                this.suppress_pin_click = false;
-                                this.drag = Some(PinDrag {
-                                    id: drag_id.clone(),
-                                    start: e.position,
-                                    active: false,
-                                    target: Some(index),
-                                    unpin: false,
-                                    source: DragSource::Pin,
-                                })
-                            }),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if !this.suppress_pin_click
-                                && this.drag.as_ref().is_none_or(|d| !d.active)
-                            {
-                                if let Some(pin) = this.state.pins.get(index) {
-                                    let row = presentation::pinned_row(pin);
-                                    this.dispatch(Input::ActivatePin { row, rank: index }, cx);
-                                }
-                            }
-                            this.suppress_pin_click = false;
-                        })),
                 );
             }
         }
         let trash_bounds = self.trash_bounds.clone();
+        let glass_trash = (t.glass && dragging_pin.is_some())
+            .then(|| trash(unpin_active, trash_bounds.clone(), t, cx));
         let rose: Hsla = rgb(0xfb7185).into();
         let pins = div()
             .relative()
@@ -2455,8 +2313,7 @@ impl Launcher {
             .pb(px((footer_inset + 4.) * t.zoom))
             .border_r_1()
             .border_color(t.hairline)
-            // On glass the trash itself lights up.
-            .when(unpin_active && !t.glass, |d| {
+            .when(unpin_active, |d| {
                 d.border_color(Hsla { a: 0.35, ..rgb(0xfda4af).into() })
                     .bg(Hsla { a: 0.04, ..rose })
             })
@@ -2465,8 +2322,7 @@ impl Launcher {
             })
             .child(pin_geometry)
             .child(pin_list)
-            .when(dragging_pin.is_some() && t.glass, |d| d.child(trash(unpin_active, trash_bounds.clone(), t, cx)))
-            .when(dragging_pin.is_some() && !t.glass, |d| {
+            .when(dragging_pin.is_some(), |d| {
                 d.child(
                     div()
                         .debug_selector(|| "pin-unpin-target".into())
@@ -2585,6 +2441,12 @@ impl Launcher {
             }))
             .key_context(LAUNCHER_KEY_CONTEXT)
             .capture_key_down(cx.listener(|this, e, w, cx| this.key(e, w, cx)))
+            .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, _, cx| {
+                let held = e.modifiers.alt && this.on_glass;
+                if std::mem::replace(&mut this.home_view.keys, held) != held {
+                    cx.notify();
+                }
+            }))
             // TextInput consumes horizontal-arrow actions before key_down runs.
             .capture_action(cx.listener(|this, _: &tezbar_ui::text_input::Left, w, cx| {
                 if this.application_arrow(-1, w, cx) {
@@ -2625,80 +2487,38 @@ impl Launcher {
             )
             .on_mouse_up_out(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
+                cx.listener(|this, e: &MouseUpEvent, w, cx| {
                     this.resize = None;
-                    if this.drag.take().is_some() {
+                    // What floats on the glass covers this element: "out" is out of the window.
+                    let inside = Bounds::new(Point::default(), w.viewport_size()).contains(&e.position);
+                    if !inside && this.drag.take().is_some() {
                         cx.notify();
                     }
                 }),
             )
             .when(!utility_active, |d| {
-                d.child(
-                    controls::header(t)
+                let badge = if t.glass {
+                    icons::glass_badge(&shift, t)
+                } else {
+                    icons::search_badge(&mode, t.zoom)
+                };
+                let header = controls::header(t)
                         .gap(px(10. * t.zoom))
-                        .child(
-                            // On glass it sits in the round end of the bar, as far from its side as
-                            // from its top.
-                            div().when(t.glass, |d| d.ml(px(-8. * t.zoom))).child(
-                                liquid(
-                                    "badge-liquid",
-                                    Skin::tinted(
-                                        t,
-                                        shift.mix(
-                                            icons::mode_tint(&shift.from.mode, t.light),
-                                            icons::mode_tint(&shift.to.mode, t.light),
-                                        ),
-                                    ),
-                                    999.,
-                                    0.,
-                                    t.zoom,
-                                    vec![
-                                        drop(
-                                            true,
-                                            if t.glass {
-                                                icons::glass_badge(&shift, t)
-                                            } else {
-                                                icons::search_badge(&mode, t.zoom)
-                                            }
-                                            .id("drag-handle")
-                                            .on_mouse_down(MouseButton::Left, {
-                                                let relay = self.relay.clone();
-                                                move |e: &MouseDownEvent, _, cx| {
-                                                    // The badge starts the move at once; the chrome arm must not re-start it.
-                                                    cx.stop_propagation();
-                                                    let _ = relay.send(Event::SnapBegin(Some((
-                                                        f32::from(e.position.x),
-                                                        f32::from(e.position.y),
-                                                    ))));
-                                                }
-                                            }),
-                                        )
-                                        .full(1. + 0.1 * shift.pulse()),
-                                    ],
-                                )
-                                .still(!t.glass),
-                            ),
-                        )
-                        .when(mode == Mode::Deep && !shift.moving(), |d| {
+                        .child(badge.id("drag-handle").on_mouse_down(MouseButton::Left, {
+                            let relay = self.relay.clone();
+                            move |e: &MouseDownEvent, _, cx| {
+                                // The badge starts the move at once; the chrome arm must not re-start it.
+                                cx.stop_propagation();
+                                let _ = relay.send(Event::SnapBegin(Some((
+                                    f32::from(e.position.x),
+                                    f32::from(e.position.y),
+                                ))));
+                            }
+                        }))
+                        .when(mode == Mode::Deep && !t.glass, |d| {
                             d.child(
                                 div()
                                     .mr(px(8.))
-                                    .text_size(px(12.))
-                                    .text_color(t.text3)
-                                    .child("Deep"),
-                            )
-                        })
-                        .when(shift.moving() && deep_label > 0., |d| {
-                            // It pushes the query aside, or lets it back: all of its own width and
-                            // of the gaps around it, bit by bit.
-                            d.child(
-                                div()
-                                    .overflow_hidden()
-                                    .flex_shrink_0()
-                                    .whitespace_nowrap()
-                                    .max_w(px(30. * deep_label))
-                                    .mr(px(8. * deep_label - 10. * t.zoom * (1. - deep_label)))
-                                    .opacity(deep_label)
                                     .text_size(px(12.))
                                     .text_color(t.text3)
                                     .child("Deep"),
@@ -2749,8 +2569,8 @@ impl Launcher {
                                             .items_center()
                                             .gap(px(10. * t.zoom))
                                             .overflow_hidden()
-                                            .text_size(px(15. * t.zoom))
-                                            .line_height(px(22. * t.zoom))
+                                            .text_size(px(if t.glass { 18. } else { 15. } * t.zoom))
+                                            .line_height(px(if t.glass { 26.4 } else { 22. } * t.zoom))
                                             .child(div().flex_shrink_0().invisible().child(value))
                                             .child(
                                                 div()
@@ -2780,11 +2600,6 @@ impl Launcher {
                                 }),
                         )
                         // React `.launcher-mode-chips` (`! Deep`, `> Terminal`, `Space AI`).
-                        .when(
-                            t.glass
-                                && shift.presence(|look| look.chips || look.mode == Mode::Ai) > 0.,
-                            |d| d.child(self.glass_mode_chips(&shift, t, w, cx)),
-                        )
                         .when(!t.glass && mode == Mode::Basic && self.form.is_none(), |d| {
                             let chip = |mark: Option<&'static str>, label: &'static str| {
                                 div()
@@ -2845,16 +2660,26 @@ impl Launcher {
                                 )),
                             )
                         })
-                        .when(mode == Mode::Terminal, |d| {
+                        .when(mode == Mode::Terminal && !t.glass, |d| {
                             d.child(
                                 div()
                                     .text_size(px(11.))
                                     .text_color(t.text3)
-                                    .opacity(arrived)
                                     .child(self.terminal_prompt.clone()),
                             )
-                        }),
+                        });
+                if !t.glass {
+                    return d.child(header);
+                }
+                // The field gives way to the modes, and takes their room back.
+                d.child(
+                    div()
+                        .flex()
+                        .flex_shrink_0()
+                        .child(header.flex_1().min_w_0().mr(px(10. * t.zoom)))
+                        .child(self.mode_capsule(&mode, t, cx)),
                 )
+                .children(self.pinned_line(t, cx))
             })
             .when(self.history && !utility_active, |d| {
                 d.child(
@@ -2924,7 +2749,8 @@ impl Launcher {
                         d.relative().top(px(8. * (1. - arrived) * t.zoom)).opacity(arrived)
                     })
                     .when(
-                        (!self.state.pins.is_empty() || dragging_result)
+                        !t.glass
+                            && (!self.state.pins.is_empty() || dragging_result)
                             && matches!(mode, Mode::Basic | Mode::Deep)
                             && self.form.is_none()
                             && self.navigation.is_none()
@@ -2936,7 +2762,7 @@ impl Launcher {
             .when(self.model_menu && !picking, |d| {
                 d.child(self.model_popover(t, cx))
             })
-            .when_some(self.menu.clone(), |d, (row, selected)| {
+            .when_some(self.menu.clone().filter(|_| !t.glass), |d, (row, selected)| {
                 d.child(
                     controls::popover("result-actions", "Result actions", t)
                         .role(Role::Menu)
@@ -2948,11 +2774,7 @@ impl Launcher {
                         }))
                         .absolute()
                         .right(px(12.))
-                        .bottom(px(if t.glass {
-                            t.footer_space() * t.zoom + 8.
-                        } else {
-                            36.
-                        }))
+                        .bottom(px(36.))
                         .w(px(260.))
                         .children(presentation::menu(&row).into_iter().enumerate().map(
                             |(index, (label, action))| {
@@ -2970,15 +2792,31 @@ impl Launcher {
                                 .on_click(cx.listener(
                                     move |this, _, w, cx| {
                                         this.input.focus_handle(cx).focus(w, cx);
-                                        this.row_action(row.clone(), action.clone(), cx)
+                                        this.row_action(row.clone(), action.clone(), w, cx)
                                     },
                                 ))
                             },
                         )),
                 )
             })
+            .when(!utility_active && t.glass, |d| {
+                d.child(self.foot(footer.clone(), picking, t, cx))
+                    .children(self.menu_drop(t, cx))
+            })
+            .when_some(glass_trash, |d, trash| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom(px((tokens::GLASS_EDGE + 3.) * t.zoom))
+                        .flex()
+                        .justify_center()
+                        .child(trash),
+                )
+            })
             .when_some(self.held(trash_was, t, w), |d, held| d.child(held))
-            .when(!utility_active, |d| {
+            .when(!utility_active && !t.glass, |d| {
                 // Full-width bar floating over the results (legacy `.launcher-footer`).
                 d.child(
                     controls::footer(t)
@@ -2986,9 +2824,10 @@ impl Launcher {
                         .left_0()
                         .right_0()
                         .bottom_0()
-                        .when(!t.glass, |d| d.bg(gpui::Hsla { a: 0.92, ..t.bar_float }))
+                        .bg(gpui::Hsla { a: 0.92, ..t.bar_float })
                         // React `CommandSurfaceFooter`: pl-2 pr-3, gap-x-3, 11px hints.
-                        .when(!t.glass, |d| d.pl(px(8. * t.zoom)).pr(px(12. * t.zoom)))
+                        .pl(px(8. * t.zoom))
+                        .pr(px(12. * t.zoom))
                         .gap(px(12. * t.zoom))
                         .text_size(px(11. * t.zoom))
                         .child(
@@ -3042,9 +2881,7 @@ impl Launcher {
                                         .items_center()
                                         .gap(px(6. * t.zoom))
                                         .cursor_pointer()
-                                        .map(|d| controls::bodied(d, controls::ButtonTone::Ghost, t))
-                                        .mr(controls::footer_end(t))
-                                        .when(mode == Mode::Deep, |d| d.text_color(icons::mode_tint(&Mode::Deep, t.glass && t.light)))
+                                        .when(mode == Mode::Deep, |d| d.text_color(icons::mode_tint(&Mode::Deep, false)))
                                         .when(mode != Mode::Deep, |d| d.hover(|d| d.text_color(t.text1)))
                                         .child("Deep Search")
                                         .child(kbd_group(chord("↵"), t))
@@ -3067,7 +2904,7 @@ impl Launcher {
 }
 
 /// Primary-modifier chord label: `⌘K` on macOS, `Ctrl+K` elsewhere.
-fn chord(key: &str) -> String {
+pub(super) fn chord(key: &str) -> String {
     if cfg!(target_os = "macos") {
         format!("⌘{key}")
     } else if key.is_empty() {

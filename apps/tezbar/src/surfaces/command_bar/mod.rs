@@ -6,6 +6,7 @@ mod extension_integration;
 mod extension_integration_tests;
 mod file_context;
 mod glass_integration;
+mod home;
 pub(crate) mod icons;
 #[cfg(test)]
 mod m9_followup_tests;
@@ -192,6 +193,9 @@ pub struct Launcher {
     /// Liquid Glass behind and above this window, where the system has it.
     glass: Option<glass_integration::Integration>,
     mode_shift: mode_shift::ModeShift,
+    home_view: home::Home,
+    /// The window was last drawn as glass.
+    on_glass: bool,
     pointer: Option<Point<Pixels>>,
     suppress_pin_click: bool,
     suppress_row_click: bool,
@@ -574,10 +578,12 @@ impl Launcher {
             drag: None,
             move_arm: None,
             pin_bounds: Default::default(),
-            glass: (state.look == Look::Glass)
+            glass: (state.look != Look::Classic)
                 .then(|| glass_integration::Integration::install(w))
                 .flatten(),
             mode_shift: Default::default(),
+            home_view: Default::default(),
+            on_glass: false,
             pointer: None,
             suppress_pin_click: false,
             suppress_row_click: false,

@@ -1045,13 +1045,13 @@ impl ChatView {
         let mut body = div()
             .debug_selector(|| "chat-composer".into())
             .relative()
-            .mx(px(if t.glass { 6. } else { 12. } * t.zoom))
-            .mb(px(if t.glass { 6. } else { 10. } * t.zoom))
+            .mx(px(if t.glass { tokens::GLASS_EDGE } else { 12. } * t.zoom))
+            .mb(px(if t.glass { 0. } else { 10. } * t.zoom))
             .border_1()
             // Concentric with the sheet it lies in.
             .map(|d| match t.glass {
                 true => d
-                    .rounded(px(18. * t.zoom))
+                    .rounded(px(24. * t.zoom))
                     .border_color(t.hairline)
                     .bg(t.field),
                 false => d
@@ -2282,10 +2282,11 @@ impl Render for ChatView {
         }
         let statuses = self.controller.background();
         let mut footer = controls::footer(t)
-            .child(div().flex_1().child("AI"))
-            // Before the hints: a button at the end would have to end where the bar does.
-            .when(t.glass, |d| d.children(self.footer.clone()))
-            .child(div().text_size(px(10. * t.zoom)).text_color(t.text4).child(
+            .when(t.glass, |d| {
+                d.pl_0().text_size(px(12. * t.zoom)).children(self.footer.clone())
+            })
+            .child(div().flex_1().when(!t.glass, |d| d.child("AI")))
+            .child(div().text_size(px(if t.glass { 12. } else { 10. } * t.zoom)).text_color(if t.glass { t.text3 } else { t.text4 }).child(
                 if cfg!(target_os = "macos") {
                     "Attach screen  ⌘⇧S    Send  ↵    New line  ⇧↵"
                 } else {

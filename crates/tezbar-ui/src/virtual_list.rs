@@ -60,7 +60,7 @@ pub fn row(
         .w_full()
         .min_w_0()
         .h(px(36. * t.zoom))
-        .rounded(px(if t.glass { 18. } else { 8. } * t.zoom))
+        .rounded(px(if t.glass { crate::tokens::GLASS_ROW_RADIUS } else { 8. } * t.zoom))
         .px(px(10. * t.zoom))
         .flex()
         .items_center()

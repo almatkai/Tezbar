@@ -1,5 +1,6 @@
 use super::*;
 use controls::ButtonTone;
+use tezbar_ui::roll::Scroll;
 use tezbar_ui::liquid::{Drop, Skin, drop, liquid, tabs};
 impl Utilities {
     fn list_content(&self, id: &str, label: &str, t: tokens::Tokens) -> AnyElement {
@@ -1117,12 +1118,90 @@ impl Utilities {
         }))
     }
     fn footer_hints(&self, t: tokens::Tokens) -> Vec<Div> {
-        let timer_hints;
-        let hints: &[(&str, &str)] = match self.surface {
-            Surface::Timers => {
-                timer_hints = self.timers_hints();
-                &timer_hints
-            }
+        self.hints()
+            .into_iter()
+            .map(|(keys, label)| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4. * t.zoom))
+                    .child(controls::keycap(platform_keys(keys), t))
+                    .child(label)
+            })
+            .collect()
+    }
+    /// The hints as drops: each does what its key does, and the main one is coloured. The way back
+    /// has its own button in the header.
+    fn glass_hints(&self, t: tokens::Tokens) -> AnyElement {
+        let button = |keys: &'static str, label: &'static str| {
+            let press = pressed(keys);
+            div()
+                .id(SharedString::from(format!("hint-{label}")))
+                .debug_selector(move || format!("hint-{label}"))
+                .role(Role::Button)
+                .aria_label(label)
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap(px(7. * t.zoom))
+                .h(px(34. * t.zoom))
+                .px(px(12. * t.zoom))
+                .whitespace_nowrap()
+                .text_size(px(13. * t.zoom))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.text2)
+                .child(label)
+                .when_some(press, |d, press| {
+                    d.cursor_pointer()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(move |_, w, cx| {
+                            let press = press.clone();
+                            // As if it was typed, wherever the keyboard is.
+                            w.defer(cx, move |w, cx| {
+                                w.dispatch_keystroke(press, cx);
+                            });
+                        })
+                })
+        };
+        let (main, rest): (Vec<_>, Vec<_>) = self
+            .hints()
+            .into_iter()
+            // Neither has the menu, which has a button next to them.
+            .filter(|(keys, _)| !matches!(*keys, "Esc" | "⌘ K"))
+            .partition(|(keys, _)| matches!(*keys, "↵" | "⌘ ↵"));
+        let rest: Vec<_> = rest
+            .into_iter()
+            .map(|(keys, label)| {
+                let keycap = platform_keys(keys).replace(' ', "");
+                let keycap = div().text_size(px(11.5 * t.zoom)).text_color(t.text3).child(keycap);
+                tezbar_ui::liquid::drop(true, button(keys, label).child(keycap))
+            })
+            .collect();
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8. * t.zoom))
+            .when(!rest.is_empty(), |d| {
+                d.child(liquid("hints", Skin::ghost(t), 999., 0., t.zoom, rest))
+            })
+            .children(main.into_iter().map(|(keys, label)| {
+                let main = button(keys, label)
+                    .h(px(tokens::GLASS_FOOTER * t.zoom))
+                    .px(px(20. * t.zoom))
+                    .text_size(px(14. * t.zoom))
+                    .text_color(white());
+                let skin = Skin::prominent(t, t.accent_strong);
+                liquid("main-hint", skin, 999., 0., t.zoom, vec![tezbar_ui::liquid::drop(true, main)])
+            }))
+            // The last one ends where the header does.
+            .when(!matches!(self.surface, Surface::Timers | Surface::Notes), |d| {
+                d.mr(controls::footer_end(t))
+            })
+            .into_any_element()
+    }
+    fn hints(&self) -> Vec<(&'static str, &'static str)> {
+        let hints: &[(&'static str, &'static str)] = match self.surface {
+            Surface::Timers => return self.timers_hints(),
             Surface::Clipboard => &[
                 ("↵", "Copy"),
                 ("P", "Pin"),
@@ -1171,17 +1250,7 @@ impl Utilities {
             ],
             _ => &[("Esc", "Back")],
         };
-        hints
-            .iter()
-            .map(|(keys, label)| {
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(4. * t.zoom))
-                    .child(controls::keycap(platform_keys(keys), t))
-                    .child(*label)
-            })
-            .collect()
+        hints.to_vec()
     }
     fn status(&self) -> (bool, Option<&str>) {
         match self.surface {
@@ -2014,8 +2083,9 @@ impl Render for Utilities {
             .flex_col()
             .flex_1()
             .min_h_0()
-            .px(px(8. * t.zoom))
-            .py(px(8. * t.zoom));
+            .px(px(if t.glass { tokens::GLASS_EDGE } else { 8. } * t.zoom))
+            .py(px(8. * t.zoom))
+            .when(t.glass, |d| d.pt_0());
         if self.surface == Surface::Indexing {
             let snapshot = self.background.knowledge.as_ref().unwrap_or(&Value::Null);
             let status = &snapshot["status"];
@@ -2749,8 +2819,19 @@ impl Render for Utilities {
                 }
                 split = split.child(grid_body);
             } else {
-                split = split.child(
-                    uniform_list(
+                let high = match self.surface {
+                    Surface::Notes | Surface::SystemMonitor => 64.,
+                    Surface::Vault
+                    | Surface::Clipboard
+                    | Surface::Snippets
+                    | Surface::Indexing => 48.,
+                    _ => 36.,
+                } * t.zoom;
+                let narrow = matches!(
+                    self.surface,
+                    Surface::Vault | Surface::Clipboard | Surface::Notes | Surface::Snippets
+                );
+                let list = uniform_list(
                         "utility-list",
                         count,
                         cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
@@ -2777,22 +2858,7 @@ impl Render for Utilities {
                                         })
                                         .text_color(t.text1)
                                     })
-                                    .h(px(if matches!(
-                                        this.surface,
-                                        Surface::Notes | Surface::SystemMonitor
-                                    ) {
-                                        64.
-                                    } else if matches!(
-                                        this.surface,
-                                        Surface::Vault
-                                            | Surface::Clipboard
-                                            | Surface::Snippets
-                                            | Surface::Indexing
-                                    ) {
-                                        48.
-                                    } else {
-                                        36.
-                                    } * t.zoom))
+                                    .h(px(high))
                                     .child(this.list_content(id, label, ink))
                                     .on_mouse_move(cx.listener(
                                         move |this, e: &MouseMoveEvent, w, cx| {
@@ -2813,18 +2879,22 @@ impl Render for Utilities {
                     )
                     .track_scroll(&self.scroll)
                     .debug_selector(|| "utility-master".into())
-                    .flex_1()
-                    .when(
-                        matches!(
-                            self.surface,
-                            Surface::Vault
-                                | Surface::Clipboard
-                                | Surface::Notes
-                                | Surface::Snippets
-                        ),
-                        |list| list.flex_none().w(relative(0.44)).max_w(px(340. * t.zoom)),
-                    ),
-                );
+                    .flex_1();
+                split = split.child(if t.glass {
+                    let past = px(tezbar_ui::roll::hidden(t));
+                    let scroll = Scroll::Uniform(self.scroll.clone(), count);
+                    tezbar_ui::roll::rolled(scroll, t, list.pt(past).pb(past))
+                        .my(px(-tokens::GLASS_GAP * t.zoom))
+                        .when(narrow, |list| {
+                            list.flex_none().w(relative(0.44)).max_w(px(340. * t.zoom))
+                        })
+                        .into_any_element()
+                } else {
+                    list.when(narrow, |list| {
+                        list.flex_none().w(relative(0.44)).max_w(px(340. * t.zoom))
+                    })
+                    .into_any_element()
+                });
                 if matches!(
                     self.surface,
                     Surface::Clipboard | Surface::Notes | Surface::Snippets | Surface::Vault
@@ -3060,7 +3130,10 @@ impl Render for Utilities {
                             |d| d.child(title).child(status),
                         )
                         .child(div().flex_1())
-                        .children(self.footer_hints(t))
+                        .map(|d| match t.glass {
+                            true => d.child(self.glass_hints(t)),
+                            false => d.children(self.footer_hints(t)),
+                        })
                         .when(self.surface == Surface::Timers, |d| {
                             d.child(
                                 self.action_button(
@@ -3070,6 +3143,7 @@ impl Render for Utilities {
                                     cx,
                                     t,
                                 )
+                                .map(|d| self.menu_drop(d, t))
                                 .mr(controls::footer_end(t)),
                             )
                         })
@@ -3087,6 +3161,19 @@ impl Render for Utilities {
         if self.surface == Surface::Timers { root = root.child(self.timers_menu(cx, t)); }
         root
     }
+}
+/// The key a hint tells of, if it is one key.
+fn pressed(keys: &str) -> Option<Keystroke> {
+    let secondary = keys.starts_with('⌘');
+    let key = match keys.trim_start_matches('⌘').trim() {
+        "↵" => "enter",
+        "⌫" => "backspace",
+        key if key.chars().count() == 1 => &key.to_lowercase(),
+        _ => return None,
+    };
+    let os = if cfg!(target_os = "macos") { OperatingSystem::Mac } else { OperatingSystem::Windows };
+    let key = if secondary { format!("secondary-{key}") } else { key.to_owned() };
+    Keystroke::parse_with_os(&key, os).ok()
 }
 impl Utilities {
     /// Footer "⌘K Actions" hint; clicking it toggles the action list like the shortcut.
@@ -3111,11 +3198,32 @@ impl Utilities {
                 let d = d.text_color(t.text1);
                 if t.glass { d } else { d.bg(t.hover) }
             })
-            .child(controls::keycap(platform_keys("⌘ K"), t))
-            .child("Actions")
+            .map(|d| match t.glass {
+                true => self.menu_drop(d.child("Actions"), t),
+                false => d.child(controls::keycap(platform_keys("⌘ K"), t)).child("Actions"),
+            })
             .on_click(cx.listener(move |this, _, w, cx| {
                 this.act(Action::NoteActions(!open), w, cx);
             }))
+    }
+    /// "Actions" on glass: as large as on the home screen, with its key.
+    fn menu_drop(&self, button: Stateful<Div>, t: tokens::Tokens) -> Stateful<Div> {
+        if !t.glass {
+            return button;
+        }
+        button
+            .flex()
+            .items_center()
+            .h(px(tokens::GLASS_FOOTER * t.zoom))
+            .px(px(18. * t.zoom))
+            .gap(px(12. * t.zoom))
+            .text_size(px(14. * t.zoom))
+            .child(
+                div()
+                    .text_size(px(12. * t.zoom))
+                    .text_color(t.text3)
+                    .child(platform_keys("⌘ K").replace(' ', "")),
+            )
     }
     /// The ⌘K action list: a popover above the footer's right edge. Clicking outside closes it.
     fn note_actions_menu(&self, cx: &mut Context<Self>, t: tokens::Tokens) -> AnyElement {
@@ -3127,7 +3235,7 @@ impl Utilities {
             .aria_label("Note actions")
             .occlude()
             .absolute()
-            .right(px(8. * t.zoom))
+            .right(px(if t.glass { tokens::GLASS_EDGE } else { 8. } * t.zoom))
             .bottom(px((t.footer_space() + 8.) * t.zoom))
             .w(px(260. * t.zoom))
             .max_h(px(360. * t.zoom))

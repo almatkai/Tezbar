@@ -1,7 +1,7 @@
 //! The sessions on Liquid Glass: a card inside the window that pours out of its button. The
 //! regular look keeps the panel in a window of its own.
 use super::*;
-use crate::{surfaces::command_bar::icons, windows::terminal_sessions::session_age};
+use crate::windows::terminal_sessions::session_age;
 use std::time::Duration;
 use tezbar_ui::{
     controls::{self, ButtonTone, RAISED_PADDING, RAISED_RADIUS},
@@ -14,7 +14,6 @@ const TITLE: f32 = 44.;
 const ROW: f32 = 48.;
 const POUR: Duration = Duration::from_millis(340);
 const DRY: Duration = Duration::from_millis(170);
-const SHELL: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 7 5 5-5 5M12.5 17H19"/></svg>"#;
 
 #[derive(Default)]
 pub(super) struct SessionsMenu {
@@ -29,7 +28,7 @@ fn pour(x: f32, height: f32) -> (Size<f32>, Point<f32>) {
     (
         size(part(110., WIDTH), part(28., height)),
         // The button lies in the bar above, next to the round one at its end.
-        point(part(36., 0.), part(-44., 0.)),
+        point(part(45., 0.), part(-47., 0.)),
     )
 }
 fn status(session: &Session) -> String {
@@ -200,8 +199,8 @@ impl TerminalView {
             let (extent, away) = pour(x, height);
             shell
                 .absolute()
-                .top(px((t.header_space() + 6. + away.y) * z))
-                .right(px((6. + away.x) * z))
+                .top(px((t.header_space() + away.y) * z))
+                .right(px((tezbar_ui::tokens::GLASS_EDGE + away.x) * z))
                 .opacity((x * 4.).min(1.))
                 .child(
                     controls::popover("sessions-menu", "Terminal sessions", t)
@@ -246,7 +245,6 @@ impl TerminalView {
             .sessions_menu
             .as_ref()
             .is_some_and(|menu| menu.chosen == index);
-        let color = if session.running { 0x059669 } else { 0x71717a };
         let status = status(session);
         div()
             .id(("sessions-row", index))
@@ -259,7 +257,7 @@ impl TerminalView {
             .flex()
             .items_center()
             .gap(px(10. * z))
-            .px(px(10. * z))
+            .px(px(12. * z))
             .rounded(px((RAISED_RADIUS - RAISED_PADDING) * z))
             .cursor_pointer()
             .when(chosen, |d| d.bg(t.pill_strong))
@@ -273,14 +271,6 @@ impl TerminalView {
                 this.pick_session(index, cx);
                 this.focus.focus(w, cx);
             }))
-            .child(
-                icons::disc(color, 28. * z, t).child(
-                    svg()
-                        .data(SHELL)
-                        .size(px(15. * z))
-                        .text_color(icons::disc_ink(color, t.light)),
-                ),
-            )
             .child(
                 div()
                     .flex_1()
@@ -325,7 +315,7 @@ mod tests {
     #[::core::prelude::v1::test]
     fn the_card_pours_out_of_its_button_into_its_place() {
         let (first, away) = pour(0., 300.);
-        assert_eq!((first.height, away.y), (28., -44.));
+        assert_eq!((first.height, away.y), (28., -47.));
         assert_eq!(pour(1., 300.), (size(WIDTH, 300.), point(0., 0.)));
     }
 }

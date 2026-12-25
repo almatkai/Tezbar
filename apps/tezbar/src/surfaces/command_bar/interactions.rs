@@ -33,7 +33,11 @@ impl Launcher {
         }
         let mode = launcher::input_mode(&self.model.input, self.model.terminal_mode).mode;
         let columns = if mode == Mode::Applications { 7 } else { 1 };
-        let row_height = if columns == 7 { 96. } else { 36. } * self.zoom;
+        let row_height = match columns {
+            7 => 96.,
+            _ if self.on_glass => tokens::GLASS_ROW,
+            _ => 36.,
+        } * self.zoom;
         let (top, height) = if mode != Mode::Applications {
             (
                 self.path_list.logical_scroll_top().item_ix,

@@ -157,6 +157,43 @@ pub(super) fn setting(
                 }),
         )
 }
+/// Some lines of a page behind a drop of Clear Glass, and how much of them it lets through.
+fn sample(clarity: Clarity, t: Tokens) -> Div {
+    let through = 0.12 + 0.2 * clarity as u8 as f32;
+    let lines = |alpha: f32| {
+        [0.9, 0.62, 0.8, 0.5].into_iter().map(move |width| {
+            div()
+                .w(relative(width))
+                .h(px(2.))
+                .rounded_full()
+                .bg(Hsla { a: alpha, ..t.text1 })
+        })
+    };
+    let page = |alpha: f32| {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .p(px(6.))
+            .flex()
+            .flex_col()
+            .justify_between()
+            .children(lines(alpha))
+    };
+    div()
+        .relative()
+        .w(px(62.))
+        .h(px(40.))
+        .child(page(0.6 * through))
+        .rounded(px(12.))
+        .bg(Hsla {
+            a: 0.22 * (1. - through),
+            ..t.text1
+        })
+        .border_1()
+        .border_color(Hsla { a: 0.35, ..t.text1 })
+}
 /// A tiny launcher over a wallpaper, drawn in the given look.
 fn miniature(look: Look, t: Tokens) -> Div {
     let paint = |light: u32, dark: u32| rgba(if t.light { light } else { dark });
@@ -184,18 +221,27 @@ fn miniature(look: Look, t: Tokens) -> Div {
     let bar = |width: f32| div().px(px(7.)).flex().items_center().child(mark(width));
     let launcher = stack().gap(px(0.)).w(px(92.)).h(px(62.));
     let launcher = match look {
-        Look::Glass => {
-            let glass = |d: Div, radius: f32| {
-                d.rounded(px(radius))
+        Look::Glass | Look::Frosted => {
+            // One sheet, with the search field and the buttons as drops on it.
+            let clear = look == Look::Glass;
+            let drop = |d: Div| {
+                d.rounded_full()
                     .bg(paint(0xffffff99, 0xffffff24))
                     .border_1()
                     .border_color(paint(0xffffffd9, 0xffffff4d))
             };
             launcher
-                .gap(px(3.))
-                .child(glass(bar(30.).h(px(11.)), 5.5))
-                .child(glass(rows(4.), 7.))
-                .child(glass(bar(18.).h(px(9.)), 4.5))
+                .p(px(4.))
+                .rounded(px(9.))
+                .bg(match clear {
+                    true => paint(0xffffff40, 0x00000026),
+                    false => paint(0xffffffb3, 0x2b2b3ab3),
+                })
+                .border_1()
+                .border_color(paint(0xffffffd9, 0xffffff59))
+                .child(drop(bar(30.)).h(px(11.)))
+                .child(rows(4.))
+                .child(drop(bar(12.)).h(px(9.)).w(px(28.)))
         }
         Look::Classic => launcher
             .rounded(px(5.))
@@ -536,7 +582,11 @@ impl SettingsContent {
             ))
             .when(crate::windows::glass::available(), |d| {
                 let mut looks = line().gap(px(12.));
-                for (label, look) in [("Liquid Glass", Look::Glass), ("Classic", Look::Classic)] {
+                for (label, look) in [
+                    ("Clear Glass", Look::Glass),
+                    ("Frosted Glass", Look::Frosted),
+                    ("Classic", Look::Classic),
+                ] {
                     looks = looks.child(
                         self.tile(label, Action::Look(look), miniature(look, t), t, cx)
                             .w(px(136.))
@@ -545,10 +595,27 @@ impl SettingsContent {
                 }
                 d.child(setting(
                     "Style",
-                    "Choose how the launcher window looks. Liquid Glass bends what is behind it, Classic is one flat sheet.",
+                    "Choose how the launcher window looks. Clear Glass bends what is behind it, Frosted Glass blurs it too, Classic is one flat sheet.",
                     looks,
                     t,
                 ))
+                .when(self.state.look == Look::Glass, |d| {
+                    let mut levels = line().gap(px(7.));
+                    for clarity in Clarity::ALL {
+                        let action = Action::Clarity(clarity);
+                        levels = levels.child(
+                            self.tile(clarity.label(), action, sample(clarity, t), t, cx)
+                                .w(px(80.))
+                                .h(px(78.)),
+                        );
+                    }
+                    d.child(setting(
+                        "Clear Glass",
+                        "Choose how much shows through. Text is easiest to read on Tinted; Crystal is the most see-through.",
+                        levels,
+                        t,
+                    ))
+                })
             })
             .child(setting("Updates", "", self.render_updates(t, cx), t));
         let currency = self.state.currency.pinned.as_deref().unwrap_or("");

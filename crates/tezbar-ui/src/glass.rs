@@ -1,10 +1,9 @@
-//! Where this frame painted what the window's Liquid Glass has to follow. Any surface built from
-//! `controls::header` and `controls::footer` reports itself, so each gets the same capsules, and
-//! any list whose chosen row calls `mark_row` gets the same lens.
-use crate::tokens::Tokens;
+//! Where this frame painted what the window's Liquid Glass has to follow: any list whose chosen
+//! row calls `mark_row` gets the same lens.
+use crate::{controls::RAISED_RADIUS, tokens::Tokens};
 use gpui::{
     Bounds, Div, Hsla, IntoElement, ParentElement, Pixels, SharedString, Stateful, Styled, canvas,
-    transparent_black,
+    px, transparent_black,
 };
 use std::{
     cell::RefCell,
@@ -19,12 +18,24 @@ pub struct Row {
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Chrome {
-    pub bar: Option<Bounds<Pixels>>,
-    pub foot: Option<Bounds<Pixels>>,
     pub row: Option<Row>,
-    /// A menu or a dialog floats over the content.
-    pub covered: bool,
+    /// The menus and dialogs that float over the content.
+    pub panes: Vec<Pane>,
 }
+/// A menu or a dialog: a second sheet of glass, behind a `HOLE` in what the window painted.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pane {
+    pub bounds: Bounds<Pixels>,
+    pub radius: Pixels,
+}
+/// A background that takes away what was painted under it, so that the glass behind the content
+/// shows there. No colour has this hue; `vendor/gpui_apple` gives it its meaning.
+pub const HOLE: Hsla = Hsla {
+    h: -7.,
+    s: 0.,
+    l: 1.,
+    a: 1.,
+};
 thread_local! {
     static CHROME: RefCell<Chrome> = RefCell::default();
 }
@@ -52,14 +63,12 @@ fn mark(paint: impl FnOnce(Bounds<Pixels>, &mut Chrome) + 'static) -> impl IntoE
     .left_0()
     .size_full()
 }
-pub(crate) fn mark_bar() -> impl IntoElement {
-    mark(|bounds, chrome| chrome.bar = Some(bounds))
-}
-pub(crate) fn mark_foot() -> impl IntoElement {
-    mark(|bounds, chrome| chrome.foot = Some(bounds))
-}
-pub(crate) fn mark_cover() -> impl IntoElement {
-    mark(|_, chrome| chrome.covered = true)
+/// `RAISED_RADIUS`, or the ends of a capsule where there is no room for it.
+pub(crate) fn mark_cover(t: Tokens) -> impl IntoElement {
+    mark(move |bounds, chrome| {
+        let radius = px(RAISED_RADIUS * t.zoom).min(bounds.size.height / 2.);
+        chrome.panes.push(Pane { bounds, radius });
+    })
 }
 /// The chosen row of a list. `key` tells one row from another: the lens glides to a new row and
 /// sticks to one that is scrolled.
@@ -76,6 +85,17 @@ pub fn mark_row(key: impl Into<SharedString>) -> impl IntoElement {
     .top_0()
     .left_0()
     .size_full()
+}
+/// Moves the chosen row that `paint` reports, or takes it out of sight.
+pub(crate) fn bend_row(bend: impl FnOnce(&mut Row) -> Option<()>, paint: impl FnOnce()) {
+    let before = CHROME.with_borrow_mut(|chrome| chrome.row.take());
+    paint();
+    CHROME.with_borrow_mut(|chrome| {
+        chrome.row = match chrome.row.take() {
+            Some(mut row) => bend(&mut row).map(|()| row),
+            None => before,
+        }
+    });
 }
 /// The highlight of the chosen row of a list: the lens, or else a painted one.
 pub fn highlight(

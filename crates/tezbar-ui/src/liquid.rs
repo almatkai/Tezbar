@@ -182,6 +182,20 @@ impl Skin {
             idle: 1.,
         }
     }
+    /// What is typed into: clearer than a button.
+    pub fn field(t: Tokens) -> Self {
+        let white = |a: f32| Hsla { a, ..white() };
+        let (top, bottom, glint, rim) = if t.light {
+            (0.80, 0.55, 1., 0.80)
+        } else {
+            (0.09, 0.04, 0.34, 0.11)
+        };
+        Self {
+            body: (white(top), white(bottom)),
+            rim: (white(glint), white(rim)),
+            ..Self::glass(t)
+        }
+    }
     /// Glass that wells up under the pointer only.
     pub fn ghost(t: Tokens) -> Self {
         Self {
@@ -984,7 +998,29 @@ impl Liquid {
         let Some(body) = path(PathBuilder::fill(), &outlines, zoom) else {
             return;
         };
-        if skin.shadow.a > 0. || skin.line.a > 0. {
+        let clear = skin.body.0.a.min(skin.body.1.a) < 0.99;
+        if clear {
+            // A shadow under clear glass would be seen through it as a grey fill: this one only
+            // follows the edge, along the necks too.
+            let below: Vec<Vec<(f32, f32)>> = outlines
+                .iter()
+                .map(|outline| outline.iter().map(|p| (p.0, p.1 + 0.8)).collect())
+                .collect();
+            for (wide, strong) in [(5., 0.18), (2.6, 0.34)] {
+                let color = skin.shadow.opacity(strong * ease(fullest * 1.3));
+                if color.a > 0.002
+                    && let Some(edge) = path(PathBuilder::stroke(px(wide * zoom)), &below, zoom)
+                {
+                    window.paint_path(edge, color);
+                }
+            }
+            let line = skin.line.opacity(ease(fullest * 1.3));
+            if line.a > 0.002
+                && let Some(edge) = path(PathBuilder::stroke(px(1.6 * zoom)), &outlines, zoom)
+            {
+                window.paint_path(edge, line);
+            }
+        } else if skin.shadow.a > 0. || skin.line.a > 0. {
             for (c, full) in shape.drops.iter().filter(|d| d.0.w > 0. && d.1 > 0.) {
                 let full = full.min(1.);
                 let shadow = |color: Hsla, y: f32, blur: f32, spread: f32| BoxShadow {

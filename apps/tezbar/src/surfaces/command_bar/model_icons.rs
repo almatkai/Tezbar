@@ -117,7 +117,7 @@ fn disc((color, data): (u32, &'static str), edge: f32, t: Tokens) -> Div {
         svg()
             .data(data.as_bytes())
             .size(px((edge * 0.58).round()))
-            .text_color(icons::disc_ink(color, t.light)),
+            .text_color(icons::disc_ink()),
     )
 }
 pub(super) fn provider_disc(id: &str, edge: f32, t: Tokens) -> Div {

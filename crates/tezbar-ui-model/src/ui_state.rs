@@ -139,9 +139,42 @@ impl Theme {
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Look {
+    /// Clear glass that bends what is behind it.
     #[default]
     Glass,
+    /// The same glass, frosted.
+    Frosted,
     Classic,
+}
+/// How much of what is behind it `Look::Glass` lets through, from least to most.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Clarity {
+    Tinted,
+    Soft,
+    /// The clearest one that text stays easy to read on, whatever lies behind it.
+    #[default]
+    Balanced,
+    Clear,
+    Crystal,
+}
+impl Clarity {
+    pub const ALL: [Self; 5] = [
+        Self::Tinted,
+        Self::Soft,
+        Self::Balanced,
+        Self::Clear,
+        Self::Crystal,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Tinted => "Tinted",
+            Self::Soft => "Soft",
+            Self::Balanced => "Balanced",
+            Self::Clear => "Clear",
+            Self::Crystal => "Crystal",
+        }
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -157,6 +190,7 @@ pub struct UiState {
     pub currency: Preferences,
     pub theme: Theme,
     pub look: Look,
+    pub clarity: Clarity,
     pub release_notes_version: Option<String>,
     pub last_update_check: Option<f64>,
     pub auto_update_enabled: bool,
@@ -178,6 +212,7 @@ impl Default for UiState {
             currency: Preferences::default(),
             theme: Theme::System,
             look: Look::Glass,
+            clarity: Clarity::Balanced,
             release_notes_version: None,
             last_update_check: None,
             auto_update_enabled: false,

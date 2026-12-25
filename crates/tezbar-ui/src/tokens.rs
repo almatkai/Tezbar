@@ -80,7 +80,7 @@ impl Tokens {
     /// Height the header takes from the top of a sheet, with the gap below its capsule.
     pub fn header_space(self) -> f32 {
         if self.glass {
-            GLASS_HEADER + GLASS_GAP
+            GLASS_EDGE + GLASS_HEADER + GLASS_GAP
         } else {
             HEADER
         }
@@ -88,7 +88,7 @@ impl Tokens {
     /// Height the footer takes from the bottom of a sheet, with the gap above its capsule.
     pub fn footer_space(self) -> f32 {
         if self.glass {
-            GLASS_FOOTER + GLASS_GAP
+            GLASS_EDGE + GLASS_FOOTER + GLASS_GAP
         } else {
             FOOTER
         }
@@ -147,6 +147,10 @@ impl Tokens {
             text2: ink(0.86),
             text3: ink(0.74),
             text4: ink(0.60),
+            accent: rgb(0x1f6feb).into(),
+            accent_strong: rgb(0x1f6feb).into(),
+            accent_hover: rgb(0x2f74e0).into(),
+            link: rgb(if self.light { 0x0b57d0 } else { 0x5aa9ff }).into(),
             ..self
         }
     }
@@ -233,9 +237,14 @@ fn palette(light: bool, zoom: f32) -> Tokens {
 
 pub const HEADER: f32 = 44.;
 pub const ROW: f32 = 36.;
-/// On glass the search bar and the footer are capsules of their own, this far from the results.
-pub const GLASS_HEADER: f32 = 44.;
-pub const GLASS_FOOTER: f32 = 36.;
+/// On glass everything lies in one sheet. The controls float this far from its edges, as drops
+/// whose round ends are concentric with its corners.
+pub const GLASS_EDGE: f32 = 14.;
+pub const GLASS_RADIUS: f32 = 36.;
+pub const GLASS_ROW: f32 = 44.;
+pub const GLASS_ROW_RADIUS: f32 = 16.;
+pub const GLASS_HEADER: f32 = 50.;
+pub const GLASS_FOOTER: f32 = 42.;
 pub const GLASS_GAP: f32 = 8.;
 pub const FOOTER: f32 = 32.;
 pub const SHEET_RADIUS: f32 = 18.;

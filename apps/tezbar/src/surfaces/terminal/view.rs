@@ -406,6 +406,7 @@ impl Render for TerminalView {
                     .min_h_0()
                     .mb(px(8. * t.zoom))
                     .p(px(12. * t.zoom))
+                    .when(t.glass, |d| d.px(px(22. * t.zoom)).pt(px(6. * t.zoom)).mb_0())
                     .overflow_hidden()
                     .on_mouse_down(MouseButton::Left, cx.listener(Self::pointer_down))
                     .on_mouse_down(MouseButton::Middle, cx.listener(Self::pointer_down))
@@ -423,14 +424,20 @@ impl Render for TerminalView {
                     .child(
                         controls::button(
                             "term-configure",
-                            "Configure",
-                            ButtonTone::Ghost,
+                            if t.glass { "Configure  ⌘K" } else { "Configure" },
+                            if t.glass { ButtonTone::Quiet } else { ButtonTone::Ghost },
                             false,
                             t,
                         )
                         .debug_selector(|| "terminal-configure-action".into())
                         // As far from the start of the bar as from its top.
-                        .when(t.glass, |d| d.ml(controls::footer_end(t)).flex_shrink_0())
+                        .when(t.glass, |d| {
+                            d.ml(controls::footer_end(t))
+                                .flex_shrink_0()
+                                .h(px(tezbar_ui::tokens::GLASS_FOOTER * t.zoom))
+                                .px(px(18. * t.zoom))
+                                .text_size(px(14. * t.zoom))
+                        })
                         .on_click(
                             cx.listener(|this, _, w, cx| this.act(KeyResult::Configure, w, cx)),
                         ),
@@ -455,7 +462,9 @@ impl Render for TerminalView {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .child(if cfg!(target_os = "macos") {
+                            .child(if t.glass {
+                                "Switch sessions ⌘1–9   Back Esc / ⌘["
+                            } else if cfg!(target_os = "macos") {
                                 "Configure ⌘K   Switch sessions ⌘1–9   Back Esc / ⌘["
                             } else {
                                 "Configure Ctrl+Shift+K   Switch sessions Ctrl+1–9   Back Esc"
@@ -585,6 +594,7 @@ impl Render for TerminalView {
                     .justify_center()
                     .px(px(32. * t.zoom))
                     .py(px(48. * t.zoom))
+                    .when(t.glass, |d| d.pt(px(t.header_space() * t.zoom)))
                     .when(!t.glass, |d| d.bg(rgba(0x00000059)))
                     .child(drawer),
             );

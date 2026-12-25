@@ -340,59 +340,68 @@ pub(crate) fn timer_glyph(edge: f32, color: Hsla) -> Svg {
     svg().data(icon("timer").1.as_bytes()).size(px(edge)).text_color(color)
 }
 
-/// What is drawn on a [`disc`]: the colour of the icon, made to stand out from the glass.
-pub(crate) fn disc_ink(color: u32, light: bool) -> Hsla {
-    // Black is no colour to tint dark glass with.
-    let color = Rgba::from(rgb(if !light && color == 0x27272a { 0xa1a1aa } else { color }));
-    let (to, part) = if light { (0., 0.3) } else { (1., 0.5) };
-    let mix = |c: f32| c + (to - c) * part;
-    Rgba {
-        r: mix(color.r),
-        g: mix(color.g),
-        b: mix(color.b),
-        a: 1.,
+const BRAIN: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18ZM12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/></svg>"##;
+
+/// The bare line of an icon, to be drawn in any ink.
+pub(super) fn glyph(kind: &str) -> &'static str {
+    match kind {
+        "ai" | "chat" => BRAIN,
+        "search" => r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.1" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m16.2 16.2 4.3 4.3"/></svg>"##,
+        "layers" => r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5ZM3 12.5l9 5 9-5M3 17l9 5 9-5"/></svg>"##,
+        "close" => r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round"><path d="M5 5l14 14M19 5 5 19"/></svg>"##,
+        "down" => r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>"##,
+        "up" => r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg>"##,
+        "open" => r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M8.5 7H17v8.5"/></svg>"##,
+        "pin" => r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16.5V22M8 3h8l-1 7 3 3.5v3H6v-3L9 10Z"/></svg>"##,
+        _ => icon(kind).1,
     }
-    .into()
 }
 
-/// A drop of tinted glass like the badge of the search bar, only without the liquid's motion: a
-/// list has many of them. It takes the room of `edge` and is a little larger than that, since a
-/// circle looks smaller than the square icons of applications next to it.
+/// What is drawn on a [`disc`].
+pub(crate) fn disc_ink() -> Hsla {
+    white()
+}
+
+/// A tile of coloured glass, the ground of an icon on the sheet: rounded like the icons of
+/// applications next to it.
 pub(crate) fn disc(color: u32, edge: f32, t: tezbar_ui::tokens::Tokens) -> Div {
-    let tint = if color == 0x27272a { 0x71717a } else { color };
-    let tint = |a: f32| Hsla {
-        a,
-        ..rgb(tint).into()
-    };
-    let glint = |a: f32| Hsla { a, ..white() };
-    let (top, bottom, rim, shine) = if t.light {
-        (0.30, 0.16, 0.80, 0.9)
-    } else {
-        (0.46, 0.24, 0.14, 0.32)
+    // Black would be a hole in dark glass.
+    let color = Rgba::from(rgb(if color == 0x27272a { 0x6b7280 } else { color }));
+    let toward = |to: f32, part: f32| Rgba {
+        r: color.r + (to - color.r) * part,
+        g: color.g + (to - color.g) * part,
+        b: color.b + (to - color.b) * part,
+        a: 1.,
     };
     div()
-        .size(px(edge + 2. * t.zoom))
-        .m(px(-t.zoom))
+        .size(px(edge))
         .flex_shrink_0()
         .flex()
         .items_center()
         .justify_center()
-        .rounded_full()
-        .border_1()
-        .border_color(glint(rim))
+        .rounded(px(edge * 0.29))
         .bg(linear_gradient(
             180.,
-            linear_color_stop(tint(top), 0.),
-            linear_color_stop(tint(bottom), 1.),
+            linear_color_stop(toward(1., 0.12), 0.),
+            linear_color_stop(toward(0., 0.10), 1.),
         ))
         // The light from above, along the upper edge only.
-        .shadow(vec![BoxShadow {
-            color: glint(shine),
-            offset: point(px(0.), px(t.zoom)),
-            blur_radius: px(t.zoom),
-            spread_radius: px(0.),
-            inset: true,
-        }])
+        .shadow(vec![
+            BoxShadow {
+                color: white().opacity(if t.light { 0.55 } else { 0.35 }),
+                offset: point(px(0.), px(0.75 * t.zoom)),
+                blur_radius: px(0.75 * t.zoom),
+                spread_radius: px(0.),
+                inset: true,
+            },
+            BoxShadow {
+                color: black().opacity(if t.light { 0.14 } else { 0.26 }),
+                offset: point(px(0.), px(t.zoom)),
+                blur_radius: px(3. * t.zoom),
+                spread_radius: px(0.),
+                inset: false,
+            },
+        ])
 }
 
 pub(super) fn tile(row: &Row, edge: f32, t: tezbar_ui::tokens::Tokens) -> Div {
@@ -403,11 +412,12 @@ pub(super) fn tile(row: &Row, edge: f32, t: tezbar_ui::tokens::Tokens) -> Div {
         .unwrap_or(&raw);
     let (color, data) = icon(kind);
     if t.glass {
+        let data = if matches!(kind, "ai" | "chat") { BRAIN } else { data };
         return disc(color, edge, t).child(
             svg()
                 .data(data.as_bytes())
-                .size(px((edge * 0.58).round()))
-                .text_color(disc_ink(color, t.light)),
+                .size(px(edge * 0.6))
+                .text_color(disc_ink()),
         );
     }
     div()
@@ -475,13 +485,19 @@ pub(super) fn search_badge(mode: &Mode, zoom: f32) -> Div {
     )
 }
 
-/// The same on glass: a drop as high as the mode chips, whose body the `liquid` around it paints.
+/// The same on glass: the bare sign of the mode, big enough to take the window by.
 /// While the mode changes, one glyph shrinks away and the next one grows in its place.
 pub(super) fn glass_badge(shift: &mode_shift::Shift, t: tezbar_ui::tokens::Tokens) -> Div {
-    let glyph = |mode: Mode| {
+    let sign = |mode: Mode| {
         let there = shift.presence(|look| look.mode == mode);
-        let (size, ink) = (0.5 + 0.5 * there, mode_tint(&mode, t.light));
-        let layer = div()
+        let data = match mode {
+            Mode::Ai => BRAIN,
+            Mode::Deep => glyph("layers"),
+            Mode::Terminal => icon("terminal").1,
+            Mode::Applications => icon("applications").1,
+            _ => glyph("search"),
+        };
+        div()
             .absolute()
             .top_0()
             .left_0()
@@ -489,28 +505,20 @@ pub(super) fn glass_badge(shift: &mode_shift::Shift, t: tezbar_ui::tokens::Token
             .flex()
             .items_center()
             .justify_center()
-            .text_color(ink)
-            .opacity(there);
-        if mode == Mode::Ai {
-            layer
-                .text_size(px(11. * size * t.zoom))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child("AI")
-        } else {
-            layer.child(
+            .opacity(there)
+            .child(
                 svg()
-                    .data(mode_glyph(&mode).1.as_bytes())
-                    .size(px(15. * size * t.zoom))
-                    .text_color(ink),
+                    .data(data.as_bytes())
+                    .size(px(20. * (0.5 + 0.5 * there) * t.zoom))
+                    .text_color(t.text1),
             )
-        }
     };
     div()
         .relative()
         .size(px(28. * t.zoom))
         .flex_shrink_0()
         .when(shift.moving() && shift.from.mode != shift.to.mode, |d| {
-            d.child(glyph(shift.from.mode))
+            d.child(sign(shift.from.mode))
         })
-        .child(glyph(shift.to.mode))
+        .child(sign(shift.to.mode))
 }

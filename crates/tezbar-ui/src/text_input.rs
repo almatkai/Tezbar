@@ -60,6 +60,8 @@ pub struct FieldOptions {
     pub password: bool,
     pub error: Option<SharedString>,
     pub border: bool,
+    /// Of the text.
+    pub size: f32,
 }
 impl Default for FieldOptions {
     fn default() -> Self {
@@ -70,6 +72,7 @@ impl Default for FieldOptions {
             password: false,
             error: None,
             border: true,
+            size: 15.,
         }
     }
 }
@@ -679,6 +682,9 @@ impl TextInput {
         if self.placeholder != text {
             self.placeholder = text.into();
         }
+    }
+    pub fn set_size(&mut self, size: f32) {
+        self.options.size = size;
     }
     pub fn configure(&mut self, options: FieldOptions) {
         self.placeholder = options.placeholder.clone();
@@ -1514,9 +1520,9 @@ impl Render for TextInput {
             .on_action(cx.listener(Self::select_document_end))
             .on_action(cx.listener(Self::delete_line_start))
             .on_action(cx.listener(Self::delete_word_forward))
-            .line_height(px(22. * t.zoom))
-            .text_size(px(15. * t.zoom))
-            .child(div().min_h(px(22. * t.zoom)).w_full().child(TextElement {
+            .line_height(px(self.options.size * 22. / 15. * t.zoom))
+            .text_size(px(self.options.size * t.zoom))
+            .child(div().min_h(px(self.options.size * 22. / 15. * t.zoom)).w_full().child(TextElement {
                 input: cx.entity(),
                 text: self.content.to_string(),
                 multiline: self.options.multiline,

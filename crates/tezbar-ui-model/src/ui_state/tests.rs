@@ -198,16 +198,36 @@ fn theme_recognizes_preferences() {
     assert!(UiState::default().import_key(KEYS[9], "light").is_err());
 }
 #[test]
-fn look_is_glass_until_the_classic_one_is_chosen() {
+fn look_is_clear_glass_until_another_one_is_chosen() {
     let old = UiState::decode(r#"{"version":1,"theme":"dark"}"#).unwrap();
     assert_eq!(old.look, super::Look::Glass);
-    let chosen = UiState {
-        look: super::Look::Classic,
-        ..old
-    };
-    let saved = chosen.encode().unwrap();
-    assert!(saved.contains(r#""look": "classic""#));
-    assert_eq!(UiState::decode(&saved).unwrap(), chosen);
+    for (look, name) in [
+        (super::Look::Frosted, "frosted"),
+        (super::Look::Classic, "classic"),
+    ] {
+        let chosen = UiState {
+            look,
+            ..old.clone()
+        };
+        let saved = chosen.encode().unwrap();
+        assert!(saved.contains(&format!(r#""look": "{name}""#)));
+        assert_eq!(UiState::decode(&saved).unwrap(), chosen);
+    }
+}
+#[test]
+fn clear_glass_is_balanced_until_another_clarity_is_chosen() {
+    let old = UiState::decode(r#"{"version":1,"look":"glass"}"#).unwrap();
+    assert_eq!(old.clarity, Clarity::Balanced);
+    for clarity in Clarity::ALL {
+        let chosen = UiState {
+            clarity,
+            ..old.clone()
+        };
+        let saved = chosen.encode().unwrap();
+        let name = clarity.label().to_lowercase();
+        assert!(saved.contains(&format!(r#""clarity": "{name}""#)));
+        assert_eq!(UiState::decode(&saved).unwrap(), chosen);
+    }
 }
 #[test]
 fn theme_resolves_explicit_preferences() {

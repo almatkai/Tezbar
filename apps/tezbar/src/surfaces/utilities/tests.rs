@@ -679,6 +679,39 @@ fn native_delete_confirmation_cannot_transfer_to_new_selection(cx: &mut TestAppC
     );
 }
 #[gpui::test]
+fn on_glass_the_hints_are_buttons_that_do_what_their_keys_do(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let fixture = Arc::new(Fixture::default());
+    let (view, cx) =
+        cx.add_window_view(|w, cx| Utilities::new(fixture.clone(), &UiState::default(), w, cx));
+    cx.update(|w, cx| {
+        tezbar_ui::tokens::set_glass_window(Some(&*w));
+        view.update(cx, |v, cx| {
+            v.navigate(nav(Surface::Clipboard, 1), w, cx);
+            v.search.focus_handle(cx).focus(w, cx);
+        })
+    });
+    settle(&rt, cx);
+    let header = cx.debug_bounds("utility-header").unwrap();
+    let main = cx.debug_bounds("hint-Copy").expect("the main action");
+    assert!((header.right() - main.right()).abs() < px(1.), "ends with the header");
+    assert!(cx.debug_bounds("hint-Back").is_none(), "the header has a way back");
+    assert_eq!(cx.debug_bounds("utility-master").unwrap().left(), header.left());
+    let delete = cx.debug_bounds("hint-Delete").unwrap();
+    cx.simulate_click(delete.center(), Modifiers::none());
+    settle(&rt, cx);
+    assert!(view.read_with(cx, |v, _| v.confirmation.is_some()));
+    cx.simulate_keystrokes("escape");
+    settle(&rt, cx);
+    let before = fixture.calls.lock().unwrap().len();
+    let main = cx.debug_bounds("hint-Copy").unwrap();
+    cx.simulate_click(main.center(), Modifiers::none());
+    settle(&rt, cx);
+    let calls = fixture.calls.lock().unwrap()[before..].to_vec();
+    assert!(calls.iter().any(|(c, _)| c == "clipboard:restore"), "{calls:?}");
+    cx.update(|_, _| tezbar_ui::tokens::set_glass_window(None));
+}
+#[gpui::test]
 fn delete_confirmation_takes_over_the_footer_and_owns_enter_and_escape(cx: &mut TestAppContext) {
     let rt = runtime(cx);
     let fixture = Arc::new(Fixture::default());

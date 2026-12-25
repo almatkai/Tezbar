@@ -6,6 +6,7 @@ use super::super::command_bar::{
 };
 use super::*;
 use chrono::{DateTime, Local};
+use tezbar_ui::roll::Scroll;
 use tezbar_core::{
     instant::reminder::{self, Kind, Plan},
     timers::{Entry, State, Stopwatch},
@@ -646,7 +647,7 @@ impl Utilities {
             .flex()
             .flex_col()
             .gap(px(8. * t.zoom))
-            .px(px(12. * t.zoom))
+            .px(px(if t.glass { 0. } else { 12. } * t.zoom))
             .pb(px(8. * t.zoom))
             .child(
                 div()
@@ -923,7 +924,7 @@ impl Utilities {
             display.push((None, i));
         }
         let count = display.len();
-        uniform_list(
+        let list = uniform_list(
             "timers-list",
             count,
             cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
@@ -1034,8 +1035,15 @@ impl Utilities {
         )
         .track_scroll(&self.scroll)
         .debug_selector(|| "timers-list".into())
-        .flex_1()
-        .into_any_element()
+        .flex_1();
+        if !t.glass {
+            return list.into_any_element();
+        }
+        let past = px(tezbar_ui::roll::hidden(t));
+        let scroll = Scroll::Uniform(self.scroll.clone(), count);
+        tezbar_ui::roll::rolled(scroll, t, list.pt(past).pb(past))
+            .mb(px(-tokens::GLASS_GAP * t.zoom))
+            .into_any_element()
     }
     pub(super) fn timers_menu(&self, cx: &mut Context<Self>, t: tokens::Tokens) -> AnyElement {
         if let Some(highlighted) = self.timers.sound_menu {
@@ -1086,8 +1094,8 @@ impl Utilities {
         controls::popover("timer-actions", "Timer actions", t)
             .role(Role::Menu)
             .absolute()
-            .right(px(12.))
-            .bottom(px(t.footer_space() + 4.))
+            .right(px(if t.glass { tokens::GLASS_EDGE * t.zoom } else { 12. }))
+            .bottom(px(if t.glass { t.footer_space() * t.zoom } else { t.footer_space() + 4. }))
             .w(px(260.))
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.timers.menu = None;

@@ -952,6 +952,202 @@ fn on_glass_a_held_pin_follows_the_pointer_into_the_trash(cx: &mut TestAppContex
     cx.update(|_, _| tokens::set_glass_window(None));
 }
 
+/// The launcher as glass, without motion, with "First" and "Second" pinned and in the list.
+fn glass_home(
+    cx: &mut TestAppContext,
+) -> (Entity<Launcher>, Arc<Fixture>, &mut VisualTestContext) {
+    let adapter = Arc::new(Fixture::default());
+    let (relay, _rx) = Relay::new();
+    let (view, cx) =
+        cx.add_window_view(|w, cx| Launcher::with_adapter(adapter.clone(), relay, None, w, cx));
+    cx.simulate_resize(size(px(760.), px(640.)));
+    cx.update(|w, cx| {
+        cx.set_reduce_motion(true);
+        tokens::set_glass_window(Some(w));
+        view.update(cx, |v, cx| {
+            let rows = ["First", "Second", "Third"].map(|name| Row::command(name, name));
+            seed(v, rows.to_vec());
+            v.model.input.clear();
+            for row in &rows[..2] {
+                ui_state::insert_pin(&mut v.state.pins, row, None);
+            }
+            v.input.focus_handle(cx).focus(w, cx);
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    (view, adapter, cx)
+}
+fn click(cx: &mut VisualTestContext, id: &'static str) {
+    let at = cx.debug_bounds(id).unwrap_or_else(|| panic!("no {id}")).center();
+    cx.simulate_click(at, Modifiers::default());
+    cx.run_until_parked();
+}
+#[gpui::test]
+fn on_glass_the_modes_turn_into_a_cross_while_there_is_text(cx: &mut TestAppContext) {
+    let _rt = runtime(cx);
+    let (view, _, cx) = glass_home(cx);
+    let input = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.model.input.clone());
+    let wide = cx.debug_bounds("surface-header").unwrap().size.width;
+    assert!(cx.debug_bounds("pin-1").is_some() && cx.debug_bounds("clear-query").is_none());
+    cx.simulate_input("cli");
+    cx.run_until_parked();
+    assert_eq!(input(cx), "cli");
+    assert!(cx.debug_bounds("pin-0").is_none(), "the pinned ones are out of the way");
+    assert!(cx.debug_bounds("launcher-mode-chips").is_none());
+    assert!(cx.debug_bounds("surface-header").unwrap().size.width > wide + px(100.));
+    click(cx, "clear-query");
+    assert_eq!(input(cx), "");
+    assert!(cx.debug_bounds("pin-0").is_some());
+    // The cross empties the field but does not leave the mode.
+    click(cx, "mode-deep");
+    assert_eq!(input(cx), "!");
+    cx.simulate_input("plan");
+    cx.run_until_parked();
+    click(cx, "clear-query");
+    assert_eq!(input(cx), "!");
+    for mode in [Mode::Terminal, Mode::Ai, Mode::Basic, Mode::Deep] {
+        cx.simulate_keystrokes("tab");
+        cx.run_until_parked();
+        assert_eq!(view.read_with(cx, |v, _| v.mode()), mode);
+    }
+    cx.simulate_keystrokes("shift-tab");
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.mode()), Mode::Basic);
+    cx.update(|_, _| tokens::set_glass_window(None));
+}
+#[gpui::test]
+fn on_glass_the_menu_holds_what_the_footer_used_to_tell(cx: &mut TestAppContext) {
+    let _rt = runtime(cx);
+    let (view, _, cx) = glass_home(cx);
+    let labels = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |v, _| {
+            let row = v.menu.as_ref().expect("the menu is open").0.clone();
+            let lines = v.actions(&row).into_iter();
+            lines.map(|line| line.label.to_string()).collect::<Vec<_>>()
+        })
+    };
+    click(cx, "more-actions");
+    assert_eq!(labels(cx), ["Open", "Unpin"]);
+    let menu = cx.debug_bounds("result-actions").unwrap();
+    let line = cx.debug_bounds("row-action-1").unwrap();
+    assert!(menu.contains(&line.origin) && menu.contains(&line.bottom_right()), "{menu:?} {line:?}");
+    cx.simulate_keystrokes("down enter");
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.state.pins.len()), 1, "unpinned");
+    assert!(cx.debug_bounds("result-actions").is_none());
+    cx.simulate_input("note");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("secondary-k");
+    cx.run_until_parked();
+    let all = labels(cx);
+    assert!(all.ends_with(&["Save as a note".into(), "Deep Search".into()]), "{all:?}");
+    view.update(cx, |v, _| v.menu.as_mut().unwrap().1 = all.len() - 1);
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |v, _| v.model.input.clone()), "!note");
+    // Without any row it still says what can be done here.
+    view.update(cx, |v, _| {
+        v.model.session.rows.clear();
+        v.rows.clear();
+    });
+    cx.simulate_keystrokes("secondary-k");
+    cx.run_until_parked();
+    assert_eq!(labels(cx), ["Save as a note"]);
+    cx.update(|_, _| tokens::set_glass_window(None));
+}
+#[gpui::test]
+fn on_glass_pins_are_moved_along_their_line_and_results_dropped_into_it(cx: &mut TestAppContext) {
+    let _rt = runtime(cx);
+    let (view, _, cx) = glass_home(cx);
+    let left = Some(MouseButton::Left);
+    let order = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |v, _| {
+            v.state.pins.iter().map(|p| p.title.clone()).collect::<Vec<_>>()
+        })
+    };
+    let pins = ["pin-0", "pin-1"].map(|id| cx.debug_bounds(id).unwrap());
+    assert!(pins[0].top() == pins[1].top() && pins[0].right() <= pins[1].left() + px(0.1));
+    let carry = |cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>| {
+        cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_move(from + point(px(9.), px(0.)), left, Modifiers::default());
+        cx.run_until_parked();
+        cx.simulate_mouse_move(to, left, Modifiers::default());
+        cx.run_until_parked();
+        cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+        cx.run_until_parked();
+    };
+    carry(cx, pins[0].center(), pins[1].center());
+    assert_eq!(order(cx), ["Second", "First"]);
+    let row = cx.debug_bounds("result-2").unwrap().center();
+    carry(cx, row, pins[0].center());
+    assert_eq!(order(cx), ["Third", "Second", "First"]);
+    // Let go anywhere else, nothing happens.
+    carry(cx, pins[0].center(), row);
+    assert_eq!(order(cx), ["Third", "Second", "First"]);
+    cx.update(|_, _| tokens::set_glass_window(None));
+}
+#[gpui::test]
+fn on_glass_chats_and_sessions_have_no_icon_and_tell_what_runs(cx: &mut TestAppContext) {
+    let _rt = runtime(cx);
+    let (view, _, cx) = glass_home(cx);
+    let icon_row = cx.debug_bounds("result-text-0").unwrap().left();
+    view.update(cx, |v, cx| {
+        let rows = json!([{"sessionId":"a","name":"npm run dev","cwd":"/fixture","status":"running"},
+            {"sessionId":"b","name":"git status","cwd":"/fixture","status":"exited"}]);
+        let rows = presentation::history_rows(rows, true).unwrap();
+        assert_eq!(v.row_note(&rows[0]), Some((true, "Running".into())));
+        assert_eq!(v.row_note(&rows[1]), None);
+        seed(v, rows);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let (row, text) = (
+        cx.debug_bounds("result-0").unwrap(),
+        cx.debug_bounds("result-text-0").unwrap(),
+    );
+    assert!(text.left() < icon_row - px(30.), "in line with the heading");
+    assert_eq!(row.size.height, px(tokens::GLASS_ROW));
+    assert!(cx.debug_bounds("result-kind-0").is_some());
+    assert!(cx.debug_bounds("result-kind-1").is_none());
+    cx.update(|_, _| tokens::set_glass_window(None));
+}
+
+#[gpui::test]
+fn on_glass_the_list_touches_its_neighbours_and_the_chosen_row_lies_flat(cx: &mut TestAppContext) {
+    let _rt = runtime(cx);
+    let (view, _, cx) = glass_home(cx);
+    view.update(cx, |v, cx| {
+        v.state.pins.clear();
+        let rows = (0..40).map(|i| Row::command(&format!("row-{i}"), &format!("Row {i}")));
+        seed(v, rows.collect());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let listed = |cx: &mut VisualTestContext| {
+        let hidden = px(cx.update(|w, _| tezbar_ui::roll::hidden(tokens::tokens(w))));
+        let whole = view.read_with(cx, |v, _| v.path_list.viewport_bounds());
+        (whole.top() + hidden, whole.bottom() - hidden)
+    };
+    let (top, bottom) = listed(cx);
+    let high = cx.update(|w, _| w.viewport_size().height);
+    // The sheet has a line around it.
+    let edge = tokens::GLASS_EDGE + 1.;
+    assert_eq!(top, px(edge + tokens::GLASS_HEADER));
+    assert_eq!(high - bottom, px(edge + tokens::GLASS_FOOTER));
+    let mut presses = |key: &str, count: usize| {
+        for _ in 0..count {
+            cx.simulate_keystrokes(key);
+        }
+        let chosen = view.read_with(cx, |v, _| v.model.session.selected);
+        view.read_with(cx, |v, _| v.path_list.bounds_for_item(chosen)).unwrap()
+    };
+    let far = presses("down", 30);
+    assert!(far.bottom() < bottom - px(40.) && far.top() > top, "{far:?}");
+    let back = presses("up", 20);
+    assert!(back.top() > top + px(40.) && back.bottom() < bottom, "{back:?}");
+    cx.update(|_, _| tokens::set_glass_window(None));
+}
 #[gpui::test]
 fn pin_tooltip_stays_beside_the_rail_with_a_small_key(cx: &mut TestAppContext) {
     let _rt = runtime(cx);

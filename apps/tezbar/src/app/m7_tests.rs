@@ -6,7 +6,7 @@ use crate::surfaces::{
     settings::{EffectBarrier, SettingsEffect, SettingsStore},
 };
 use ::core::prelude::v1::test;
-use tezbar_ui_model::ui_state::{Look, Theme, UiState};
+use tezbar_ui_model::ui_state::{Clarity, Look, Theme, UiState};
 fn await_ui(
     rt: &tokio::runtime::Runtime,
     cx: &mut VisualTestContext,
@@ -81,7 +81,7 @@ fn the_chosen_look_is_saved_and_worn_at_once(cx: &mut TestAppContext) {
             cx,
         )
     });
-    for look in [Look::Classic, Look::Glass] {
+    for look in [Look::Classic, Look::Frosted, Look::Glass] {
         let write = view.update(cx, |v, cx| {
             v.save_settings_ui(&SettingsEffect::Look(look), cx)
         });
@@ -94,6 +94,12 @@ fn the_chosen_look_is_saved_and_worn_at_once(cx: &mut TestAppContext) {
         let saved: UiState = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(saved.look, look);
     }
+    let write = view.update(cx, |v, cx| {
+        v.save_settings_ui(&SettingsEffect::Clarity(Clarity::Tinted), cx)
+    });
+    await_ui(&rt, cx, write).unwrap();
+    let saved: UiState = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!((saved.look, saved.clarity), (Look::Glass, Clarity::Tinted));
 }
 #[gpui::test]
 fn boot_gate_mounts_without_a_launcher_flash_and_finish_is_source_fenced(cx: &mut TestAppContext) {

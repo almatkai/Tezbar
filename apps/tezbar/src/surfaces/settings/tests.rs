@@ -1559,6 +1559,9 @@ fn review_choices_reflect_hydrated_values_and_readable_details(cx: &mut TestAppC
         assert!(!v.choice_selected(&Action::Theme(Theme::White)));
         assert!(v.choice_selected(&Action::Look(Look::Classic)));
         assert!(!v.choice_selected(&Action::Look(Look::Glass)));
+        assert!(!v.choice_selected(&Action::Look(Look::Frosted)));
+        assert!(v.choice_selected(&Action::Clarity(Clarity::Balanced)));
+        assert!(!v.choice_selected(&Action::Clarity(Clarity::Crystal)));
         assert!(v.choice_selected(&Action::UpdateChannel("beta".into())));
         assert!(
             v.choice_selected(&Action::Knowledge(knowledge::Operation::Depth(

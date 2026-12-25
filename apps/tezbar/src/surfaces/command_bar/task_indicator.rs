@@ -1,5 +1,6 @@
 //! One footer owner shared by launcher and chat. Rendering never starts work.
 use super::*;
+use tezbar_ui::liquid::{self, Skin, liquid};
 use crate::surfaces::utilities::{
     background_tasks::{Background, TaskStatus},
     UtilityRequest,
@@ -242,7 +243,39 @@ impl Render for TaskIndicator {
         let label = primary
             .map(|primary| format!("{} {}", primary.title, value(primary)))
             .unwrap_or_else(|| "Background tasks".into());
-        let mut root = div().id("task-indicator").relative().flex_shrink_0().child(
+        let toggle = if t.glass {
+            // A drop of its own: a picture of what runs, and how far it is.
+            let (glyph, told) = primary.map_or(("timers", String::new()), |task| {
+                let glyph = match task.kind.as_str() {
+                    "chat" => "ai",
+                    "indexing" => "search",
+                    "update" => "store",
+                    _ => "timers",
+                };
+                (glyph, if task.kind == "chat" { task.detail.clone() } else { value(task) })
+            });
+            div()
+                .id("background-task-toggle")
+                .role(Role::Button)
+                .flex()
+                .items_center()
+                .gap(px(8. * t.zoom))
+                .h(px(tokens::GLASS_FOOTER * t.zoom))
+                .px(px(15. * t.zoom))
+                .whitespace_nowrap()
+                .text_size(px(14. * t.zoom))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(t.text1)
+                .cursor_pointer()
+                .child(
+                    svg()
+                        .data(icons::glyph(glyph).as_bytes())
+                        .size(px(16. * t.zoom))
+                        .flex_shrink_0()
+                        .text_color(t.link),
+                )
+                .when(!told.is_empty(), |d| d.child(told))
+        } else {
             controls::button(
                 "background-task-toggle",
                 label.clone(),
@@ -250,21 +283,23 @@ impl Render for TaskIndicator {
                 false,
                 t,
             )
-            .aria_label(format!("{label}. Show all background tasks"))
-            .aria_expanded(self.open)
-            .debug_selector(|| "background-task-toggle".into())
-            // As far from the ends of the footer as from its edges.
-            .when(t.glass, |d| d.px(px(12. * t.zoom)))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.open = !this.open;
-                cx.notify();
-            })),
-        );
+        }
+        .aria_label(format!("{label}. Show all background tasks"))
+        .aria_expanded(self.open)
+        .debug_selector(|| "background-task-toggle".into())
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.open = !this.open;
+            cx.notify();
+        }));
+        let mut root = div().id("task-indicator").relative().flex_shrink_0().child(if t.glass {
+            liquid("task-liquid", Skin::glass(t), 999., 0., t.zoom, vec![liquid::drop(true, toggle)])
+                .into_any_element()
+        } else {
+            toggle.into_any_element()
+        });
         if self.open {
             let mut menu = controls::popover("background-task-menu", "Background tasks", t)
-                .absolute()
-                .bottom(px(if t.glass { 44. } else { 32. } * t.zoom))
-                .right_0()
+                .when(!t.glass, |d| d.absolute().bottom(px(32. * t.zoom)).right_0())
                 .w(px(300. * t.zoom))
                 .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                     this.dismiss(cx);
@@ -358,7 +393,25 @@ impl Render for TaskIndicator {
             if let Some(error) = &self.error {
                 menu = menu.child(div().text_color(t.text3).child(error.clone()));
             }
-            root = root.child(menu);
+            root = root.child(if t.glass {
+                // Wherever the drop is in its footer, the menu stays on the sheet.
+                div()
+                    .absolute()
+                    .top(px(-tokens::GLASS_GAP * t.zoom))
+                    .left_0()
+                    .child(
+                        deferred(
+                            anchored()
+                                .anchor(Anchor::BottomLeft)
+                                .snap_to_window_with_margin(px(tokens::GLASS_EDGE * t.zoom))
+                                .child(menu),
+                        )
+                        .with_priority(1),
+                    )
+                    .into_any_element()
+            } else {
+                menu.into_any_element()
+            });
         }
         root.into_any_element()
     }

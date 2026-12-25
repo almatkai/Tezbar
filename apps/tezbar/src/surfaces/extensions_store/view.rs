@@ -124,7 +124,7 @@ impl StoreView {
         .role(Role::ListBoxOption)
         .aria_selected(selected)
         .h(px(48. * t.zoom))
-        .when(t.glass, |d| d.rounded(px(18. * t.zoom)))
+        .when(t.glass, |d| d.rounded(px(tokens::GLASS_ROW_RADIUS * t.zoom)))
         .w_full()
         .px(px(8. * t.zoom))
         .gap(px(10. * t.zoom))
@@ -771,7 +771,7 @@ impl Render for StoreView {
             .role(Role::TabList)
             .aria_label("Extension source")
             .flex()
-            .px(px(12.))
+            .px(px(if t.glass { tokens::GLASS_EDGE * t.zoom } else { 12. }))
             .py(px(6.))
             .child(tezbar_ui::liquid::tabs(
                 "store-source-tabs",
@@ -817,7 +817,7 @@ impl Render for StoreView {
             .w(relative(0.34))
             .min_w(px(160. * t.zoom))
             .min_h_0()
-            .px(px(2.));
+            .when(!t.glass, |d| d.px(px(2.)));
         if self.catalog.loading {
             list = list.child(
                 div()
@@ -844,19 +844,29 @@ impl Render for StoreView {
                     .child("No matching extensions"),
             );
         }
-        list = list.child(
+        let items =
             uniform_list(
                 "extension-store-items",
                 self.rows.len(),
                 cx.processor(move |v, range: std::ops::Range<usize>, w, cx| {
                     v.schedule_visible_range(range.clone(), w, cx);
                     v.schedule_row_icons(range.clone(), w, cx);
-                    range.map(|i| v.row(i, t, cx)).collect()
+                    range
+                        .map(|i| v.row(i, t, cx))
+                        .collect()
                 }),
             )
             .track_scroll(&self.scroll.clone())
-            .flex_1(),
-        );
+            .flex_1();
+        list = list.child(if t.glass {
+            let past = px(tezbar_ui::roll::hidden(t));
+            let scroll = tezbar_ui::roll::Scroll::Uniform(self.scroll.clone(), self.rows.len());
+            tezbar_ui::roll::rolled(scroll, t, items.pt(past).pb(past))
+                .mb(px(-tokens::GLASS_GAP * t.zoom))
+                .into_any_element()
+        } else {
+            items.into_any_element()
+        });
         if self.catalog.loading_more {
             list = list.child(
                 div()
@@ -915,6 +925,7 @@ impl Render for StoreView {
                     .min_h_0()
                     .gap(px(12.))
                     .p(px(8.))
+                    .when(t.glass, |d| d.px(px(tokens::GLASS_EDGE * t.zoom)).pb_0())
                     .child(list)
                     .child(
                         div()

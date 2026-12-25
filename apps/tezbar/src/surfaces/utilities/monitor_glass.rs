@@ -309,7 +309,7 @@ pub(super) fn heading(title: &'static str, t: Tokens) -> Div {
                 svg()
                     .data(icon.as_bytes())
                     .size(px(12. * t.zoom))
-                    .text_color(icons::disc_ink(color, t.light)),
+                    .text_color(icons::disc_ink()),
             ),
         )
         .child(

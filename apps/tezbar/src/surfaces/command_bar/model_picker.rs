@@ -136,6 +136,8 @@ impl Launcher {
             .flex_col()
             .gap(px(2. * t.zoom))
             .p(px(6. * t.zoom))
+            // In line with the search field above.
+            .when(t.glass, |d| d.pl(px(tokens::GLASS_EDGE * t.zoom)).pt_0().w(px(204. * t.zoom)))
             .overflow_y_scroll()
             .children(
                 self.model_providers
@@ -352,6 +354,7 @@ impl Launcher {
             .flex()
             .flex_col()
             .p(px(6. * t.zoom))
+            .when(t.glass, |d| d.pr(px(tokens::GLASS_EDGE * t.zoom)).pt_0())
             .child(
                 div()
                     .flex()
@@ -359,7 +362,7 @@ impl Launcher {
                     .items_center()
                     .gap(px(12. * t.zoom))
                     .pl(px(if t.glass { 8. } else { 12. } * t.zoom))
-                    .pr(px(6. * t.zoom))
+                    .pr(px(if t.glass { 0. } else { 6. } * t.zoom))
                     .pt(px(4. * t.zoom))
                     .pb(px(8. * t.zoom))
                     .when(t.glass, |d| {

@@ -274,8 +274,8 @@ impl Owner {
                 apply_theme(theme, cx);
                 self.m7_save_ui(id, SettingsEffect::Theme(theme), cx)
             }
-            SettingsEffect::Look(look) => {
-                self.m7_save_ui(id, SettingsEffect::Look(look), cx);
+            effect @ (SettingsEffect::Look(_) | SettingsEffect::Clarity(_)) => {
+                self.m7_save_ui(id, effect, cx);
                 self.apply_look(cx)
             }
             effect @ (SettingsEffect::RememberTab(_)

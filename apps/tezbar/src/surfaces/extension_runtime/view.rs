@@ -402,7 +402,7 @@ impl RuntimeView {
             .h(px(tokens::ROW * t.zoom))
             .px(px(10.))
             .when(t.glass, |d| d.text_size(px(13. * t.zoom)))
-            .rounded(px(if t.glass { 18. } else { tokens::ROW_RADIUS }))
+            .rounded(px(if t.glass { tokens::GLASS_ROW_RADIUS } else { tokens::ROW_RADIUS }))
             .map(|d| tezbar_ui::glass::highlight(d, selected, row.id.clone(), t))
             .when(t.glass && !selected, |d| d.hover(|d| d.bg(t.hover)))
             .flex()
@@ -2446,6 +2446,7 @@ impl Render for RuntimeView {
                         .flex_1()
                         .min_h_0()
                         .p(px(8. * t.zoom))
+                        .when(t.glass, |d| d.px(px(tokens::GLASS_EDGE * t.zoom)).py_0())
                         .gap(px(8. * t.zoom));
                     if count == 0 {
                         let mut all = vec![];
@@ -2487,7 +2488,7 @@ impl Render for RuntimeView {
                             ), t));
                         }
                     } else {
-                        body = body.child(
+                        let list =
                             uniform_list(
                                 "extension-items",
                                 count,
@@ -2513,8 +2514,17 @@ impl Render for RuntimeView {
                                 }),
                             )
                             .track_scroll(&self.list_scroll.clone())
-                            .flex_1(),
-                        );
+                            .flex_1();
+                        body = body.child(if t.glass {
+                            let past = px(tezbar_ui::roll::hidden(t));
+                            let scroll =
+                                tezbar_ui::roll::Scroll::Uniform(self.list_scroll.clone(), count);
+                            tezbar_ui::roll::rolled(scroll, t, list.pt(past).pb(past))
+                                .my(px(-tokens::GLASS_GAP * t.zoom))
+                                .into_any_element()
+                        } else {
+                            list.into_any_element()
+                        });
                     }
                     if root.props.get("isShowingDetail") == Some(&json!(true)) {
                         if let Some(row) = self.rows.iter().find(|r| {
@@ -2669,8 +2679,8 @@ impl Render for RuntimeView {
                 d.child(
                     div()
                         .absolute()
-                        .right(px(12.))
-                        .bottom(px(t.footer_space() + 8.))
+                        .right(px(if t.glass { tokens::GLASS_EDGE * t.zoom } else { 12. }))
+                        .bottom(px(if t.glass { t.footer_space() * t.zoom } else { t.footer_space() + 8. }))
                         .child(self.actions(t, cx)),
                 )
             })

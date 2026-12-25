@@ -26,7 +26,7 @@ use tezbar_ui_model::{
         self, DeviceEffect, DevicePhase, DeviceSignIn, Edit, ProviderDraft,
         contributions::{Action as ContributionAction, Contributions},
     },
-    ui_state::{Look, Theme, UiState},
+    ui_state::{Clarity, Look, Theme, UiState},
 };
 pub type Reply = Result<Value, String>;
 pub type SettingsFuture = std::pin::Pin<Box<dyn std::future::Future<Output = Reply> + Send>>;
@@ -89,6 +89,7 @@ pub enum SettingsEffect {
     RetryPersistence,
     Theme(Theme),
     Look(Look),
+    Clarity(Clarity),
     RememberTab(String),
     Currency(Option<String>),
     AutoUpdate(bool),
@@ -182,6 +183,7 @@ pub enum Action {
     Save,
     Theme(Theme),
     Look(Look),
+    Clarity(Clarity),
     Currency,
     AutoUpdate(bool),
     Update(UpdateAction),
@@ -1944,6 +1946,10 @@ impl SettingsContent {
             Action::Look(look) => {
                 self.state.look = look;
                 cx.emit(SettingsEffect::Look(look));
+            }
+            Action::Clarity(clarity) => {
+                self.state.clarity = clarity;
+                cx.emit(SettingsEffect::Clarity(clarity));
             }
             Action::Currency => {
                 let c = self.value("currency").trim().to_uppercase();

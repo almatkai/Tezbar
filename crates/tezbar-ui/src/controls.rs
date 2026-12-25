@@ -136,12 +136,12 @@ pub fn bodied(d: Stateful<Div>, tone: ButtonTone, t: Tokens) -> Stateful<Div> {
         .child(liquid::body(skin, true, 0., t.zoom))
 }
 /// How far the last button of a header or a footer reaches into its padding on glass: there it
-/// ends as far from the end of the capsule as from its top.
+/// ends as far from the end of the capsule as from its top; in a footer, right at its end.
 pub fn header_end(t: Tokens) -> Pixels {
-    px(if t.glass { -8. } else { 0. } * t.zoom)
+    px(if t.glass { -5. } else { 0. } * t.zoom)
 }
 pub fn footer_end(t: Tokens) -> Pixels {
-    px(if t.glass { -12. } else { 0. } * t.zoom)
+    px(if t.glass { -14. } else { 0. } * t.zoom)
 }
 /// A line of a menu. On glass the chosen one is a step lighter, not a coloured button.
 pub fn menu_item(
@@ -183,11 +183,13 @@ pub fn keycap(label: impl Into<SharedString>, t: Tokens) -> Div {
 }
 /// Keep an existing Back action's listeners and accessibility while showing a compact chevron.
 pub fn back_button(control: Stateful<Div>, t: Tokens) -> Liquid {
+    // On glass a circle as far from the start of the bar as from its top.
+    let (edge, start, glyph) = if t.glass { (34., -8., 18.) } else { (24., -4., 14.) };
     let button = control
         .aria_label("Back")
         .text_size(px(0.))
-        .size(px(24. * t.zoom))
-        .ml(px(-4. * t.zoom))
+        .size(px(edge * t.zoom))
+        .ml(px(start * t.zoom))
         .mr(px(-6. * t.zoom))
         .p_0()
         .flex()
@@ -200,7 +202,7 @@ pub fn back_button(control: Stateful<Div>, t: Tokens) -> Liquid {
         .bg(transparent_black())
         .cursor_pointer()
         .child(svg().data(b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"black\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m15 18-6-6 6-6\"/></svg>" as &[u8])
-            .size(px(14. * t.zoom)).text_color(t.text2));
+            .size(px(glyph * t.zoom)).text_color(t.text2));
     let radius = t.capsule(7.);
     let drops = vec![liquid::drop(true, button)];
     liquid::liquid("back-liquid", Skin::ghost(t), radius, 0., t.zoom, drops).still(!t.glass)
@@ -312,14 +314,16 @@ pub fn header(t: Tokens) -> Div {
     if !t.glass {
         return header;
     }
-    // A capsule of its own, apart from the sheet below it.
+    // A capsule that floats on the sheet.
     header
         .relative()
         .h(px(tokens::GLASS_HEADER * t.zoom))
+        .mt(px(tokens::GLASS_EDGE * t.zoom))
+        .mx(px(tokens::GLASS_EDGE * t.zoom))
         .mb(px(tokens::GLASS_GAP * t.zoom))
         .px(px(16. * t.zoom))
         .border_b_0()
-        .child(glass::mark_bar())
+        .child(under("header-body", Skin::field(t), t))
 }
 pub fn footer(t: Tokens) -> Div {
     let footer = div()
@@ -348,8 +352,19 @@ pub fn footer(t: Tokens) -> Div {
         .relative()
         .h(px(tokens::GLASS_FOOTER * t.zoom))
         .mt(px(tokens::GLASS_GAP * t.zoom))
-        .px(px(16. * t.zoom))
-        .child(glass::mark_foot())
+        .mx(px(tokens::GLASS_EDGE * t.zoom))
+        .mb(px(tokens::GLASS_EDGE * t.zoom))
+        .px(px(14. * t.zoom))
+}
+/// A body of glass that fills its parent and does not answer to the pointer.
+pub fn under(id: &'static str, skin: Skin, t: Tokens) -> impl IntoElement {
+    div()
+        .id(id)
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .child(liquid::body(skin, false, 0., t.zoom))
 }
 pub fn popover(
     id: impl Into<ElementId>,
@@ -370,8 +385,8 @@ pub fn popover(
 /// Corners of whatever floats over the content, and its padding: rows in it are concentric.
 pub const RAISED_RADIUS: f32 = 20.;
 pub const RAISED_PADDING: f32 = 5.;
-/// The solid form of glass, for menus and dialogs. They float over text, which must not show
-/// through, so only their edges and their shadow are those of glass. Off glass: as given.
+/// Menus and dialogs: a second sheet of glass over the first. They float over text, which must not
+/// show through, so they cut it out and the window puts the glass there. Off glass: as given.
 pub fn raised(d: Stateful<Div>, t: Tokens) -> Stateful<Div> {
     if !t.glass {
         return d;
@@ -391,14 +406,14 @@ pub fn raised(d: Stateful<Div>, t: Tokens) -> Stateful<Div> {
     d.rounded(px(RAISED_RADIUS * t.zoom))
         .p(px(RAISED_PADDING * t.zoom))
         .border_0()
-        .bg(t.popover_solid)
+        .bg(glass::HOLE)
         .shadow(vec![
             shadow(10., 16., -4., black().opacity(cast), false),
             shadow(0., 0., 0.5, black().opacity(line), false),
             shadow(0.5, 0., 0.5, white().opacity(rim), true),
         ])
         .occlude()
-        .child(glass::mark_cover())
+        .child(glass::mark_cover(t))
 }
 /// Several buttons side by side: on glass they are one liquid and flow together.
 pub fn group(

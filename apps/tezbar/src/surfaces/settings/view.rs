@@ -99,6 +99,7 @@ impl SettingsContent {
             }
             Action::Theme(theme) => self.state.theme == *theme,
             Action::Look(look) => self.state.look == *look,
+            Action::Clarity(clarity) => self.state.clarity == *clarity,
             Action::UpdateChannel(channel) => self.update_channel == *channel,
             Action::Knowledge(knowledge::Operation::Depth(depth)) => self
                 .knowledge

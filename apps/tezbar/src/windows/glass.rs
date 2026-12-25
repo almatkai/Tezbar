@@ -1,8 +1,9 @@
 //! Liquid Glass for the launcher window (macOS 26+).
 //!
-//! AppKit draws the glass, GPUI draws the content. Three `NSGlassEffectView`s (search bar,
-//! results and footer) lie in a transparent window attached *below* the launcher and refract the
-//! desktop. That window is larger than the launcher: the shadow of the glass needs the room.
+//! AppKit draws the glass, GPUI draws the content. One `NSGlassEffectView`, the sheet, lies in
+//! a transparent window attached *below* the launcher and refracts the desktop; the controls that
+//! float on it are painted by GPUI. That window is larger than the launcher: the shadow of the
+//! glass needs the room.
 //! The selection is a plain highlight at rest, so its row reads crisply; while it travels, a
 //! lens *above* the Metal view fades in and bends the text and icons it passes over.
 //!
@@ -11,6 +12,7 @@
 //! `Motion` holds every animated value and knows nothing about AppKit. Other platforms and
 //! older macOS versions get `None` from [`Glass::install`] and keep the regular sheet.
 use std::time::Instant;
+use tezbar_ui_model::ui_state::Clarity;
 
 /// Window points, origin at the top left (GPUI's convention).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -39,23 +41,38 @@ pub struct Lens {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Layout {
     pub size: (f64, f64),
-    /// `None`: one sheet fills the window (Terminal, AI Chat, extensions…).
-    pub bar: Option<Rect>,
     pub body: Rect,
-    pub foot: Option<Rect>,
     pub lens: Option<Lens>,
-    /// The lens is clipped here, so it slides under neither the search bar nor the footer.
+    /// The lens is clipped here, so it slides under none of the controls.
     pub viewport: Rect,
-    /// Something floats over the content. The lens above it may not bend that.
-    pub covered: bool,
+    /// The menus and dialogs over the content. The lens above them may not bend them.
+    pub panes: Vec<Pane>,
     pub light: bool,
+    pub optics: Optics,
+}
+/// A second sheet of glass over the first.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Pane {
+    pub rect: Rect,
+    pub radius: f64,
+}
+/// What the sheet does to the picture behind it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Optics {
+    /// Strongly bent along the edges, and as sharp as was chosen.
+    Clear(Clarity),
+    /// Blurred, and bent a little less.
+    Frosted,
+}
+impl Default for Optics {
+    fn default() -> Self {
+        Self::Clear(Clarity::default())
+    }
 }
 /// What is on screen right now.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Frame {
-    pub bar: Option<Rect>,
     pub body: Rect,
-    pub foot: Option<Rect>,
     pub lens: Option<Rect>,
     pub lens_alpha: f64,
     /// How much of the lens lies above the content: 0 at rest, 1 in full flight.
@@ -65,10 +82,6 @@ pub struct Frame {
     pub content_shift: f64,
     /// Keep the content inside glass that is still growing.
     pub clipped: bool,
-    /// The part of the results that shows its content while `clipped`.
-    pub shown: Rect,
-    /// Glass closer together than this flows into one shape.
-    pub merge: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -113,11 +126,6 @@ impl Shape {
             s.x += b - a;
         }
     }
-    /// A drop of height `h` hanging inside the bottom edge, moving along with it.
-    fn drip(&self, h: f64) -> Self {
-        let [l, r, _, b] = self.0;
-        Self([l, r, Spring { x: b.x - h, ..b }, b])
-    }
     fn rect(&self) -> Rect {
         let [l, r, t, b] = self.0.map(|s| s.x);
         Rect {
@@ -153,8 +161,8 @@ impl Shape {
     }
 }
 
-/// Merge distance while the shapes pour out of one bead.
-const POUR: f64 = 56.;
+/// The bead that the sheet pours out of.
+const BEAD: f64 = 52.;
 /// How long one screen takes to make way for another.
 const TURN: f64 = 0.30;
 /// How long the highlight of the chosen row takes to become the new screen.
@@ -178,12 +186,9 @@ pub struct Motion {
     laid_out: bool,
     /// Seconds since the window appeared; `None` once the opening is over.
     opening: Option<f64>,
-    bar: Shape,
     body: Shape,
-    foot: Shape,
     lens: Shape,
     lens_alpha: f64,
-    merge: f64,
     reduced: bool,
     turn: Option<Turn>,
 }
@@ -240,23 +245,12 @@ impl Motion {
         }
     }
     fn seed(&self) -> Rect {
-        let h = self.layout.bar.map_or(52., |b| b.h);
         Rect {
-            x: self.layout.size.0 / 2. - h / 2.,
+            x: self.layout.size.0 / 2. - BEAD / 2.,
             y: 0.,
-            w: h,
-            h,
+            w: BEAD,
+            h: BEAD,
         }
-    }
-    /// Resting merge distance: just under the smallest gap, so the pieces stay apart.
-    fn apart(&self) -> f64 {
-        let Layout {
-            bar, body, foot, ..
-        } = &self.layout;
-        let above = bar.map(|b| body.y - b.y - b.h);
-        let below = foot.map(|f| f.y - body.y - body.h);
-        let gap = above.into_iter().chain(below).reduce(f64::min);
-        gap.map_or(0., |gap| (gap - 1.).max(0.))
     }
     pub fn open(&mut self, reduced: bool) {
         self.reduced = reduced;
@@ -267,16 +261,11 @@ impl Motion {
             return;
         }
         self.opening = Some(0.);
-        self.merge = POUR;
-        self.bar = Shape::at(self.seed());
         self.body = Shape::at(self.seed());
     }
     fn settle(&mut self) {
         self.opening = None;
-        self.bar = Shape::at(self.layout.bar.unwrap_or(self.layout.body));
         self.body = Shape::at(self.layout.body);
-        self.foot = Shape::at(self.layout.foot.unwrap_or(self.layout.body));
-        self.merge = self.apart();
     }
     pub fn set(&mut self, next: Layout) {
         let old = std::mem::replace(&mut self.layout, next);
@@ -285,15 +274,10 @@ impl Motion {
         if resized {
             // A live resize must track the pointer; a fresh opening starts from the new middle.
             if self.opening.is_some_and(|t| t < 0.05) {
-                self.bar = Shape::at(self.seed());
                 self.body = Shape::at(self.seed());
             } else {
                 self.settle();
             }
-        } else if self.layout.bar.is_some() && old.bar.is_none() && self.opening.is_none() {
-            // Back from a full sheet: the bar splits off the top of it.
-            self.bar = Shape::at(self.layout.bar.unwrap());
-            self.foot = self.body.drip(self.layout.foot.map_or(0., |f| f.h));
         }
         // Another list altogether: its lens appears in place instead of flying across.
         let moved =
@@ -341,30 +325,8 @@ impl Motion {
         } else {
             (0.30, 0.10)
         };
-        if started(0.02)
-            && let Some(bar) = layout.bar
-        {
-            busy |= self.bar.step(bar, 0.34, 0.20, dt);
-        }
-        if started(if layout.bar.is_some() { 0.09 } else { 0.02 }) {
+        if started(0.02) {
             busy |= self.body.step(layout.body, duration, bounce, dt);
-        }
-        if let Some(foot) = layout.foot {
-            // Rides down inside the results, then drops off their lower edge.
-            if started(0.20) {
-                busy |= self.foot.step(foot, 0.32, 0.20, dt);
-            } else {
-                self.foot = self.body.drip(foot.h.min(self.body.rect().h));
-            }
-        }
-        let merge = self.apart();
-        if started(0.28) {
-            self.merge = ease(self.merge, merge, 14.);
-            if (self.merge - merge).abs() < 0.3 {
-                self.merge = merge;
-            } else {
-                busy = true;
-            }
         }
         let flying = layout
             .lens
@@ -412,9 +374,7 @@ impl Motion {
             _ => -SLIDE,
         };
         Frame {
-            bar: self.layout.bar.map(|_| self.bar.rect()),
             body: self.body.rect(),
-            foot: self.layout.foot.map(|_| self.foot.rect()),
             lens: match blooming {
                 Some(turn) => Some(turn.bloom.rect()),
                 None => (self.lens_alpha > 0.).then(|| self.lens.rect()),
@@ -428,15 +388,11 @@ impl Motion {
                 .layout
                 .lens
                 .as_ref()
-                .filter(|_| !self.layout.covered && self.turn.is_none())
+                .filter(|_| self.layout.panes.is_empty() && self.turn.is_none())
                 .map_or(0., |lens| {
                     ((self.lens.rect().h - lens.rect.h - 4.) / 18.).clamp(0., 1.)
                 }),
             clipped: self.opening.is_some() || self.turn.is_some(),
-            shown: match &self.turn {
-                Some(turn) if turn.forward => turn.bloom.rect(),
-                _ => self.body.rect(),
-            },
             // Readable within ~0.15 s: typing never waits for the glass.
             content_alpha: match (&self.turn, self.opening) {
                 (Some(turn), _) => (turn.t / 0.16).clamp(0., 1.),
@@ -448,7 +404,6 @@ impl Motion {
             } else {
                 0.
             },
-            merge: self.merge,
         }
     }
 }
@@ -530,14 +485,14 @@ impl Glass {
         self.scene.apply(
             self.motion.frame(),
             self.motion.viewport(),
-            self.motion.layout.light,
+            &self.motion.layout,
         );
     }
 }
 
 #[cfg(not(target_os = "macos"))]
 mod native {
-    use super::{Frame, Rect};
+    use super::{Frame, Layout, Rect};
     pub enum Scene {}
     pub fn available() -> bool {
         false
@@ -552,7 +507,7 @@ mod native {
         pub fn has_lens(&self) -> bool {
             match *self {}
         }
-        pub fn apply(&mut self, _: Frame, _: Rect, _: bool) {
+        pub fn apply(&mut self, _: Frame, _: Rect, _: &Layout) {
             match *self {}
         }
     }
@@ -560,7 +515,7 @@ mod native {
 
 #[cfg(target_os = "macos")]
 mod native {
-    use super::{Frame, Rect, corners};
+    use super::{Clarity, Frame, Layout, Optics, Pane, Rect, corners};
     use objc2::{
         class,
         encode::{Encoding, RefEncode},
@@ -572,9 +527,8 @@ mod native {
     use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-    const BODY_RADIUS: f64 = 24.;
-    /// Concentric with the results: their radius less the inset of a row.
-    const LENS_RADIUS: f64 = 18.;
+    const BODY_RADIUS: f64 = tezbar_ui::tokens::GLASS_RADIUS as f64;
+    const LENS_RADIUS: f64 = tezbar_ui::tokens::GLASS_ROW_RADIUS as f64;
     /// Room for the shadow around the launcher.
     const MARGIN: f64 = 72.;
     /// `NSGlassEffectView`'s public styles both blur what is behind them. This AppKit-internal
@@ -595,18 +549,252 @@ mod native {
         metal: Object,
         window: Object,
         underlay: Object,
-        container: Object,
-        bar: Object,
+        /// AppKit's own glass, for want of `sheet`.
         body: Object,
-        foot: Object,
-        /// One layer each for the search bar, results and footer, see `Frame::clipped`.
-        mask: [Object; 4],
+        sheet: Option<Sheet>,
+        /// One for every pane there has been at a time.
+        panes: Vec<Sheet>,
+        /// See `Frame::clipped`.
+        mask: Object,
         lens: Option<Lens>,
-        shown: Option<(Frame, Rect, NSSize)>,
-        light: Option<bool>,
+        shown: Option<(Frame, Rect, NSSize, Vec<Pane>)>,
+        theme: Option<(bool, Optics)>,
         /// What the launcher window looked like before: its shadow and its title bar views.
         shadow: Bool,
         titlebar: Vec<Object>,
+    }
+    /// Glass put together from the layers that AppKit's own is made of. That one offers no say in how
+    /// strongly it bends or how much it blurs. All of it is AppKit-internal and probed at runtime.
+    struct Sheet {
+        view: Object,
+        backdrop: Object,
+        scrim: Object,
+        /// The layers as large as the view, and those with its corners.
+        layers: Vec<Object>,
+        round: Vec<Object>,
+    }
+    struct Recipe {
+        /// How far the picture is moved at the very edge, and how far in from there it still is.
+        bend: f64,
+        depth: f64,
+        blur: f64,
+        /// Texels per point of the picture behind.
+        scale: f64,
+        /// How much black or white keeps the text readable.
+        dark: f64,
+        light: f64,
+    }
+    /// The more of the picture gets through, the more there is to see of it being bent.
+    const fn clear(clarity: Clarity) -> Recipe {
+        let (bend, depth, blur, dark, light) = match clarity {
+            Clarity::Tinted => (130., 48., 4., 0.78, 0.84),
+            Clarity::Soft => (150., 52., 3., 0.64, 0.74),
+            Clarity::Balanced => (175., 58., 2., 0.5, 0.65),
+            Clarity::Clear => (200., 64., 0.9, 0.42, 0.58),
+            Clarity::Crystal => (220., 70., 0., 0.32, 0.52),
+        };
+        Recipe {
+            bend,
+            depth,
+            blur,
+            scale: 1.,
+            dark,
+            light,
+        }
+    }
+    const FROSTED: Recipe = Recipe {
+        bend: 140.,
+        depth: 50.,
+        blur: 5.,
+        scale: 1.,
+        dark: 0.34,
+        light: 0.56,
+    };
+    const PANE: Recipe = Recipe {
+        bend: 60.,
+        depth: 22.,
+        blur: 7.,
+        scale: 1.,
+        dark: 0.34,
+        light: 0.5,
+    };
+    unsafe fn new(class: &AnyClass) -> Option<Object> {
+        unsafe {
+            let object: *mut AnyObject = msg_send![class, new];
+            Retained::from_raw(object)
+        }
+    }
+    unsafe fn number(value: f64) -> *mut AnyObject {
+        unsafe { msg_send![class!(NSNumber), numberWithDouble: value] }
+    }
+    /// `false` if there is no such property: setting it anyway would throw.
+    unsafe fn set(object: &AnyObject, key: &std::ffi::CStr, value: *const AnyObject) -> bool {
+        unsafe {
+            let found = objc2::ffi::class_getProperty(object.class(), key.as_ptr());
+            if !found.is_null() {
+                let key = NSString::from_str(&key.to_string_lossy());
+                let _: () = msg_send![object, setValue: value, forKey: &*key];
+            }
+            !found.is_null()
+        }
+    }
+    impl Sheet {
+        fn new() -> Option<Self> {
+            let class = |name| AnyClass::get(name);
+            unsafe {
+                let reduced: Bool = {
+                    let workspace: *mut AnyObject =
+                        msg_send![class!(NSWorkspace), sharedWorkspace];
+                    msg_send![workspace, accessibilityDisplayShouldReduceTransparency]
+                };
+                if reduced.as_bool() || Self::filter(&FROSTED).is_none() {
+                    return None;
+                }
+                let (shape, element) = (class(c"CASDFLayer")?, class(c"CASDFElementLayer")?);
+                let backdrop = new(class(c"CABackdropLayer")?)?;
+                // The filter bends along the distances to the edge that this layer draws.
+                let distance = new(shape)?;
+                let edge = new(element)?;
+                let output = new(class(c"CASDFOutputEffect")?)?;
+                let _: () = msg_send![&*distance, setName: &*NSString::from_str("@0")];
+                let _: () = msg_send![&*distance, addSublayer: &*edge];
+                let _: () = msg_send![&*backdrop, addSublayer: &*distance];
+                let known = set(&output, c"minimum", number(-10000.))
+                    && set(&output, c"maximum", number(0.))
+                    && set(&distance, c"effect", &*output)
+                    && set(&backdrop, c"windowServerAware", number(1.));
+                if !known {
+                    return None;
+                }
+                let scrim = new(class!(CALayer))?;
+                let _: () = msg_send![&*scrim, setBorderWidth: 0.5f64];
+                let view = view(passthrough_class(), NSRect::ZERO)?;
+                let _: () = msg_send![&*view, setWantsLayer: Bool::YES];
+                let root: *mut AnyObject = msg_send![&*view, layer];
+                let _: () = msg_send![root, addSublayer: &*backdrop];
+                let _: () = msg_send![root, addSublayer: &*scrim];
+                let mut sheet = Self {
+                    view,
+                    layers: vec![backdrop.clone(), distance, edge.clone(), scrim.clone()],
+                    round: vec![edge, scrim.clone()],
+                    backdrop,
+                    scrim,
+                };
+                if let Some((rim, edge)) = Self::rim(shape, element) {
+                    let _: () = msg_send![root, addSublayer: &*rim];
+                    sheet.layers.extend([rim, edge.clone()]);
+                    sheet.round.push(edge);
+                }
+                Some(sheet)
+            }
+        }
+        /// The light caught by two opposite corners.
+        unsafe fn rim(shape: &AnyClass, element: &AnyClass) -> Option<(Object, Object)> {
+            use std::f64::consts::PI;
+            unsafe {
+                let light = new(AnyClass::get(c"CASDFKeyFillHighlightEffect")?)?;
+                let color = |alpha: f64| -> *const AnyObject {
+                    let color: *mut AnyObject =
+                        msg_send![class!(NSColor), colorWithWhite: 1f64, alpha: alpha];
+                    let color: *const CGColor = msg_send![color, CGColor];
+                    color.cast()
+                };
+                let known = set(&light, c"keyColor", color(0.8))
+                    && set(&light, c"fillColor", color(0.7))
+                    && [
+                        (c"keyHeight", 3.5),
+                        (c"fillHeight", 3.5),
+                        (c"keyAngle", -PI / 4.),
+                        (c"fillAngle", 3. * PI / 4.),
+                        (c"keySpread", 0.873),
+                        (c"fillSpread", 0.873),
+                        (c"keyAmount", 0.5),
+                        (c"fillAmount", 0.5),
+                        (c"curvature", 1.),
+                    ]
+                    .into_iter()
+                    .all(|(key, value)| set(&light, key, number(value)));
+                let (rim, edge) = (new(shape)?, new(element)?);
+                let _: () = msg_send![&*rim, addSublayer: &*edge];
+                (known && set(&rim, c"effect", &*light)).then_some((rim, edge))
+            }
+        }
+        unsafe fn filter(recipe: &Recipe) -> Option<Object> {
+            unsafe {
+                let class = AnyClass::get(c"CAFilter")?;
+                let name = NSString::from_str("glassBackground");
+                let filter: *mut AnyObject = msg_send![class, filterWithType: &*name];
+                let filter = Retained::retain(filter)?;
+                let known: *mut AnyObject = msg_send![&*filter, inputKeys];
+                let put = |key: &str, value: *const AnyObject| {
+                    let key = NSString::from_str(key);
+                    let there: Bool = msg_send![known, containsObject: &*key];
+                    if there.as_bool() {
+                        let _: () = msg_send![&*filter, setValue: value, forKey: &*key];
+                    }
+                    there.as_bool()
+                };
+                let source = NSString::from_str("@0");
+                let source: *const NSString = &*source;
+                let all = put("inputSourceSublayerName", source.cast())
+                    && [
+                        ("inputInnerRefractionAmount", -recipe.bend),
+                        ("inputInnerRefractionHeight", recipe.depth),
+                        ("inputBlurRadius", recipe.blur),
+                        ("inputBlurOpacity0", 1.),
+                        ("inputBlurOpacity1", 1.),
+                        ("inputBlurOpacity2", 1.),
+                        ("inputBlurOpacity3", 1.),
+                        ("inputBlurOpacity4", 1.),
+                        ("inputRefractionOpacity", 0.),
+                        ("inputFaceOpacity", 0.),
+                        ("inputBleedOpacity", 0.),
+                        ("inputShadowOpacity", 0.),
+                        ("inputClamp", 1.),
+                    ]
+                    .into_iter()
+                    .all(|(key, value)| put(key, number(value)));
+                all.then_some(filter)
+            }
+        }
+        unsafe fn cook(&self, recipe: &Recipe, light: bool) {
+            unsafe {
+                let _: () = msg_send![class!(CATransaction), begin];
+                let _: () = msg_send![class!(CATransaction), setDisableActions: Bool::YES];
+                if let Some(filter) = Self::filter(recipe) {
+                    let filters: *mut AnyObject =
+                        msg_send![class!(NSArray), arrayWithObject: &*filter];
+                    let _: () = msg_send![&*self.backdrop, setFilters: filters];
+                }
+                set(&self.backdrop, c"scale", number(recipe.scale));
+                let color = |white: f64, alpha: f64| -> *const CGColor {
+                    let color: *mut AnyObject =
+                        msg_send![class!(NSColor), colorWithWhite: white, alpha: alpha];
+                    msg_send![color, CGColor]
+                };
+                let (fill, line) = if light {
+                    (color(1., recipe.light), color(1., 0.7))
+                } else {
+                    (color(0., recipe.dark), color(1., 0.26))
+                };
+                let _: () = msg_send![&*self.scrim, setBackgroundColor: fill];
+                let _: () = msg_send![&*self.scrim, setBorderColor: line];
+                let _: () = msg_send![class!(CATransaction), commit];
+            }
+        }
+        /// Inside a transaction without actions.
+        unsafe fn place(&self, frame: NSRect, radius: f64) {
+            unsafe {
+                let _: () = msg_send![&*self.view, setFrame: frame];
+                let bounds = NSRect::new(NSPoint::new(0., 0.), frame.size);
+                for layer in &self.layers {
+                    let _: () = msg_send![&**layer, setFrame: bounds];
+                }
+                for layer in &self.round {
+                    let _: () = msg_send![&**layer, setCornerRadius: radius];
+                }
+            }
+        }
     }
     /// `under` and `over` are clipping views below and above the Metal view.
     struct Lens {
@@ -688,13 +876,11 @@ mod native {
     }
     pub fn available() -> bool {
         AnyClass::get(c"NSGlassEffectView").is_some()
-            && AnyClass::get(c"NSGlassEffectContainerView").is_some()
     }
     impl Scene {
         pub fn install(w: &gpui::Window) -> Option<Self> {
             objc2::MainThreadMarker::new()?;
             let glass = AnyClass::get(c"NSGlassEffectView")?;
-            let group = AnyClass::get(c"NSGlassEffectContainerView")?;
             let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(w).ok()?.as_raw()
             else {
                 return None;
@@ -707,36 +893,27 @@ mod native {
                 let window: *mut AnyObject = msg_send![&*content, window];
                 let window = Retained::retain(window)?;
                 let underlay = underlay(&window)?;
-                let container = view(group, bounds)?;
                 let holder = view(class!(NSView), bounds)?;
-                let bar = view(glass, bounds)?;
                 let body = view(glass, bounds)?;
-                let foot = view(glass, bounds)?;
-                for piece in [&body, &foot, &bar] {
-                    // Left to adapt, glass turns white over a white page, dark theme or not,
-                    // and takes our white text with it.
-                    let known: Bool =
-                        msg_send![&**piece, respondsToSelector: sel!(set_adaptiveAppearance:)];
-                    if known.as_bool() {
-                        let _: () = msg_send![&**piece, set_adaptiveAppearance: ADAPTIVE_OFF];
-                    }
-                    let _: () = msg_send![&*holder, addSubview: &**piece];
+                // Left to adapt, glass turns white over a white page, dark theme or not, and takes
+                // our white text with it.
+                let known: Bool =
+                    msg_send![&*body, respondsToSelector: sel!(set_adaptiveAppearance:)];
+                if known.as_bool() {
+                    let _: () = msg_send![&*body, set_adaptiveAppearance: ADAPTIVE_OFF];
                 }
-                let _: () = msg_send![&*container, setContentView: &*holder];
-                let _: () = msg_send![&*underlay, setContentView: &*container];
-                let layer = |color: bool| -> Option<Object> {
-                    let layer: *mut AnyObject = msg_send![class!(CALayer), layer];
-                    if color {
-                        let black: *mut AnyObject = msg_send![class!(NSColor), blackColor];
-                        let black: *const CGColor = msg_send![black, CGColor];
-                        let _: () = msg_send![layer, setBackgroundColor: black];
-                    }
-                    Retained::retain(layer)
-                };
-                let mask = [layer(false)?, layer(true)?, layer(true)?, layer(true)?];
-                for piece in &mask[1..] {
-                    let _: () = msg_send![&*mask[0], addSublayer: &**piece];
+                let _: () = msg_send![&*holder, addSubview: &*body];
+                let sheet = Sheet::new();
+                if let Some(sheet) = &sheet {
+                    let _: () = msg_send![&*body, setHidden: Bool::YES];
+                    let _: () = msg_send![&*holder, addSubview: &*sheet.view];
                 }
+                let _: () = msg_send![&*underlay, setContentView: &*holder];
+                let mask: *mut AnyObject = msg_send![class!(CALayer), layer];
+                let black: *mut AnyObject = msg_send![class!(NSColor), blackColor];
+                let black: *const CGColor = msg_send![black, CGColor];
+                let _: () = msg_send![mask, setBackgroundColor: black];
+                let mask = Retained::retain(mask)?;
                 // The window's own shadow and rim trace its full rectangle, not the glass in it.
                 let shadow: Bool = msg_send![&*window, hasShadow];
                 let _: () = msg_send![&*window, setHasShadow: false];
@@ -763,14 +940,13 @@ mod native {
                     metal,
                     window,
                     underlay,
-                    container,
-                    bar,
                     body,
-                    foot,
+                    sheet,
+                    panes: Vec::new(),
                     mask,
                     lens,
                     shown: None,
-                    light: None,
+                    theme: None,
                     shadow,
                     titlebar,
                 })
@@ -784,6 +960,9 @@ mod native {
                 if let Some(lens) = &self.lens {
                     let _: () = msg_send![&*lens.under, removeFromSuperview];
                     let _: () = msg_send![&*lens.over, removeFromSuperview];
+                }
+                for pane in &self.panes {
+                    let _: () = msg_send![&*pane.view, removeFromSuperview];
                 }
                 let _: () = msg_send![&*self.metal, setAlphaValue: 1f64];
                 let _: () = msg_send![&*self.metal, setFrameOrigin: NSPoint::new(0., 0.)];
@@ -836,11 +1015,21 @@ mod native {
         pub fn has_lens(&self) -> bool {
             self.lens.is_some()
         }
-        fn theme(&mut self, light: bool) {
-            if self.light.replace(light) == Some(light) {
+        fn theme(&mut self, light: bool, optics: Optics) {
+            if self.theme.replace((light, optics)) == Some((light, optics)) {
                 return;
             }
             unsafe {
+                if let Some(sheet) = &self.sheet {
+                    let recipe = match optics {
+                        Optics::Clear(clarity) => clear(clarity),
+                        Optics::Frosted => FROSTED,
+                    };
+                    sheet.cook(&recipe, light);
+                }
+                for pane in &self.panes {
+                    pane.cook(&PANE, light);
+                }
                 let name = NSString::from_str(if light {
                     "NSAppearanceNameAqua"
                 } else {
@@ -855,11 +1044,8 @@ mod native {
                 };
                 let tint: *mut AnyObject =
                     msg_send![class!(NSColor), colorWithWhite: white, alpha: alpha];
-                for piece in [&self.bar, &self.body, &self.foot] {
-                    let _: () = msg_send![&**piece, setTintColor: tint];
-                }
+                let _: () = msg_send![&*self.body, setTintColor: tint];
                 let _: () = msg_send![&*self.underlay, setAppearance: look];
-                let _: () = msg_send![&*self.container, setAppearance: look];
                 if let Some(lens) = &self.lens {
                     for piece in [&lens.under, &lens.over] {
                         let _: () = msg_send![&**piece, setAppearance: look];
@@ -894,15 +1080,30 @@ mod native {
                 }
             }
         }
-        pub fn apply(&mut self, frame: Frame, viewport: Rect, light: bool) {
-            self.theme(light);
+        /// Makes room for another menu: under the content, over the highlight of the chosen row.
+        fn add_pane(&mut self, light: bool) -> bool {
+            let Some(pane) = self.sheet.as_ref().and_then(|_| Sheet::new()) else {
+                return false;
+            };
+            unsafe {
+                pane.cook(&PANE, light);
+                // NSWindowBelow
+                let _: () = msg_send![&*self.content, addSubview: &*pane.view, positioned: -1isize, relativeTo: &*self.metal];
+            }
+            self.panes.push(pane);
+            true
+        }
+        pub fn apply(&mut self, frame: Frame, viewport: Rect, layout: &Layout) {
+            self.theme(layout.light, layout.optics);
+            while self.panes.len() < layout.panes.len() && self.add_pane(layout.light) {}
             unsafe {
                 self.attach();
                 let bounds: NSRect = msg_send![&*self.content, bounds];
-                if self.shown == Some((frame, viewport, bounds.size)) {
+                let now = Some((frame, viewport, bounds.size, layout.panes.clone()));
+                if self.shown == now {
                     return;
                 }
-                self.shown = Some((frame, viewport, bounds.size));
+                self.shown = now;
                 // AppKit's origin is at the bottom left.
                 let flip = |r: Rect, height: f64| {
                     NSRect::new(NSPoint::new(r.x, height - r.y - r.h), NSSize::new(r.w, r.h))
@@ -916,15 +1117,22 @@ mod native {
                 };
                 let _: () = msg_send![class!(CATransaction), begin];
                 let _: () = msg_send![class!(CATransaction), setDisableActions: Bool::YES];
-                let _: () = msg_send![&*self.container, setSpacing: frame.merge];
                 let _: () = msg_send![&*self.body, setFrame: glass(frame.body)];
                 let radius = BODY_RADIUS.min(frame.body.h / 2.).min(frame.body.w / 2.);
                 let _: () = msg_send![&*self.body, setCornerRadius: radius];
-                for (view, capsule) in [(&self.bar, frame.bar), (&self.foot, frame.foot)] {
-                    let _: () = msg_send![&**view, setHidden: Bool::new(capsule.is_none())];
-                    if let Some(rect) = capsule {
-                        let _: () = msg_send![&**view, setFrame: glass(rect)];
-                        let _: () = msg_send![&**view, setCornerRadius: rect.h.min(rect.w) / 2.];
+                if let Some(sheet) = &self.sheet {
+                    sheet.place(glass(frame.body), radius);
+                }
+                for (i, sheet) in self.panes.iter().enumerate() {
+                    let pane = layout.panes.get(i);
+                    let _: () = msg_send![&*sheet.view, setHidden: Bool::new(pane.is_none())];
+                    if let Some(pane) = pane {
+                        let rect = Rect {
+                            x: pane.rect.x + frame.content_shift,
+                            ..pane.rect
+                        };
+                        sheet.place(flip(rect, height), pane.radius);
+                        let _: () = msg_send![&*sheet.view, setAlphaValue: frame.content_alpha];
                     }
                 }
                 let _: () = msg_send![&*self.metal, setAlphaValue: frame.content_alpha];
@@ -932,22 +1140,15 @@ mod native {
                     msg_send![&*self.metal, setFrameOrigin: NSPoint::new(frame.content_shift, 0.)];
                 let layer: *mut AnyObject = msg_send![&*self.metal, layer];
                 let mask: *const AnyObject = if frame.clipped {
-                    let _: () = msg_send![&*self.mask[0], setFrame: bounds];
-                    for (piece, rect, round) in [
-                        (&self.mask[1], frame.bar.unwrap_or_default(), f64::MAX),
-                        (&self.mask[2], frame.shown, BODY_RADIUS),
-                        (&self.mask[3], frame.foot.unwrap_or_default(), f64::MAX),
-                    ] {
-                        // The glass stays where it is when the content slides.
-                        let rect = Rect {
-                            x: rect.x - frame.content_shift,
-                            ..rect
-                        };
-                        let _: () = msg_send![&**piece, setFrame: flip(rect, height)];
-                        let round = round.min(rect.h / 2.).min(rect.w / 2.);
-                        let _: () = msg_send![&**piece, setCornerRadius: round];
-                    }
-                    &*self.mask[0]
+                    // The glass stays where it is when the content slides.
+                    let rect = Rect {
+                        x: frame.body.x - frame.content_shift,
+                        ..frame.body
+                    };
+                    let _: () = msg_send![&*self.mask, setFrame: flip(rect, height)];
+                    let radius = BODY_RADIUS.min(rect.h / 2.).min(rect.w / 2.);
+                    let _: () = msg_send![&*self.mask, setCornerRadius: radius];
+                    &*self.mask
                 } else {
                     std::ptr::null()
                 };
@@ -973,6 +1174,9 @@ mod native {
                         }
                         for piece in [&view.fill, &view.moving] {
                             let _: () = msg_send![&**piece, setFrame: flip(local, viewport.h)];
+                            // A row that rolls away gets thinner than its corners.
+                            let radius = LENS_RADIUS.min(lens.h / 2.);
+                            let _: () = msg_send![&**piece, setCornerRadius: radius];
                         }
                         let _: () = msg_send![&*view.under, setAlphaValue: frame.lens_alpha];
                         let _: () =
@@ -988,23 +1192,11 @@ mod native {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const BAR: Rect = Rect {
+    const BODY: Rect = Rect {
         x: 0.,
         y: 0.,
         w: 760.,
-        h: 52.,
-    };
-    const BODY: Rect = Rect {
-        x: 0.,
-        y: 60.,
-        w: 760.,
-        h: 536.,
-    };
-    const FOOT: Rect = Rect {
-        x: 0.,
-        y: 604.,
-        w: 760.,
-        h: 36.,
+        h: 640.,
     };
     fn row(i: usize) -> Lens {
         Lens {
@@ -1020,13 +1212,12 @@ mod tests {
     fn layout(selected: usize) -> Layout {
         Layout {
             size: (760., 640.),
-            bar: Some(BAR),
             body: BODY,
-            foot: Some(FOOT),
             lens: Some(row(selected)),
             viewport: BODY,
-            covered: false,
+            panes: Vec::new(),
             light: false,
+            optics: Optics::default(),
         }
     }
     fn run(motion: &mut Motion) -> usize {
@@ -1040,15 +1231,14 @@ mod tests {
         motion
     }
     #[::core::prelude::v1::test]
-    fn opening_pours_from_one_bead_and_pinches_off() {
+    fn opening_pours_from_one_bead() {
         let mut motion = Motion::default();
         motion.set(layout(0));
         motion.open(false);
         let first = motion.frame();
-        assert_eq!(first.bar, Some(first.body));
         assert_eq!(
             (first.body.w, first.content_alpha, first.lens),
-            (52., 0., None)
+            (BEAD, 0., None)
         );
         for _ in 0..24 {
             motion.step(1. / 120.);
@@ -1058,15 +1248,10 @@ mod tests {
             1.,
             "content is up within 0.2 s"
         );
-        assert_eq!(motion.frame().merge, POUR, "still one body of liquid");
         assert!(run(&mut motion) < 120, "settles within about a second");
         let last = motion.frame();
-        assert_eq!(
-            (last.bar, last.body, last.foot),
-            (Some(BAR), BODY, Some(FOOT))
-        );
+        assert_eq!(last.body, BODY);
         assert_eq!((last.lens, last.lens_alpha), (Some(row(0).rect), 1.));
-        assert!(last.merge < BODY.y - BAR.h, "the pieces rest apart");
     }
     #[::core::prelude::v1::test]
     fn the_chosen_row_opens_up_into_a_screen_and_the_screen_shrinks_back_onto_it() {
@@ -1079,13 +1264,16 @@ mod tests {
         motion.set(screen.clone());
         let first = motion.frame();
         assert_eq!((first.content_alpha, first.content_shift), (0., SLIDE));
-        assert_eq!((first.lens, first.shown), (Some(row(0).rect), row(0).rect));
-        let mut height = first.shown.h;
+        assert_eq!(first.lens, Some(row(0).rect));
+        let mut height = row(0).rect.h;
         for _ in 0..20 {
             motion.step(1. / 120.);
             let frame = motion.frame();
-            assert!(frame.shown.h > height && frame.bend == 0., "{frame:?}");
-            height = frame.shown.h;
+            let grown = frame.lens.unwrap().h;
+            assert!(grown > height && frame.bend == 0., "{frame:?}");
+            // Its footer is whole from the first moment, however far the highlight has come.
+            assert!(frame.body.h > BODY.h - 12., "{frame:?}");
+            height = grown;
         }
         assert_eq!(motion.frame().content_alpha, 1., "readable at once");
         assert!(run(&mut motion) < 100, "over within a second");
@@ -1126,9 +1314,9 @@ mod tests {
         motion.turn(true);
         motion.set(layout(1));
         motion.step(1. / 60.);
-        let there = motion.frame().shown;
+        let there = motion.frame().lens;
         motion.turn(true);
-        assert_eq!(motion.frame().shown, there);
+        assert_eq!(motion.frame().lens, there);
     }
     #[::core::prelude::v1::test]
     fn the_lens_is_clipped_only_in_the_corners_its_list_reaches() {
@@ -1145,7 +1333,7 @@ mod tests {
             x: 10.,
             y: 100.,
             w: 250.,
-            h: 488.,
+            h: 532.,
         };
         assert_eq!(corners(below, BODY, 24.), (1, 14.));
     }
@@ -1181,47 +1369,9 @@ mod tests {
             motion.step(1. / 120.);
         }
         assert!(motion.frame().bend > 0.);
-        next.covered = true;
+        next.panes = vec![Pane::default()];
         motion.set(next);
         assert_eq!(motion.frame().bend, 0.);
-    }
-    #[::core::prelude::v1::test]
-    fn footer_drips_off_the_results() {
-        let mut motion = Motion::default();
-        motion.set(layout(0));
-        motion.open(false);
-        let bottom = |r: Rect| r.y + r.h;
-        for _ in 0..23 {
-            motion.step(1. / 120.);
-            let frame = motion.frame();
-            let foot = frame.foot.unwrap();
-            assert!(
-                (bottom(foot) - bottom(frame.body)).abs() < 1. && foot.y >= frame.body.y - 1.,
-                "hidden inside the results until it drops: {frame:?}"
-            );
-        }
-        run(&mut motion);
-        assert_eq!(motion.frame().foot, Some(FOOT));
-        // Back from a full sheet it lets go of the sheet's lower edge.
-        motion.set(Layout {
-            bar: None,
-            body: Rect {
-                y: 0.,
-                h: 640.,
-                ..BODY
-            },
-            foot: None,
-            lens: None,
-            ..layout(0)
-        });
-        run(&mut motion);
-        motion.set(layout(0));
-        assert_eq!(motion.frame().foot, Some(FOOT));
-        run(&mut motion);
-        assert_eq!(
-            (motion.frame().body, motion.frame().foot),
-            (BODY, Some(FOOT))
-        );
     }
     #[::core::prelude::v1::test]
     fn lens_stretches_towards_a_new_selection_and_settles_on_it() {
@@ -1252,26 +1402,7 @@ mod tests {
         assert_eq!(motion.frame().body, resized.body);
     }
     #[::core::prelude::v1::test]
-    fn full_sheet_surfaces_and_reduced_motion() {
-        let mut motion = opened();
-        let sheet = Rect {
-            x: 0.,
-            y: 0.,
-            w: 760.,
-            h: 640.,
-        };
-        motion.set(Layout {
-            bar: None,
-            body: sheet,
-            foot: None,
-            lens: None,
-            ..layout(0)
-        });
-        run(&mut motion);
-        assert_eq!(
-            (motion.frame().bar, motion.frame().body, motion.frame().lens),
-            (None, sheet, None)
-        );
+    fn reduced_motion_is_there_at_once() {
         let mut still = Motion::default();
         still.open(true);
         still.set(layout(2));

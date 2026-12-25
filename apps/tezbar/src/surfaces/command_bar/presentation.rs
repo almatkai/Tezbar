@@ -375,6 +375,9 @@ pub enum RowAction {
     QuickLook,
     Pin,
     DeleteTimer,
+    /// What a shortcut does.
+    Key(&'static str),
+    TerminalSettings,
 }
 pub fn menu(row: &Row) -> Vec<(&'static str, RowAction)> {
     let primary = match row.action {

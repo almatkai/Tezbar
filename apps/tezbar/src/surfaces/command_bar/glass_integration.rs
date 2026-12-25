@@ -1,6 +1,6 @@
 //! Feeds the painted geometry of this frame to the window's Liquid Glass.
 use super::*;
-use crate::windows::glass::{Glass, Layout, Lens};
+use crate::windows::glass::{Glass, Layout, Lens, Optics, Pane};
 use tezbar_ui::glass::{Chrome, set_lens, take_chrome};
 use tezbar_ui_model::{extensions::runtime::NodeKind, router::Surface};
 pub(super) struct Integration {
@@ -41,8 +41,10 @@ impl Integration {
 impl Launcher {
     /// Puts the glass on or takes it off, as the saved preference says.
     pub(crate) fn apply_look(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let wanted = self.state.look == Look::Glass;
+        let wanted = self.state.look != Look::Classic;
         if wanted == self.glass.is_some() {
+            // The next frame changes the glass itself.
+            cx.notify();
             return;
         }
         match self.glass.take() {
@@ -56,6 +58,7 @@ impl Launcher {
     }
     pub(super) fn open_glass(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.mode_shift.reset();
+        self.home_view.reset();
         if let Some(it) = &mut self.glass {
             it.glass.open(cx.reduce_motion());
             // It pours out with whatever is in it.
@@ -121,21 +124,12 @@ impl Launcher {
     }
     fn sync_glass(&mut self, window: Bounds<Pixels>, w: &mut Window, cx: &mut Context<Self>) {
         let light = tokens::tokens(w).light;
-        let Chrome {
-            bar,
-            foot,
-            row,
-            covered,
-        } = take_chrome();
-        let gap = px(tokens::GLASS_GAP * self.zoom);
-        let body = bar.map_or(window, |bar| {
-            let bottom = foot.map_or(window.bottom(), |foot| foot.top() - gap);
-            Bounds::from_corners(
-                point(bar.left(), bar.bottom() + gap),
-                point(bar.right(), bottom),
-            )
-        });
-        let viewport = row.as_ref().map_or(body, |row| row.clip.intersect(&body));
+        let Chrome { row, panes } = take_chrome();
+        let optics = match self.state.look {
+            Look::Frosted => Optics::Frosted,
+            _ => Optics::Clear(self.state.clarity),
+        };
+        let viewport = row.as_ref().map_or(window, |row| row.clip.intersect(&window));
         let lens = row.map(|row| Lens {
             key: row.key.to_string(),
             rect: row.bounds.into(),
@@ -144,13 +138,18 @@ impl Launcher {
             let turn = it.turn.take();
             let layout = Layout {
                 size: (f64::from(window.size.width), f64::from(window.size.height)),
-                bar: bar.map(Into::into),
-                body: body.into(),
-                foot: foot.map(Into::into),
+                body: window.into(),
                 lens,
                 viewport: viewport.into(),
-                covered,
+                panes: panes
+                    .into_iter()
+                    .map(|pane| Pane {
+                        rect: pane.bounds.into(),
+                        radius: f64::from(pane.radius),
+                    })
+                    .collect(),
                 light,
+                optics,
             };
             it.glass.set(layout, turn);
             self.tick_glass(w, cx);
