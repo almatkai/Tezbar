@@ -196,16 +196,28 @@ pub fn keycap(label: impl Into<SharedString>, t: Tokens) -> Div {
         .text_color(t.text3)
         .child(label.into())
 }
+/// Size of a round button in a header on glass, and how far the first or last one reaches into
+/// the padding there, which leaves it as far from the end of the bar as from its top.
+pub const HEADER_ICON: f32 = 34.;
+pub const HEADER_ICON_END: f32 = -8.;
 /// Keep an existing Back action's listeners and accessibility while showing a compact chevron.
+/// It stands alone at the start of a header.
 pub fn back_button(control: Stateful<Div>, t: Tokens) -> Liquid {
-    // On glass a circle as far from the start of the bar as from its top.
-    let (edge, start, glyph) = if t.glass { (34., -8., 18.) } else { (24., -4., 14.) };
-    let button = control
+    let start = if t.glass { HEADER_ICON_END } else { -4. };
+    let button = chevron(control, t)
+        .ml(px(start * t.zoom))
+        .mr(px(-6. * t.zoom));
+    let radius = t.capsule(7.);
+    let drops = vec![liquid::drop(true, button)];
+    liquid::liquid("back-liquid", Skin::ghost(t), radius, 0., t.zoom, drops).still(!t.glass)
+}
+/// The same button to go into a row with others, of whose liquid it is then a part.
+pub fn chevron(control: Stateful<Div>, t: Tokens) -> Stateful<Div> {
+    let (edge, glyph) = if t.glass { (HEADER_ICON, 18.) } else { (24., 14.) };
+    control
         .aria_label("Back")
         .text_size(px(0.))
         .size(px(edge * t.zoom))
-        .ml(px(start * t.zoom))
-        .mr(px(-6. * t.zoom))
         .p_0()
         .flex()
         .items_center()
@@ -217,10 +229,7 @@ pub fn back_button(control: Stateful<Div>, t: Tokens) -> Liquid {
         .bg(transparent_black())
         .cursor_pointer()
         .child(svg().data(b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"black\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m15 18-6-6 6-6\"/></svg>" as &[u8])
-            .size(px(glyph * t.zoom)).text_color(t.text2));
-    let radius = t.capsule(7.);
-    let drops = vec![liquid::drop(true, button)];
-    liquid::liquid("back-liquid", Skin::ghost(t), radius, 0., t.zoom, drops).still(!t.glass)
+            .size(px(glyph * t.zoom)).text_color(t.text2))
 }
 pub fn checkbox(
     id: impl Into<ElementId>,

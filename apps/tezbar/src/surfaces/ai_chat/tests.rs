@@ -1643,6 +1643,25 @@ fn wheel_scrolling_a_populated_transcript_does_not_reborrow_the_list(cx: &mut Te
 }
 
 #[gpui::test]
+fn on_glass_the_buttons_of_the_header_are_of_one_size_side_by_side(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let f = Fixture::new();
+    let (v, cx) = mount(cx, &f);
+    cx.update(|w, _| tezbar_ui::tokens::set_glass_window(Some(w)));
+    cx.update(|w, _| w.refresh());
+    cx.run_until_parked();
+    let at = ["chat-history", "chat-new", "chat-back"].map(|id| cx.debug_bounds(id).unwrap());
+    let header = cx.debug_bounds("surface-header").unwrap();
+    for pair in at.windows(2) {
+        assert_eq!((pair[0].size, pair[0].top()), (pair[1].size, pair[1].top()));
+        assert_eq!(pair[1].left() - pair[0].right(), px(2.));
+    }
+    // The last one is as far from the end of the bar as from its top.
+    let (end, top) = (header.right() - at[2].right(), at[2].top() - header.top());
+    assert!((end - top).abs() < px(0.6), "{end:?} {top:?}");
+    cx.update(|_, _| tezbar_ui::tokens::set_glass_window(None));
+}
+#[gpui::test]
 fn on_glass_the_transcript_goes_on_under_the_composer_and_ends_above_it(cx: &mut TestAppContext) {
     let rt = runtime(cx);
     let f = Fixture::new();

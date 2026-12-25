@@ -157,10 +157,22 @@ impl ChatView {
         t: Tokens,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        self.icon_button_sized(id, (28., 15., t.text3), glyph, label, action, t, cx)
+    }
+    fn icon_button_sized(
+        &self,
+        id: impl Into<String>,
+        (edge, size, color): (f32, f32, Hsla),
+        glyph: Icon,
+        label: &'static str,
+        action: Action,
+        t: Tokens,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         self.toned(id, "", ButtonTone::Ghost, action, t, cx)
             .aria_label(label)
             .p_0()
-            .size(px(28. * t.zoom))
+            .size(px(edge * t.zoom))
             .flex_shrink_0()
             .cursor_pointer()
             .when(!t.glass, |d| {
@@ -168,7 +180,52 @@ impl ChatView {
                     .bg(transparent_black())
                     .hover(|d| d.bg(t.hover))
             })
-            .child(elements::icon(glyph, 15. * t.zoom, t.text3))
+            .child(elements::icon(glyph, size * t.zoom, color))
+    }
+    /// The buttons at the end of the header. On glass all three are of one size and one liquid.
+    fn header_buttons(&self, t: Tokens, cx: &mut Context<Self>) -> Div {
+        let look = if t.glass {
+            (controls::HEADER_ICON, 16., t.text2)
+        } else {
+            (28., 15., t.text3)
+        };
+        let history = self
+            .icon_button_sized(
+                "history",
+                look,
+                Icon::History,
+                "Chat history",
+                Action::History,
+                t,
+                cx,
+            )
+            .debug_selector(|| "chat-history".into())
+            .aria_expanded(self.history_open)
+            .when(self.history_open, |d| {
+                d.bg(t.selected).rounded(px(t.capsule(7.) * t.zoom))
+            });
+        let new = self
+            .icon_button_sized("new", look, Icon::NewChat, "New chat", Action::New, t, cx)
+            .debug_selector(|| "chat-new".into());
+        let back = self
+            .b("back", "Back", Action::Back, t, cx)
+            .debug_selector(|| "chat-back".into());
+        let row = div().flex().flex_shrink_0().items_center();
+        if t.glass {
+            return row
+                .mr(px(controls::HEADER_ICON_END * t.zoom))
+                .child(controls::group(
+                    "header-liquid",
+                    ButtonTone::Ghost,
+                    2.,
+                    t,
+                    vec![history, new, controls::chevron(back, t)],
+                ));
+        }
+        row.gap(px(6. * t.zoom))
+            .child(history)
+            .child(new)
+            .child(controls::back_button(back, t))
     }
     /// shadcn `Button variant="ghost" size="sm"`.
     fn ghost(
@@ -1587,71 +1644,17 @@ impl ChatView {
         }
 
         let can_send = busy || draft || !attachments.is_empty();
-        body.child(
-            div()
-                .px(px(14. * t.zoom))
-                .pt(px(12. * t.zoom))
-                .pb(px(4. * t.zoom))
-                .min_h(px(44. * t.zoom))
-                .max_h(px(160. * t.zoom))
-                .text_size(px(13.5 * t.zoom))
-                .child(self.input.clone()),
-        )
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(2. * t.zoom))
-                .px(px(6. * t.zoom))
-                .pt(px(2. * t.zoom))
-                .pb(px(6. * t.zoom))
-                .child(
-                    liquid(
-                        "attach-liquid",
-                        Skin::ghost(t),
-                        t.capsule(7.),
-                        2.,
-                        t.zoom,
-                        vec![
-                            drop(
-                                true,
-                                self.icon_button(
-                                    "choose-image",
-                                    Icon::Paperclip,
-                                    "Attach image",
-                                    Action::ChooseImages,
-                                    t,
-                                    cx,
-                                ),
-                            ),
-                            drop(
-                                true,
-                                self.icon_button(
-                                    "clipboard-image",
-                                    Icon::Clipboard,
-                                    "Paste image",
-                                    Action::ClipboardImage,
-                                    t,
-                                    cx,
-                                ),
-                            ),
-                            drop(
-                                true,
-                                self.icon_button(
-                                    "capture",
-                                    Icon::Monitor,
-                                    "Attach active screen",
-                                    Action::Capture,
-                                    t,
-                                    cx,
-                                ),
-                            ),
-                        ],
-                    )
-                    .still(!t.glass),
-                )
-                .child(
-                    self.ghost("cwd", "", Action::DirectoryMenu, t, cx)
+        let mut attach: Vec<_> = [
+            ("choose-image", Icon::Paperclip, "Attach image", Action::ChooseImages),
+            ("clipboard-image", Icon::Clipboard, "Paste image", Action::ClipboardImage),
+            ("capture", Icon::Monitor, "Attach active screen", Action::Capture),
+        ]
+        .into_iter()
+        .map(|(id, glyph, label, action)| {
+            drop(true, self.icon_button(id, glyph, label, action, t, cx))
+        })
+        .collect();
+        let folder =                     self.ghost("cwd", "", Action::DirectoryMenu, t, cx)
                         .aria_label(
                             s.cwd
                                 .as_deref()
@@ -1672,18 +1675,15 @@ impl ChatView {
                                     .map(tezbar_ui_model::terminal::compact_path)
                                     .unwrap_or_else(|| "Choose folder".into()),
                             ),
-                        ),
-                )
-                .child(div().flex_1().min_w(px(4. * t.zoom)))
-                .when(unsaved, |d| {
-                    d.child(
-                        self.ghost("save-response", "Retry saving", Action::Save, t, cx)
-                            .text_size(px(11.5 * t.zoom))
-                            .text_color(t.warning),
-                    )
-                })
-                .child(
-                    self.ghost("models", "", Action::Models, t, cx)
+                        );
+        // On glass what stands side by side is one liquid; a long path must not push the rest out.
+        let folder = if t.glass {
+            attach.push(drop(true, folder.max_w(px(220. * t.zoom))));
+            None
+        } else {
+            Some(folder)
+        };
+        let models = self.ghost("models", "", Action::Models, t, cx)
                         .aria_label(s.model.clone().unwrap_or_else(|| "Choose model".into()))
                         .aria_expanded(self.models_open)
                         .min_w_0()
@@ -1697,10 +1697,8 @@ impl ChatView {
                                 .truncate()
                                 .child(s.model.clone().unwrap_or_else(|| "Choose model".into())),
                         )
-                        .child(elements::icon(Icon::ChevronDown, 12. * t.zoom, t.text3)),
-                )
-                .child(
-                    self.ghost("permission-mode", "", Action::Modes, t, cx)
+                        .child(elements::icon(Icon::ChevronDown, 12. * t.zoom, t.text3));
+        let mode = self.ghost("permission-mode", "", Action::Modes, t, cx)
                         .aria_label("Agent permission mode")
                         .aria_description(mode_title)
                         .aria_expanded(self.modes_open)
@@ -1714,8 +1712,50 @@ impl ChatView {
                         )
                         .child(elements::icon(Icon::Shield, 12. * t.zoom, t.text3))
                         .child(mode_title)
-                        .child(elements::icon(Icon::ChevronDown, 12. * t.zoom, t.text3)),
+                        .child(elements::icon(Icon::ChevronDown, 12. * t.zoom, t.text3));
+        let choices = if t.glass {
+            let row = controls::group("choice-liquid", ButtonTone::Ghost, 2., t, vec![models, mode]);
+            vec![row.into_any_element()]
+        } else {
+            vec![models.into_any_element(), mode.into_any_element()]
+        };
+        body.child(
+            div()
+                .px(px(14. * t.zoom))
+                .pt(px(12. * t.zoom))
+                .pb(px(4. * t.zoom))
+                .min_h(px(44. * t.zoom))
+                .max_h(px(160. * t.zoom))
+                .text_size(px(13.5 * t.zoom))
+                .child(self.input.clone()),
+        )
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(2. * t.zoom))
+                .px(px(6. * t.zoom))
+                .pt(px(2. * t.zoom))
+                .pb(px(6. * t.zoom))
+                .child(liquid(
+                    "attach-liquid",
+                    Skin::ghost(t),
+                    t.capsule(7.),
+                    2.,
+                    t.zoom,
+                    attach,
                 )
+                .still(!t.glass))
+                .children(folder)
+                .child(div().flex_1().min_w(px(4. * t.zoom)))
+                .when(unsaved, |d| {
+                    d.child(
+                        self.ghost("save-response", "Retry saving", Action::Save, t, cx)
+                            .text_size(px(11.5 * t.zoom))
+                            .text_color(t.warning),
+                    )
+                })
+                .children(choices)
                 .child(
                     self.toned(
                         "send",
@@ -1993,35 +2033,7 @@ impl Render for ChatView {
                                     .unwrap_or_else(|| "Past chats".into()),
                             ),
                     )
-                    .child({
-                        let history = self.icon_button(
-                            "history",
-                            Icon::History,
-                            "Chat history",
-                            Action::History,
-                            t,
-                            cx,
-                        )
-                        .aria_expanded(self.history_open)
-                        .when(self.history_open, |d| {
-                            d.bg(t.selected).rounded(px(t.capsule(7.) * t.zoom))
-                        });
-                        let new =
-                            self.icon_button("new", Icon::NewChat, "New chat", Action::New, t, cx);
-                        liquid(
-                            "header-liquid",
-                            Skin::ghost(t),
-                            t.capsule(7.),
-                            if t.glass { 2. } else { 6. },
-                            t.zoom,
-                            vec![drop(true, history), drop(true, new)],
-                        )
-                        .still(!t.glass)
-                    })
-                    .child(controls::back_button(
-                        self.b("back", "Back", Action::Back, t, cx),
-                        t,
-                    )),
+                    .child(self.header_buttons(t, cx)),
             );
         if let Some(error) = &self.error {
             root = root.child(

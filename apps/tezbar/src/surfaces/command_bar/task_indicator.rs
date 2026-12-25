@@ -332,13 +332,14 @@ impl Render for TaskIndicator {
                     .on_click(cx.listener(move |this, _, _, cx| this.open_task(&id, cx))),
                 );
                 if let Some(id) = task.id.strip_prefix("native-timer:") {
+                    let mut buttons = Vec::new();
                     if task.pausable {
                         let (label, glyph, request) = if task.paused {
                             ("Resume timer", "▷", UtilityRequest::ResumeTimer(id.into()))
                         } else {
                             ("Pause timer", "Ⅱ", UtilityRequest::PauseTimer(id.into()))
                         };
-                        row = row.child(
+                        buttons.push(
                             controls::button(
                                 SharedString::from(format!("task-toggle-{id}")),
                                 glyph,
@@ -366,7 +367,7 @@ impl Render for TaskIndicator {
                         id: id.into(),
                         fired: false,
                     };
-                    row = row.child(
+                    buttons.push(
                         controls::button(
                             SharedString::from(format!("task-delete-{id}")),
                             "×",
@@ -387,6 +388,13 @@ impl Render for TaskIndicator {
                             this.mutate(request.clone(), cx);
                         })),
                     );
+                    row = row.child(controls::group(
+                        SharedString::from(format!("task-buttons-{id}")),
+                        controls::ButtonTone::Ghost,
+                        4.,
+                        t,
+                        buttons,
+                    ));
                 }
                 menu = menu.child(row);
             }
