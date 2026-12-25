@@ -1,7 +1,11 @@
 use super::*;
 use presentation::RowAction;
 use mode_shift::Look;
-use tezbar_ui::roll::Scroll;
+use tezbar_ui::{
+    glass,
+    liquid::{self, Skin},
+    roll::Scroll,
+};
 use tezbar_ui_model::chat::RunActivity;
 
 #[derive(Clone)]
@@ -60,27 +64,32 @@ fn trash(
     const SHUT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -4 28 28" fill="none" stroke="black" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M10 11v6M14 11v6"/></svg>"#;
     const OPEN: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -4 28 28" fill="none" stroke="black" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path transform="rotate(-16 3 6) translate(0 -1.5)" d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 8v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V8M10 12v5M14 12v5"/></svg>"#;
     const RED: u32 = 0xef4444;
-    let edge = move |open: bool| if open { 34. } else { 28. } * t.zoom;
+    let edge = move |open: bool| if open { 44. } else { 36. } * t.zoom;
     let glass = move |edge: f32| {
-        icons::disc(if open { RED } else { 0x71717a }, edge, t)
-            .rounded_full()
-            .map(|d| {
-                if open {
-                    // Dense enough to warn on any wallpaper.
-                    d.bg(linear_gradient(
-                        180.,
-                        linear_color_stop(rgb(0xf87171), 0.),
-                        linear_color_stop(rgb(0xdc2626), 1.),
-                    ))
-                } else {
-                    d.opacity(0.85)
-                }
-            })
+        let skin = if open {
+            // Dense enough to warn on any wallpaper.
+            let red: Hsla = rgb(0xef4444).into();
+            Skin {
+                body: (red.opacity(0.85), red.opacity(0.62)),
+                ..Skin::prominent(t, red)
+            }
+        } else {
+            Skin::glass(t)
+        };
+        // It lies over the results, which must not show through.
+        glass::over(div(), edge / 2. / t.zoom, transparent_black(), t)
+            .id("trash")
+            .size(px(edge))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(liquid::body(skin, false, 0., t.zoom))
             .child(
                 svg()
                     .data(if open { OPEN } else { SHUT })
-                    .size(px(edge * 0.6))
-                    .text_color(if open { white() } else { t.text2 }),
+                    .size(px(edge * 0.56))
+                    .text_color(if open { white() } else { t.text1 }),
             )
     };
     div()

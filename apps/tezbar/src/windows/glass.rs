@@ -691,6 +691,9 @@ mod native {
         /// The light caught by two opposite corners.
         unsafe fn rim(shape: &AnyClass, element: &AnyClass) -> Option<(Object, Object)> {
             use std::f64::consts::PI;
+            // Wide enough to fade out along the other two corners instead of breaking off where
+            // they begin.
+            const SPREAD: f64 = 1.5;
             unsafe {
                 let light = new(AnyClass::get(c"CASDFKeyFillHighlightEffect")?)?;
                 let color = |alpha: f64| -> *const AnyObject {
@@ -706,8 +709,8 @@ mod native {
                         (c"fillHeight", 3.5),
                         (c"keyAngle", -PI / 4.),
                         (c"fillAngle", 3. * PI / 4.),
-                        (c"keySpread", 0.873),
-                        (c"fillSpread", 0.873),
+                        (c"keySpread", SPREAD),
+                        (c"fillSpread", SPREAD),
                         (c"keyAmount", 0.5),
                         (c"fillAmount", 0.5),
                         (c"curvature", 1.),

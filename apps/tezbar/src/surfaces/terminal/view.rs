@@ -422,22 +422,19 @@ impl Render for TerminalView {
             .child(
                 controls::footer(t)
                     .child(
-                        controls::button(
-                            "term-configure",
-                            if t.glass { "Configure  ⌘K" } else { "Configure" },
-                            if t.glass { ButtonTone::Quiet } else { ButtonTone::Ghost },
-                            false,
+                        controls::footer_button(
+                            controls::button(
+                                "term-configure",
+                                if t.glass { "Configure  ⌘K" } else { "Configure" },
+                                if t.glass { ButtonTone::Quiet } else { ButtonTone::Ghost },
+                                false,
+                                t,
+                            ),
                             t,
                         )
                         .debug_selector(|| "terminal-configure-action".into())
                         // As far from the start of the bar as from its top.
-                        .when(t.glass, |d| {
-                            d.ml(controls::footer_end(t))
-                                .flex_shrink_0()
-                                .h(px(tezbar_ui::tokens::GLASS_FOOTER * t.zoom))
-                                .px(px(18. * t.zoom))
-                                .text_size(px(14. * t.zoom))
-                        })
+                        .when(t.glass, |d| d.ml(controls::footer_end(t)))
                         .on_click(
                             cx.listener(|this, _, w, cx| this.act(KeyResult::Configure, w, cx)),
                         ),

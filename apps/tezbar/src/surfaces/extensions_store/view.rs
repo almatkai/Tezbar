@@ -940,11 +940,11 @@ impl Render for StoreView {
                             .border_color(t.hairline)
                             .bg(t.bar)
                             .child(
-                                div()
-                                    .id("store-detail-content")
-                                    .flex_1()
-                                    .overflow_y_scroll()
-                                    .child(self.detail(t, cx)),
+                                tezbar_ui::roll::scrolling(
+                                    div().id("store-detail-content").flex_1(),
+                                    self.detail(t, cx),
+                                    t,
+                                ),
                             )
                             .child(self.detail_footer(t, cx)),
                     ),
@@ -959,13 +959,13 @@ impl Render for StoreView {
                             .role(Role::Status)
                             .child(message),
                     )
-                    .child(self.button(
+                    .child(controls::footer_button(self.button(
                         "store-settings".into(),
                         "Extension Settings".into(),
                         Action::Settings,
                         t,
                         cx,
-                    )
+                    ), t)
                     .mr(controls::footer_end(t))),
             )
             .when(self.remove.is_some(), |d| {

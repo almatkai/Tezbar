@@ -218,12 +218,13 @@ impl Skin {
             ..Self::glass(t)
         }
     }
-    /// The one button that matters most: the accent colour, lit like glass yet dense enough for
-    /// white text.
+    /// The one button that matters most: glass in the accent colour, yet dense enough for white
+    /// text. What lies behind a light sheet would leave that no contrast.
     pub fn prominent(t: Tokens, color: Hsla) -> Self {
         let white = |a: f32| Hsla { a, ..white() };
+        let (top, bottom) = if t.light { (1., 1.) } else { (0.66, 0.42) };
         Self {
-            body: (color, color),
+            body: (color.opacity(top), color.opacity(bottom)),
             rim: (white(0.45), white(0.12)),
             lit: white(0.12),
             ..Self::glass(t)
@@ -389,8 +390,6 @@ struct Aim {
     size: Vec<f32>,
     glow: Vec<f32>,
     neck: Vec<f32>,
-    /// A bulge towards a pointer that is near but not yet there: button, size.
-    bulge: Option<(usize, f32)>,
 }
 fn aim(
     row: &[Capsule],
@@ -408,7 +407,6 @@ fn aim(
         size: vec![idle; count],
         glow: vec![0.; count],
         neck: vec![0.; joined.len()],
-        bulge: None,
     };
     let Some(at) = pointer else {
         joined.fill(false);
@@ -421,7 +419,6 @@ fn aim(
         a.zip(b)
             .map_or(f32::MAX, |(a, b)| (b.x - b.w - a.x - a.w).max(0.) * 0.35)
     };
-    let mut nearest = f32::MAX;
     for (i, c) in row.iter().enumerate().filter(|(i, c)| live[*i] && c.w > 0.) {
         let outside = c.outside(at);
         // Fades to nothing at the rim of the field: no twitch as the pointer merely passes by.
@@ -435,20 +432,12 @@ fn aim(
         );
         out.size[i] = idle + (1. - idle) * ease(hold * 1.15);
         out.glow[i] = hold.powi(4);
-        if outside < nearest {
-            nearest = outside;
-            out.bulge = (outside > 0. && hold > 0.).then_some((i, ease(hold)));
-        }
     }
     for i in 0..joined.len() {
         let Some(middle) = gap(&row[i], &row[i + 1]) else {
             joined[i] = false;
             continue;
         };
-        // Between two buttons there is a neck, or there is no room for a tip.
-        if at.0 > row[i].x && at.0 < row[i + 1].x {
-            out.bulge = None;
-        }
         if !live[i] || !live[i + 1] {
             joined[i] = false;
             continue;
@@ -498,9 +487,6 @@ pub struct State {
     neck: Vec<SpringState>,
     /// Whether the neck is there to be seen, that is thick enough.
     fused: Vec<bool>,
-    bulge: (usize, SpringState),
-    /// Where the pointer was last felt, for a bulge that is on its way back.
-    last: (f32, f32),
     /// The pointer one step ago, its recent speed, and what the liquid makes of that: 0 to 1.
     before: Option<(f32, f32)>,
     speed: f32,
@@ -553,10 +539,6 @@ impl State {
             self.glow = vec![still(0.); self.row.len()];
             self.neck = vec![still(0.); to.neck.len()];
             self.fused = vec![false; to.neck.len()];
-            self.bulge = (0, still(0.));
-        }
-        if let Some(at) = self.pointer {
-            self.last = at;
         }
         let mut rest = calm;
         let mut go = |spring: SpringConfig, state: &mut SpringState, to: f32, near: f32| {
@@ -584,12 +566,6 @@ impl State {
             }
             go(FLOW, state, *to, 0.003);
         }
-        if let Some((i, _)) = to.bulge
-            && i != self.bulge.0
-        {
-            self.bulge = (i, still(0.));
-        }
-        go(GLOW, &mut self.bulge.1, to.bulge.map_or(0., |b| b.1), 0.003);
         self.mark = self.chosen.and_then(|i| self.row.get(i)).map(|c| {
             let to = (c.x - self.start(), c.w);
             let mut mark = self.mark.unwrap_or([(still(to.0), still(to.1)); 2]);
@@ -725,25 +701,6 @@ impl State {
     }
     fn shape(&self) -> Shape {
         let drops = self.drops();
-        let (i, amount) = (self.bulge.0, self.bulge.1.position);
-        let bulge = drops.get(i).filter(|_| amount > 0.02).map(|(c, size)| {
-            let (w, h) = c.inner();
-            let (x, y) = (
-                c.x + (self.last.0 - c.x).clamp(-w, w),
-                c.y + (self.last.1 - c.y).clamp(-h, h),
-            );
-            let (dx, dy) = (self.last.0 - x, self.last.1 - y);
-            let far = dx.hypot(dy).max(0.01);
-            // Its centre stays just inside the edge, so it is a tip and not a second drop.
-            let reach = (far.min(c.r + 3.) - 2.5).max(0.) / far;
-            Capsule {
-                x: x + dx * reach,
-                y: y + dy * reach,
-                w: 4.5 * amount * size,
-                h: 4.5 * amount * size,
-                r: 4.5 * amount * size,
-            }
-        });
         let necks = drops
             .windows(2)
             .enumerate()
@@ -756,7 +713,6 @@ impl State {
         Shape {
             drops,
             necks,
-            bulge,
             mark: self.mark(),
         }
     }
@@ -764,7 +720,6 @@ impl State {
 struct Shape {
     drops: Vec<(Capsule, f32)>,
     necks: Vec<f32>,
-    bulge: Option<Capsule>,
     mark: Option<Mark>,
 }
 #[derive(Clone, Copy)]
@@ -826,9 +781,6 @@ impl Shape {
             let d = c.distance(x, y) + (1. - size) * (c.w.min(c.h) + 4.);
             let k = i.checked_sub(1).map_or(0., |i| self.necks[i]);
             all = if i == 0 { d } else { blend(all, d, k) };
-        }
-        if let Some(bulge) = &self.bulge {
-            all = blend(all, bulge.distance(x, y), 8.);
         }
         if let Some(mark) = &self.mark {
             all = blend(all, mark.distance(x, y), mark.blend);
@@ -1493,6 +1445,22 @@ mod tests {
         assert_eq!(pieces(&s), 3);
     }
     #[test]
+    fn a_button_keeps_its_shape_as_the_pointer_comes_near() {
+        let mut s = chips();
+        s.row.truncate(1);
+        s.live.truncate(1);
+        for at in [(-8., 14.), (-4., 32.), (8., 4.), (35., 40.)] {
+            for _ in 0..240 {
+                s.pointer = Some(at);
+                s.step(1., Some(1. / 60.));
+            }
+            let drop = s.drops()[0].0;
+            for p in &s.shape().trace().unwrap().outlines()[0] {
+                assert!(drop.distance(p.0, p.1).abs() < 0.05, "{at:?} {p:?}");
+            }
+        }
+    }
+    #[test]
     fn a_disabled_button_neither_moves_nor_joins() {
         let mut s = chips();
         s.live[1] = false;
@@ -1676,7 +1644,6 @@ mod tests {
         let alone = Shape {
             drops: vec![s.shape().drops[2]],
             necks: vec![],
-            bulge: None,
             mark: None,
         };
         for x in 150..260 {

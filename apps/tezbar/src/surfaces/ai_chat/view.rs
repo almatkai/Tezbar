@@ -3,6 +3,7 @@ use super::*;
 use tezbar_ui::{
     controls::{self, ButtonTone},
     liquid::{Skin, drop, liquid},
+    roll,
     tokens::{self, Tokens},
 };
 /// The corners of the composer on glass. The transcript goes on under it, down to where the lower
@@ -416,7 +417,14 @@ impl ChatView {
                 )
                 .flex_1()
                 .min_h_0()
-                .py(px(4. * t.zoom)),
+                .map(|list| {
+                    if !t.glass {
+                        return list.py(px(4. * t.zoom)).into_any_element();
+                    }
+                    let scroll = roll::Scroll::Uniform(self.history_scroll.clone(), count);
+                    let list = list.track_scroll(&self.history_scroll).py(px(roll::padding(t)));
+                    roll::rolled(scroll, t, list).into_any_element()
+                }),
             )
             .into_any_element()
     }
@@ -2144,18 +2152,28 @@ impl Render for ChatView {
                     )
                     .into_any_element()
             } else {
-                list(
+                let list = list(
                     self.transcript.clone(),
                     cx.processor(move |v, index, _, cx| v.row(index, t, cx)),
                 )
                 .flex_1()
-                .min_h_0()
-                .pt(px(4. * t.zoom))
-                .when(self.runs_under(t), |list| {
-                    let under = (self.composer.get() - px(SHORT * t.zoom)).max(px(0.));
-                    list.mb(-under).pb(under + px(10. * t.zoom))
-                })
-                .into_any_element()
+                .min_h_0();
+                if t.glass {
+                    let under = match self.runs_under(t) {
+                        true => (self.composer.get() - px(SHORT * t.zoom)).max(px(0.)),
+                        false => px(0.),
+                    };
+                    let gap = tezbar_ui::tokens::GLASS_GAP;
+                    let list = list
+                        .pt(px(roll::hidden(t) + (gap + 4.) * t.zoom))
+                        .when(under > px(0.), |d| d.pb(under + px(10. * t.zoom)));
+                    roll::rolled_above(roll::Scroll::Rows(self.transcript.clone()), t, list)
+                        .mt(px(-gap * t.zoom))
+                        .mb(-under)
+                        .into_any_element()
+                } else {
+                    list.pt(px(4. * t.zoom)).into_any_element()
+                }
             };
             root = root
                 .child(transcript)

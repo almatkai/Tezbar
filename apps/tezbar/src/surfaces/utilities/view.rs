@@ -1,6 +1,6 @@
 use super::*;
 use controls::ButtonTone;
-use tezbar_ui::roll::Scroll;
+use tezbar_ui::roll::{self, Scroll};
 use tezbar_ui::liquid::{Drop, Skin, drop, liquid, tabs};
 impl Utilities {
     fn list_content(&self, id: &str, label: &str, t: tokens::Tokens) -> AnyElement {
@@ -864,11 +864,13 @@ impl Utilities {
             _ => "M4 6h16M4 12h16M4 18h16M8 4v4M16 10v4M10 16v4",
         };
         // The Vault's lie on the accent colour, where the greys of the sheet look dirty.
-        let filled = self.surface == Surface::Vault;
+        let filled = self.surface == Surface::Vault && !t.glass;
         let (stroke, ink) = if filled {
             (2.5, white())
         } else if t.glass && disabled {
             (2., t.text4)
+        } else if t.glass && self.surface == Surface::Vault {
+            (2.5, t.text1)
         } else {
             (2., t.text3)
         };
@@ -945,7 +947,9 @@ impl Utilities {
                 t,
             ));
         }
-        let skin = if vault {
+        let skin = if vault && t.glass {
+            Skin::glass(t)
+        } else if vault {
             Skin::solid(t.accent_strong, t.accent_hover)
         } else {
             Skin::ghost(t)
@@ -1640,12 +1644,11 @@ impl Utilities {
                 }
                 pane = pane.flex().flex_col().gap(px(8. * t.zoom)).child({
                     let entry = self.clipboard.selected_entry().unwrap();
-                    let mut content = div()
+                    let frame = div()
                         .id("clipboard-plain-preview")
                         .debug_selector(|| "clipboard-plain-preview".into())
                         .flex_1()
                         .min_h_0()
-                        .overflow_y_scroll()
                         .font_family(tokens::font_family(cx, true))
                         .text_size(px(12. * t.zoom))
                         .line_height(relative(1.55))
@@ -1659,6 +1662,7 @@ impl Utilities {
                         } else {
                             t.text1
                         });
+                    let mut content = div();
                     match &entry.content {
                         model::ClipboardContent::Text { text, .. } => {
                             content = content.child(text.clone());
@@ -1696,7 +1700,7 @@ impl Utilities {
                             }
                         }
                     }
-                    content
+                    roll::scrolling(frame, content, t)
                 });
                 if self
                     .clipboard
@@ -1808,15 +1812,14 @@ impl Utilities {
                 }
             }
             Surface::Vault => {
-                pane = pane
+                let frame = pane.p_0().h_full().text_size(px(12.5 * t.zoom));
+                let mut detail = div()
                     .flex()
                     .flex_col()
                     .gap(px(16. * t.zoom))
-                    .h_full()
-                    .overflow_y_scroll()
-                    .text_size(px(12.5 * t.zoom));
+                    .p(px(16. * t.zoom));
                 if let Some(d) = &self.vault.detail {
-                    pane = pane
+                    detail = detail
                         .child(
                             div()
                                 .flex()
@@ -1937,7 +1940,7 @@ impl Utilities {
                                 note_model::format_date(header.updated_at, &*self.presentation.0)
                             ));
                         }
-                        pane = pane.child(
+                        detail = detail.child(
                             div()
                                 .text_size(px(11. * t.zoom))
                                 .text_color(t.text4)
@@ -1945,6 +1948,7 @@ impl Utilities {
                         );
                     }
                 }
+                pane = roll::page(frame, detail, t);
             }
             _ => {}
         }
@@ -2603,15 +2607,11 @@ impl Render for Utilities {
             }
             if self.surface == Surface::Vault {
                 body = body.child(self.toolbar(cx, t).p_0().pt(px(4. * t.zoom)));
-                body = div().flex().flex_col().flex_1().min_h_0().child(
-                    div()
-                        .id("vault-editor")
-                        .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .p(px(16. * t.zoom))
-                        .child(div().w_full().child(body)),
-                );
+                body = div().flex().flex_col().flex_1().min_h_0().child(roll::page(
+                    div().id("vault-editor").flex_1().min_h_0(),
+                    div().p(px(16. * t.zoom)).child(div().w_full().child(body)),
+                    t,
+                ));
                 let mut master = div()
                     .flex()
                     .flex_col()
@@ -2765,12 +2765,12 @@ impl Render for Utilities {
                     }
                     sections.last_mut().unwrap().1.push((i, emoji.to_string()));
                 }
-                let mut grid_body = div()
+                let frame = div()
                     .id("emoji-grid")
                     .debug_selector(|| "emoji-grid".into())
                     .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
+                    .min_h_0();
+                let mut grid_body = div()
                     .px(px(12. * t.zoom))
                     .pt(px(12. * t.zoom));
                 for (heading, entries) in sections {
@@ -2817,7 +2817,7 @@ impl Render for Utilities {
                             .child(grid),
                     );
                 }
-                split = split.child(grid_body);
+                split = split.child(roll::page(frame, grid_body, t));
             } else {
                 let high = match self.surface {
                     Surface::Notes | Surface::SystemMonitor => 64.,
@@ -3095,14 +3095,12 @@ impl Render for Utilities {
             )
             .child(
                 if scrolls {
-                    div()
+                    let frame = div()
                         .id("utility-scroll")
                         .when(t.glass, |d| d.mb(px(t.footer_space() * t.zoom)))
                         .flex_1()
-                        .min_h_0()
-                        .overflow_y_scroll()
-                        .child(body)
-                        .into_any_element()
+                        .min_h_0();
+                    roll::page(frame, body, t).into_any_element()
                 } else {
                     body.when(
                         !self.fields.is_empty() && self.surface != Surface::Vault,

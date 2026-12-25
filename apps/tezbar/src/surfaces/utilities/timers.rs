@@ -806,15 +806,13 @@ impl Utilities {
                     }
                 }))
         };
-        let mut laps = div()
+        let frame = div()
             .id("stopwatch-laps")
-            .flex()
-            .flex_col()
             .w_full()
             .max_w(px(420. * t.zoom))
-            .overflow_y_scroll()
             .flex_1()
             .min_h_0();
+        let mut laps = div().flex().flex_col();
         let count = sw.laps.len();
         for (i, lap) in sw.laps.iter().enumerate().rev() {
             let split = lap - if i == 0 { 0 } else { sw.laps[i - 1] };
@@ -907,7 +905,7 @@ impl Utilities {
                         "toggle",
                     )),
             )
-            .child(laps)
+            .child(tezbar_ui::roll::scrolling(frame, laps, t))
             .into_any_element()
     }
     fn timers_list(&self, cx: &mut Context<Self>, t: tokens::Tokens) -> AnyElement {

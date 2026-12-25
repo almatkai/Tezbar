@@ -1,6 +1,6 @@
 //! Native provider preview and model search; no provider discovery or network in paint.
 use super::*;
-use tezbar_ui::glass;
+use tezbar_ui::{glass, roll};
 impl Launcher {
     pub(super) fn rebuild_models(&mut self, cx: &mut Context<Self>) {
         self.model_providers = presentation::picker_providers(&self.model_config);
@@ -126,19 +126,19 @@ impl Launcher {
             .map(|(_, title)| title.clone())
             .unwrap_or(self.model_provider.clone());
         let radius = px(t.capsule(8.) * t.zoom);
-        let providers = div()
+        let frame = div()
             .id("model-providers")
             .role(Role::ListBox)
             .aria_label("AI providers")
-            .w(px(if t.glass { 196. } else { 160. } * t.zoom))
-            .flex_shrink_0()
+            .w(px(if t.glass { 204. } else { 160. } * t.zoom))
+            .flex_shrink_0();
+        let providers = div()
             .flex()
             .flex_col()
             .gap(px(2. * t.zoom))
             .p(px(6. * t.zoom))
             // In line with the search field above.
-            .when(t.glass, |d| d.pl(px(tokens::GLASS_EDGE * t.zoom)).pt_0().w(px(204. * t.zoom)))
-            .overflow_y_scroll()
+            .when(t.glass, |d| d.pl(px(tokens::GLASS_EDGE * t.zoom)).pt_0())
             .children(
                 self.model_providers
                     .iter()
@@ -303,8 +303,16 @@ impl Launcher {
                     .collect::<Vec<_>>()
             }),
         )
-        .track_scroll(&self.model_scroll)
-        .size_full();
+        .track_scroll(&self.model_scroll);
+        let list = if t.glass {
+            let past = px(roll::padding(t));
+            let scroll = roll::Scroll::Uniform(self.model_scroll.clone(), self.model_choices.len());
+            roll::rolled(scroll, t, list.flex_1().min_h_0().py(past))
+                .size_full()
+                .into_any_element()
+        } else {
+            list.size_full().into_any_element()
+        };
         let count = self.model_choices.len();
         let state = if !configured {
             "Not set up yet".into()
@@ -416,7 +424,7 @@ impl Launcher {
             .flex_1()
             .min_w_0()
             .min_h_0()
-            .child(providers)
+            .child(roll::page(frame, providers, t))
             .child(
                 div()
                     .w(px(1.))

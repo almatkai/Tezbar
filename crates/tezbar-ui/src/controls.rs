@@ -143,6 +143,15 @@ pub fn header_end(t: Tokens) -> Pixels {
 pub fn footer_end(t: Tokens) -> Pixels {
     px(if t.glass { -14. } else { 0. } * t.zoom)
 }
+/// A button as high as the footer it stands in on glass.
+pub fn footer_button(button: Stateful<Div>, t: Tokens) -> Stateful<Div> {
+    button.when(t.glass, |d| {
+        d.flex_shrink_0()
+            .h(px(tokens::GLASS_FOOTER * t.zoom))
+            .px(px(18. * t.zoom))
+            .text_size(px(14. * t.zoom))
+    })
+}
 /// A line of a menu. On glass the chosen one is a step lighter, not a coloured button.
 pub fn menu_item(
     id: impl Into<ElementId>,
@@ -170,14 +179,20 @@ pub fn menu_item(
         .when(!chosen && !disabled, |d| d.hover(|d| d.bg(t.hover)))
 }
 pub fn keycap(label: impl Into<SharedString>, t: Tokens) -> Div {
+    let (high, side, text) = if t.glass {
+        (20., 8., 10.5)
+    } else {
+        (16., 4., 9.5)
+    };
     div()
-        .h(px(16. * t.zoom))
-        .min_w(px(16. * t.zoom))
-        .px(px(4. * t.zoom))
-        .rounded(px(4. * t.zoom))
+        .h(px(high * t.zoom))
+        .min_w(px(high * t.zoom))
+        .flex_shrink_0()
+        .px(px(side * t.zoom))
+        .rounded(px(t.capsule(4.) * t.zoom))
         .bg(t.pill_strong)
-        .line_height(px(16. * t.zoom))
-        .text_size(px(9.5 * t.zoom))
+        .line_height(px(high * t.zoom))
+        .text_size(px(text * t.zoom))
         .text_color(t.text3)
         .child(label.into())
 }

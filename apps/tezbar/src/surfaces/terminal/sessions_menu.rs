@@ -5,6 +5,7 @@ use crate::windows::terminal_sessions::session_age;
 use std::time::Duration;
 use tezbar_ui::{
     controls::{self, ButtonTone, RAISED_PADDING, RAISED_RADIUS},
+    roll::{self, Scroll},
     tokens::Tokens,
 };
 use tezbar_ui_model::terminal::Session;
@@ -128,7 +129,8 @@ impl TerminalView {
         let z = t.zoom;
         let rows = &self.state.sessions.rows;
         let room = f32::from(w.viewport_size().height) / z - t.header_space() - t.footer_space();
-        let height = (TITLE + ROW * rows.len().max(1) as f32 + 2. * RAISED_PADDING).min(room - 16.);
+        let height = TITLE + ROW * rows.len().max(1) as f32 + 2. * (RAISED_PADDING + roll::REST);
+        let height = height.min(room - 16.);
         let running = rows.iter().filter(|s| s.running).count();
         let list = uniform_list(
             "sessions-rows",
@@ -187,12 +189,15 @@ impl TerminalView {
             )
             .child(if rows.is_empty() {
                 div()
+                    .pt(px(roll::REST * z))
                     .px(px(12. * z))
                     .text_color(t.text3)
                     .child("Starting shell…")
                     .into_any_element()
             } else {
-                list.into_any_element()
+                let past = px(roll::padding(t));
+                let scroll = Scroll::Uniform(menu.scroll.clone(), rows.len());
+                roll::rolled(scroll, t, list.pt(past).pb(past)).into_any_element()
             });
         let closing = menu.closing.is_some();
         let place = move |shell: Div, x: f32, content: Div| {

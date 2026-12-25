@@ -4,7 +4,10 @@
 //! `vendor/gpui_apple` does the bending, between two quads that this module paints around the list.
 //! A drum shows more paper than a flat sheet of the same height, so the list is laid out `HIDDEN`
 //! longer at both ends than it looks. Its first and last rows need that much padding.
-use crate::{glass, tokens::Tokens};
+use crate::{
+    glass,
+    tokens::{GLASS_GAP, Tokens},
+};
 use gpui::{prelude::*, *};
 /// The radius of the drum, in points.
 const RADIUS: f32 = 54.;
@@ -17,7 +20,7 @@ const AFTER: f32 = -9.;
 
 /// Between a list at rest and the capsules at its ends, or its chosen row would stick to them.
 /// It scrolls away with the rows.
-const REST: f32 = 6.;
+pub const REST: f32 = 6.;
 
 /// The padding of a uniform list that is rolled: what is hidden, and room at rest.
 pub fn padding(t: Tokens) -> f32 {
@@ -33,6 +36,8 @@ pub enum Scroll {
     Rows(ListState),
     /// And how many rows there are.
     Uniform(UniformListScrollHandle, usize),
+    /// Anything else that scrolls.
+    Free(ScrollHandle),
 }
 impl Scroll {
     /// How much of the list there is above and below what is laid out of it.
@@ -52,12 +57,13 @@ impl Scroll {
                 });
                 (above, below)
             }
-            Self::Uniform(handle, _) => {
-                let handle = &handle.0.borrow().base_handle;
-                let above = -f32::from(handle.offset().y);
-                (above, f32::from(handle.max_offset().y) - above)
-            }
+            Self::Uniform(handle, _) => Self::past(&handle.0.borrow().base_handle),
+            Self::Free(handle) => Self::past(handle),
         }
+    }
+    fn past(handle: &ScrollHandle) -> (f32, f32) {
+        let above = -f32::from(handle.offset().y);
+        (above, f32::from(handle.max_offset().y) - above)
     }
     /// Answers a call for the nearest row: into sight, and clear of the bend.
     fn answer(&self, t: Tokens) {
@@ -168,26 +174,84 @@ impl Bends {
 /// A list whose ends roll away. The list must fill its parent, track `scroll`, and have `hidden`
 /// padding or more before its first and after its last row. Only for windows with Liquid Glass.
 pub fn rolled(scroll: Scroll, t: Tokens, list: impl IntoElement) -> Div {
-    let past = px(-hidden(t));
-    div().relative().flex_1().min_w_0().min_h_0().child(Rolled {
-        list: div()
-            .absolute()
-            .left_0()
-            .right_0()
-            .top(past)
-            .bottom(past)
-            .flex()
-            .flex_col()
-            .child(list)
-            .into_any_element(),
-        scroll,
-        t,
-    })
+    let rolled = Rolled::new(scroll, t, true, list);
+    div().relative().flex_1().min_w_0().min_h_0().child(rolled)
+}
+/// The same for a list that rolls away at its upper end only and is cut at the lower one, where
+/// it needs no padding.
+pub fn rolled_above(scroll: Scroll, t: Tokens, list: impl IntoElement) -> Div {
+    let rolled = Rolled::new(scroll, t, false, list);
+    div().relative().flex_1().min_w_0().min_h_0().child(rolled)
+}
+/// Lets `content` scroll in `frame`, which needs a height of its own and no padding. On glass its
+/// ends roll away.
+pub fn scrolling(frame: Stateful<Div>, content: impl IntoElement, t: Tokens) -> Stateful<Div> {
+    if !t.glass {
+        return frame.overflow_y_scroll().child(content);
+    }
+    let content = content.into_any_element();
+    frame.relative().min_h_0().child(Free { content, t })
+}
+/// `scrolling` for what fills the sheet between header and footer: on glass it rolls right up to
+/// their capsules.
+pub fn page(frame: Stateful<Div>, content: impl IntoElement, t: Tokens) -> Stateful<Div> {
+    if !t.glass {
+        return scrolling(frame, content, t);
+    }
+    let gap = px(GLASS_GAP * t.zoom);
+    let content = div().py(gap).child(content).into_any_element();
+    let room = div().absolute().left_0().right_0().top(-gap).bottom(-gap);
+    frame.relative().min_h_0().child(room.child(Free { content, t }))
+}
+/// The rows of a menu, `high` points of them. On glass their ends roll away.
+pub fn menu(
+    handle: &UniformListScrollHandle,
+    count: usize,
+    high: f32,
+    list: UniformList,
+    t: Tokens,
+) -> AnyElement {
+    let list = list.track_scroll(handle);
+    if !t.glass {
+        return list.h(px((high * t.zoom).max(1.))).into_any_element();
+    }
+    let past = px(padding(t));
+    let list = list.flex_1().min_h_0().py(past);
+    div()
+        .flex()
+        .flex_col()
+        .flex_shrink_0()
+        .h(px((high + 2. * REST) * t.zoom))
+        .child(rolled(Scroll::Uniform(handle.clone(), count), t, list))
+        .into_any_element()
+}
+#[derive(IntoElement)]
+struct Free {
+    content: AnyElement,
+    t: Tokens,
+}
+impl RenderOnce for Free {
+    fn render(self, w: &mut Window, cx: &mut App) -> impl IntoElement {
+        let handle = w.use_keyed_state("rolled", cx, |_, _| ScrollHandle::new());
+        let handle = handle.read(cx).clone();
+        let past = px(hidden(self.t));
+        let list = div()
+            .id("rolled-content")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&handle)
+            .py(past)
+            .child(self.content);
+        Rolled::new(Scroll::Free(handle), self.t, true, list)
+    }
 }
 struct Rolled {
     list: AnyElement,
     scroll: Scroll,
     t: Tokens,
+    /// Whether the lower end rolls away, too.
+    below: bool,
 }
 impl IntoElement for Rolled {
     type Element = Self;
@@ -196,7 +260,33 @@ impl IntoElement for Rolled {
     }
 }
 impl Rolled {
-    fn visible(&self, whole: Bounds<Pixels>) -> Bounds<Pixels> {
+    fn new(scroll: Scroll, t: Tokens, below: bool, list: impl IntoElement) -> Self {
+        let past = px(-hidden(t));
+        Self {
+            list: div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(past)
+                .bottom(if below { past } else { px(0.) })
+                .flex()
+                .flex_col()
+                .child(list)
+                .into_any_element(),
+            scroll,
+            t,
+            below,
+        }
+    }
+    /// The bounds of the list as if both of its ends went on past what is seen.
+    fn whole(&self, mut laid_out: Bounds<Pixels>) -> Bounds<Pixels> {
+        if !self.below {
+            laid_out.size.height += px(hidden(self.t));
+        }
+        laid_out
+    }
+    fn visible(&self, laid_out: Bounds<Pixels>) -> Bounds<Pixels> {
+        let whole = self.whole(laid_out);
         let past = point(px(0.), px(hidden(self.t)));
         Bounds::from_corners(whole.origin + past, whole.bottom_right() - past)
     }
@@ -246,7 +336,10 @@ impl Element for Rolled {
         cx: &mut App,
     ) {
         let visible = self.visible(bounds);
-        let bends = Bends::new(visible, self.scroll.beyond(), self.t.zoom);
+        let (above, below) = self.scroll.beyond();
+        let beyond = (above, if self.below { below } else { 0. });
+        let bends = Bends::new(visible, beyond, self.t.zoom);
+        let bounds = self.whole(bounds);
         let mark = |hue: f32| PaintQuad {
             bounds,
             corner_radii: Corners {

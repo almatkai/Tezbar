@@ -1,6 +1,7 @@
 use super::*;
 use tezbar_ui::{
     controls::{self, ButtonTone},
+    roll,
     tokens::{self, Tokens},
 };
 const COPY: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/></svg>"#;
@@ -213,8 +214,19 @@ impl RuntimeView {
         t: Tokens,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        self.toned(id, label, ButtonTone::Quiet, event, t, cx)
+    }
+    fn toned(
+        &self,
+        id: String,
+        label: String,
+        tone: ButtonTone,
+        event: UiEvent,
+        t: Tokens,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let owner = cx.entity().downgrade();
-        controls::action_button(id, label, ButtonTone::Quiet, false, t, move |w, cx| {
+        controls::action_button(id, label, tone, false, t, move |w, cx| {
             let _ = owner.update(cx, |v, cx| v.event(event.clone(), w, cx));
         })
     }
@@ -1790,7 +1802,10 @@ impl RuntimeView {
                         .child("No matching actions"),
                 )
             })
-            .child(
+            .child(roll::menu(
+                &self.action_scroll,
+                count,
+                count.min(8) as f32 * tokens::ROW,
                 uniform_list(
                     "extension-action-rows",
                     count,
@@ -1853,10 +1868,9 @@ impl RuntimeView {
                             })
                             .collect()
                     }),
-                )
-                .track_scroll(&self.action_scroll)
-                .h(px((count.min(8) as f32 * tokens::ROW * t.zoom).max(1.))),
-            )
+                ),
+                t,
+            ))
             .into_any_element()
     }
     fn bound_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) {
@@ -2278,7 +2292,10 @@ impl RuntimeView {
                 .top(px(if t.glass { 40. } else { t.header_space() } * t.zoom))
                 .right_0()
                 .w(px(260. * t.zoom))
-                .child(
+                .child(roll::menu(
+                    &self.dropdown_scroll,
+                    count,
+                    count.clamp(1, 8) as f32 * tokens::ROW,
                     uniform_list(
                         "extension-dropdown-rows",
                         count,
@@ -2331,10 +2348,9 @@ impl RuntimeView {
                                 })
                                 .collect()
                         }),
-                    )
-                    .track_scroll(&self.dropdown_scroll)
-                    .h(px(count.min(8).max(1) as f32 * tokens::ROW * t.zoom)),
-                );
+                    ),
+                    t,
+                ));
             // The list comes after the header and would be drawn over its menu.
             container = container.child(deferred(menu).with_priority(1));
         }
@@ -2411,30 +2427,30 @@ impl Render for RuntimeView {
         }
         let body = if let Some(root) = &root {
             match root.kind {
-                NodeKind::Detail | NodeKind::ListItemDetail => div()
-                    .id("extension-detail")
-                    .flex_1()
-                    .overflow_y_scroll()
-                    .child(self.detail(root, t, cx))
-                    .into_any_element(),
-                NodeKind::Form => div()
-                    .id("extension-form")
-                    .flex_1()
-                    .overflow_y_scroll()
-                    .child(self.form(root, t, cx))
-                    .into_any_element(),
-                NodeKind::MenuBarExtra => div()
-                    .id("extension-menu")
-                    .flex_1()
-                    .overflow_y_scroll()
-                    .child(self.menu(root, t, cx))
-                    .into_any_element(),
-                NodeKind::PreferenceSetup => div()
-                    .id("extension-preferences")
-                    .flex_1()
-                    .overflow_y_scroll()
-                    .child(self.setup(t, cx))
-                    .into_any_element(),
+                NodeKind::Detail | NodeKind::ListItemDetail => roll::page(
+                    div().id("extension-detail").flex_1(),
+                    self.detail(root, t, cx),
+                    t,
+                )
+                .into_any_element(),
+                NodeKind::Form => roll::page(
+                    div().id("extension-form").flex_1(),
+                    self.form(root, t, cx),
+                    t,
+                )
+                .into_any_element(),
+                NodeKind::MenuBarExtra => roll::page(
+                    div().id("extension-menu").flex_1(),
+                    self.menu(root, t, cx),
+                    t,
+                )
+                .into_any_element(),
+                NodeKind::PreferenceSetup => roll::page(
+                    div().id("extension-preferences").flex_1(),
+                    self.setup(t, cx),
+                    t,
+                )
+                .into_any_element(),
                 _ => {
                     let count = if root.kind == NodeKind::Grid {
                         self.grid_ranges().len()
@@ -2531,16 +2547,16 @@ impl Render for RuntimeView {
                             self.session.as_ref().and_then(|s| s.selection.as_ref()) == Some(&r.id)
                         }) {
                             if let Some(detail) = item_detail(&row.node) {
-                                body = body.child(
+                                body = body.child(roll::page(
                                     div()
                                         .id("extension-item-detail")
                                         .w(relative(0.5))
                                         .min_w_0()
                                         .border_l_1()
-                                        .border_color(t.hairline)
-                                        .overflow_y_scroll()
-                                        .child(self.detail(&detail, t, cx)),
-                                );
+                                        .border_color(t.hairline),
+                                    self.detail(&detail, t, cx),
+                                    t,
+                                ));
                             }
                         }
                     }
@@ -2641,14 +2657,21 @@ impl Render for RuntimeView {
                         div()
                             .id("extension-status")
                             .flex_1()
+                            .min_w_0()
+                            .truncate()
                             .role(Role::Status)
                             .child(status),
                     )
                     .when_some(self.footer.clone(), |d, footer| d.child(footer))
                     .when(!self.active_actions(cx).is_empty(), |d| {
-                        let primary = self.button(
+                        let tone = match t.glass {
+                            true => ButtonTone::Primary,
+                            false => ButtonTone::Quiet,
+                        };
+                        let primary = self.toned(
                             "extension-primary".into(),
                             format!("{}  ↵", self.active_actions(cx)[0].title),
+                            tone,
                             UiEvent::Primary,
                             t,
                             cx,
@@ -2666,10 +2689,10 @@ impl Render for RuntimeView {
                             cx,
                         );
                         if t.glass {
-                            let row = vec![primary, actions];
-                            d.child(div().flex_shrink_0().mr(controls::footer_end(t)).child(
-                                controls::group("extension-footer", ButtonTone::Quiet, 6., t, row),
-                            ))
+                            // As in the footer of the main screen.
+                            d.child(controls::footer_button(primary, t)).child(
+                                controls::footer_button(actions, t).mr(controls::footer_end(t)),
+                            )
                         } else {
                             d.child(primary).child(actions)
                         }

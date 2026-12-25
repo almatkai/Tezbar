@@ -172,6 +172,7 @@ pub struct ChatView {
     transcript: ListState,
     /// The height of the composer when it was last drawn: that much of the transcript is under it.
     composer: std::rc::Rc<std::cell::Cell<Pixels>>,
+    history_scroll: UniformListScrollHandle,
     projection: Vec<view::Row>,
     follow: bool,
 }
@@ -371,6 +372,7 @@ impl ChatView {
             scroll: ScrollHandle::new(),
             transcript,
             composer: Default::default(),
+            history_scroll: UniformListScrollHandle::new(),
             projection: vec![],
             follow: true,
         }

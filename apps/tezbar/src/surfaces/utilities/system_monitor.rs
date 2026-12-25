@@ -88,17 +88,17 @@ impl Utilities {
                     .join(" · ")
             })
             .unwrap_or_else(|| "Hardware and live activity".into());
-        let mut body = div()
+        let frame = div()
             .id("system-monitor-dashboard")
             .debug_selector(|| "system-monitor-dashboard".into())
             .role(Role::Group)
             .aria_label("System information")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .when(t.glass, |d| d.mb(px(t.footer_space() * z)));
+        let mut body = div()
             .p(px(14. * z))
             .when(!t.glass, |d| d.pb(px(38. * z)))
-            .when(t.glass, |d| d.mb(px(t.footer_space() * z)))
             .child(
                 div()
                     .mb(px(12. * z))
@@ -195,7 +195,7 @@ impl Utilities {
             .key_context("Utilities")
             .on_key_down(cx.listener(Self::key))
             .child(header)
-            .child(body)
+            .child(tezbar_ui::roll::page(frame, body, t))
             .child(
                 controls::footer(t)
                     .id("monitor-status")
