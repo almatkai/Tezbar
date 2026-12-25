@@ -1,21 +1,21 @@
 {
-  "version": "0.3.0-beta.41",
+  "version": "0.3.0-beta.42",
   "channel": "beta",
   "appIdentifier": "com.tezbar.app",
-  "notes": "# Tezbar 0.3.0-beta.41\n\nButtons that stand side by side in AI chat now flow together on Liquid Glass. In the header, the back arrow was larger than its neighbours and lay over the New chat button. Chat history, New chat and the arrow are now the same size and merge as the pointer moves across them.\n\nThe same goes for the folder button next to the attachments, the model next to the permission mode under the message box, and the buttons of a timer in the list of background tasks.\n\nThese changes apply to Liquid Glass on macOS 26 and later. On Windows, on earlier versions of macOS and in the Classic style, Tezbar keeps its look.\n",
-  "pub_date": "2026-12-25T20:48:54.289Z",
+  "notes": "# Tezbar 0.3.0-beta.42\n\nOn Liquid Glass, a button that stretches towards the pointer now takes its label with it. The text, the icon and the shortcut bend slightly together with the glass instead of standing still above it.\n\nButtons also stretch less than before. Long ones move about a quarter less, and round ones, such as the plus in the terminal's header, keep their shape and stay inside the bar.\n\nThese changes apply to Liquid Glass on macOS 26 and later. On Windows, on earlier versions of macOS and in the Classic style, Tezbar keeps its look.\n",
+  "pub_date": "2026-12-25T21:54:35.844Z",
   "platforms": {
     "darwin-aarch64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.41/Tezbar_0.3.0-beta.41_aarch64.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNExwNTZoVktyRE5wT0JGRWtLOHdqM3VKZVdJeW5sTzZSOXBBanNnaW0xOFVPK1Z4QXZ3Y3YxRTdNUUZ2RTNFNjEwT0Zkcng1THpOeHM2ZjBMMmdZRkFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjMxMzMwCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuNDFfYWFyY2g2NC5hcHAudGFyLmd6CnBJTitMUCtKdGNZK29COFFkOE5mN0NEM09wN1VER3N1U09HWlQ4REJRQlBHdGk4VmhBTXYzQ0xjZTdhYXB2OWJwQkZ4eWtGSFdDdG84dnI0S3Q5cERnPT0K"
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.42/Tezbar_0.3.0-beta.42_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNE9jM0hDSDh4Y25CZ3lVZExQY0VuWGpIUFhPb0xiQi92OHZHR1dITmpxRzZQL0pBcGpWNno4L3Y5elNWeWVXRmFhaHV5R3U0RTlUalhRR0FnM05FWkFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM1MzQ2CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuNDJfYWFyY2g2NC5hcHAudGFyLmd6CjJ0ODhIVVVLd0VzeWVMejNWSG9XY3FvSTlpSm5wOEpuc1RBSWl6dlIrMWljTU5ocWlPR3ludWROdi96YmFLcFI5NFZpbDlCWTYyNkxNc3BGVWJScUFRPT0K"
     },
     "windows-x86_64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.41/Tezbar_0.3.0-beta.41_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEltdzROaEdjTlVVQmpMS1dQMUZwMGYyZUpOVmpmUFV0MTFDeDFRUk5aVndDRHhUSTBROTJuejN0clBwVTluQ08wQmhrcG9uYVpvSG5LdXhscVRCNHdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjMxNjgwCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuNDFfeDY0LXNldHVwLmV4ZQppMzVPRTdOWFhEOFo0WXdxa0xYNW5wWHJ4UXVQUmxuKzVaQndsdEY2dWpEZ1o3c003R0dKYXZVMlN6dkI2ak9QMXllYmk4T1l4TlhaM0pvci9PZ01BZz09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.42/Tezbar_0.3.0-beta.42_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEhKeWpuOW1FdVVBRWxLQVNjZHhNZ3duVkExNG9vZ2lDNjdtSWZMWFhDVXZrVFg0OXRKYjlPekU1ZytXK3g1WXZMYklVS2cxSnFsaDJRUnpPUjBDeHdrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM1NTkzCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuNDJfeDY0LXNldHVwLmV4ZQpycjFBTE1rOVBGVEhLc2ZoYllHOUNEK0xWL05QN2d4UkU3VUxPM2lOYTdaZnBqOUErc2t4cnZyVVRCdmNmcGtxZ0FmOG52RVZwWnp5M3FHZ05PRlNEdz09Cg=="
     },
     "windows-x86_64-nsis": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.41/Tezbar_0.3.0-beta.41_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEltdzROaEdjTlVVQmpMS1dQMUZwMGYyZUpOVmpmUFV0MTFDeDFRUk5aVndDRHhUSTBROTJuejN0clBwVTluQ08wQmhrcG9uYVpvSG5LdXhscVRCNHdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjMxNjgwCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuNDFfeDY0LXNldHVwLmV4ZQppMzVPRTdOWFhEOFo0WXdxa0xYNW5wWHJ4UXVQUmxuKzVaQndsdEY2dWpEZ1o3c003R0dKYXZVMlN6dkI2ak9QMXllYmk4T1l4TlhaM0pvci9PZ01BZz09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.42/Tezbar_0.3.0-beta.42_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEhKeWpuOW1FdVVBRWxLQVNjZHhNZ3duVkExNG9vZ2lDNjdtSWZMWFhDVXZrVFg0OXRKYjlPekU1ZytXK3g1WXZMYklVS2cxSnFsaDJRUnpPUjBDeHdrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjM1NTkzCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuNDJfeDY0LXNldHVwLmV4ZQpycjFBTE1rOVBGVEhLc2ZoYllHOUNEK0xWL05QN2d4UkU3VUxPM2lOYTdaZnBqOUErc2t4cnZyVVRCdmNmcGtxZ0FmOG52RVZwWnp5M3FHZ05PRlNEdz09Cg=="
     }
   }
 }
