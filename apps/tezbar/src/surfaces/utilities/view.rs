@@ -3188,17 +3188,18 @@ impl Utilities {
             .px(px(4. * t.zoom))
             .rounded(px(t.capsule(6.) * t.zoom))
             .cursor_pointer()
-            .map(|d| controls::bodied(d, ButtonTone::Quiet, t))
+            .map(|d| {
+                controls::bodied(d, ButtonTone::Quiet, t, |d| match t.glass {
+                    true => self.menu_drop(d.child("Actions"), t),
+                    false => d.child(controls::keycap(platform_keys("⌘ K"), t)).child("Actions"),
+                })
+            })
             .mr(controls::footer_end(t))
             .when(open, |d| d.text_color(t.text1))
             .when(open && !t.glass, |d| d.bg(t.selected))
             .hover(move |d| {
                 let d = d.text_color(t.text1);
                 if t.glass { d } else { d.bg(t.hover) }
-            })
-            .map(|d| match t.glass {
-                true => self.menu_drop(d.child("Actions"), t),
-                false => d.child(controls::keycap(platform_keys("⌘ K"), t)).child("Actions"),
             })
             .on_click(cx.listener(move |this, _, w, cx| {
                 this.act(Action::NoteActions(!open), w, cx);

@@ -139,6 +139,9 @@ pub struct MetalRenderer {
     frost_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     /// What lay under a list, and the list itself. Made when a list first rolls.
     roll_textures: Option<[Retained<ProtocolObject<dyn MTLTexture>>; 2]>,
+    /// Tezbar: see `Drop`.
+    drop_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    drop_slots: Vec<DropSlot>,
     underlines_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     monochrome_sprites_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     polychrome_sprites_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
@@ -374,6 +377,8 @@ impl MetalRenderer {
             build_plain_pipeline_state(&device, &library, "roll_vertex", "roll_fragment")?;
         let frost_pipeline_state =
             build_plain_pipeline_state(&device, &library, "frost_vertex", "frost_fragment")?;
+        let drop_pipeline_state =
+            build_plain_pipeline_state(&device, &library, "drop_vertex", "drop_fragment")?;
         let underlines_pipeline_state = build_pipeline_state(
             &device,
             &library,
@@ -443,6 +448,8 @@ impl MetalRenderer {
             roll_pipeline_state,
             frost_pipeline_state,
             roll_textures: None,
+            drop_pipeline_state,
+            drop_slots: Vec::new(),
             underlines_pipeline_state,
             monochrome_sprites_pipeline_state,
             polychrome_sprites_pipeline_state,
@@ -822,6 +829,10 @@ impl MetalRenderer {
             }),
         )?;
 
+        // Tezbar: a frame that failed half way may have left some taken.
+        for slot in &mut self.drop_slots {
+            slot.holds = None;
+        }
         for batch in scene.batches() {
             match batch {
                 PrimitiveBatch::Shadows(range) => {
@@ -834,10 +845,12 @@ impl MetalRenderer {
                     {
                         if is_effect(&run[0]) {
                             command_encoder.endEncoding();
-                            if run[0].border_color.h == FROST {
-                                self.draw_frost(&run[0], texture, &command_buffer)?;
-                            } else {
-                                self.draw_roll(&run[0], texture, &command_buffer)?;
+                            match run[0].border_color.h {
+                                FROST => self.draw_frost(&run[0], texture, &command_buffer)?,
+                                DROP_BEFORE | DROP_AFTER => {
+                                    self.draw_drop(&run[0], texture, &command_buffer)?
+                                }
+                                _ => self.draw_roll(&run[0], texture, &command_buffer)?,
                             }
                             command_encoder = new_command_encoder_for_texture(
                                 &command_buffer,
@@ -1192,6 +1205,103 @@ impl MetalRenderer {
             encoder.endEncoding();
         }
         Ok(())
+    }
+
+    /// Tezbar: the label of a button, before and after it is painted. See `Drop`.
+    fn draw_drop(
+        &mut self,
+        quad: &gpui::Quad,
+        texture: &ProtocolObject<dyn MTLTexture>,
+        command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
+    ) -> Result<()> {
+        let (width, height) = (texture.width(), texture.height());
+        let Some(drop) = Drop::new(quad, width as f32, height as f32) else {
+            return Ok(());
+        };
+        let slot = if drop.before > 0.5 {
+            self.free_drop_slot(drop.strip)?
+        } else {
+            let held = |slot: &DropSlot| slot.holds == Some(drop.strip);
+            let Some(slot) = self.drop_slots.iter().position(held) else {
+                return Ok(());
+            };
+            slot
+        };
+        let slot = &mut self.drop_slots[slot];
+        slot.holds = (drop.before > 0.5).then_some(drop.strip);
+        let [under, label] = &slot.textures;
+
+        let [left, top, wide, high] = drop.strip.map(|n| n as usize);
+        let blit = command_buffer
+            .blitCommandEncoder()
+            .context("creating blit command encoder")?;
+        // SAFETY: `Drop::new` keeps the strip inside the texture, and the slot, of the same format,
+        // is no smaller than the strip.
+        unsafe {
+            blit.copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(
+                texture,
+                0,
+                0,
+                MTLOrigin { x: left, y: top, z: 0 },
+                MTLSize { width: wide, height: high, depth: 1 },
+                if drop.before > 0.5 { under } else { label },
+                0,
+                0,
+                MTLOrigin { x: 0, y: 0, z: 0 },
+            );
+        }
+        blit.endEncoding();
+
+        let viewport_size = size(DevicePixels(width as i32), DevicePixels(height as i32));
+        let encoder =
+            new_command_encoder_for_texture(command_buffer, texture, viewport_size, None)?;
+        encoder.setRenderPipelineState(&self.drop_pipeline_state);
+        // SAFETY: The bytes are copied from a live value of the type the shader reads, the unit
+        // vertices are six, and both textures outlive the command buffer that retains them.
+        unsafe {
+            encoder.setVertexBuffer_offset_atIndex(Some(&self.unit_vertices), 0, 0);
+            let bytes = ptr::NonNull::from(&drop).cast();
+            encoder.setVertexBytes_length_atIndex(bytes, mem::size_of_val(&drop), 1);
+            encoder.setFragmentBytes_length_atIndex(bytes, mem::size_of_val(&drop), 1);
+            encoder.setFragmentTexture_atIndex(Some(under), 0);
+            encoder.setFragmentTexture_atIndex(Some(label), 1);
+            encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, 0, 6);
+        }
+        encoder.endEncoding();
+        Ok(())
+    }
+
+    /// Tezbar: two textures that nothing is kept in and that such a strip fits into. A few buttons
+    /// at most are drawn out at once, and they are small.
+    fn free_drop_slot(&mut self, strip: [f32; 4]) -> Result<usize> {
+        let (width, height) = (strip[2] as usize, strip[3] as usize);
+        let fits = |slot: &DropSlot| {
+            let [t, _] = &slot.textures;
+            slot.holds.is_none() && t.width() >= width && t.height() >= height
+        };
+        if let Some(slot) = self.drop_slots.iter().position(fits) {
+            return Ok(slot);
+        }
+        if self.drop_slots.len() >= 6 {
+            self.drop_slots.retain(|slot| slot.holds.is_some());
+        }
+        let make = || {
+            let descriptor = MTLTextureDescriptor::new();
+            // SAFETY: Neither is zero nor larger than the window, but for the rounding.
+            unsafe {
+                descriptor.setWidth(width.next_multiple_of(256));
+                descriptor.setHeight(height.next_multiple_of(64));
+            }
+            descriptor.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
+            descriptor.setStorageMode(MTLStorageMode::Private);
+            descriptor.setUsage(MTLTextureUsage::ShaderRead);
+            self.device
+                .newTextureWithDescriptor(&descriptor)
+                .context("allocating a texture for the label of a button")
+        };
+        let textures = [make()?, make()?];
+        self.drop_slots.push(DropSlot { holds: None, textures });
+        Ok(self.drop_slots.len() - 1)
     }
 
     /// Tezbar: the two ends of a list, before and after its rows are painted. See `Roll`.
@@ -1710,9 +1820,76 @@ const ROLL_AFTER: f32 = -9.;
 /// measures, see `Frost::new`. Keep in step with `tezbar_ui::glass::over`.
 const FROST: f32 = -10.;
 
+/// Tezbar: the hues of the two quads around the label of a button that the pointer draws out. The
+/// first keeps aside what lies under the label and clears it, the second bends what was painted
+/// there just as the button is bent and puts it over what was kept. The colour and the corner radii
+/// carry the measures, see `Drop::new`. Keep in step with `tezbar_ui::liquid::Bend::mark`.
+const DROP_BEFORE: f32 = -11.;
+const DROP_AFTER: f32 = -12.;
+
 /// A quad that is drawn from what lies under it, with passes of its own.
 fn is_effect(quad: &gpui::Quad) -> bool {
-    [ROLL_BEFORE, ROLL_AFTER, FROST].contains(&quad.border_color.h)
+    [ROLL_BEFORE, ROLL_AFTER, FROST, DROP_BEFORE, DROP_AFTER].contains(&quad.border_color.h)
+}
+
+/// What lay under a label, and the label itself.
+struct DropSlot {
+    /// The strip it is taken for, between the two quads.
+    holds: Option<[f32; 4]>,
+    textures: [Retained<ProtocolObject<dyn MTLTexture>>; 2],
+}
+
+/// The label of a button that is drawn out, in pixels, as the shader reads it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+struct Drop {
+    /// Origin and size of what is redrawn.
+    strip: [f32; 4],
+    /// Middle and half the size of the button at rest.
+    button: [f32; 4],
+    /// Where to it is drawn and how far, and the point in it that this starts from.
+    way: [f32; 2],
+    from: [f32; 2],
+    /// Of the whole texture.
+    size: [f32; 2],
+    radius: f32,
+    before: f32,
+}
+
+impl Drop {
+    fn new(quad: &gpui::Quad, width: f32, height: f32) -> Option<Self> {
+        let (bounds, seen) = (&quad.bounds, &quad.content_mask.bounds);
+        let (left, top) = (bounds.origin.x.0, bounds.origin.y.0);
+        let (half_width, half_height) = (bounds.size.width.0 / 2., bounds.size.height.0 / 2.);
+        let middle = [left + half_width, top + half_height];
+        let margin = quad.border_color.s * half_height;
+        let from = [
+            left.max(seen.origin.x.0).max(0.).floor(),
+            top.max(seen.origin.y.0).max(0.).floor(),
+        ];
+        let to = [
+            (left + 2. * half_width)
+                .min(seen.origin.x.0 + seen.size.width.0)
+                .min(width)
+                .floor(),
+            (top + 2. * half_height)
+                .min(seen.origin.y.0 + seen.size.height.0)
+                .min(height)
+                .floor(),
+        ];
+        (to[0] > from[0] && to[1] > from[1]).then_some(Self {
+            strip: [from[0], from[1], to[0] - from[0], to[1] - from[1]],
+            button: [middle[0], middle[1], half_width - margin, half_height - margin],
+            way: [quad.corner_radii.top_left.0, quad.corner_radii.top_right.0],
+            from: [
+                middle[0] + quad.corner_radii.bottom_right.0,
+                middle[1] + quad.corner_radii.bottom_left.0,
+            ],
+            size: [width, height],
+            radius: quad.border_color.l * half_height,
+            before: f32::from(u8::from(quad.border_color.h == DROP_BEFORE)),
+        })
+    }
 }
 
 /// A pane of frosted glass, in pixels, as the shader reads it.

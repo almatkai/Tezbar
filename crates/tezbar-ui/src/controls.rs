@@ -71,6 +71,11 @@ fn build(
         ButtonTone::Ghost => Skin::ghost(t),
         ButtonTone::Danger => Skin::tinted(t, t.danger),
     };
+    let mut glass = (t.glass && body).then(|| {
+        let skin = if disabled { skin.dimmed() } else { skin };
+        liquid::body(skin, !disabled, edge, t.zoom)
+    });
+    let end = glass.as_mut().map(|glass| glass.end());
     div()
         .id(id)
         .role(Role::Button)
@@ -106,34 +111,39 @@ fn build(
                 ButtonTone::Ghost | ButtonTone::Danger => transparent_black(),
             })
         })
-        .when(t.glass && body, |d| {
+        .when_some(glass, |d, glass| {
             d.h(px(CONTROL * t.zoom))
                 .py_0()
                 .when(!disabled, |d| d.cursor_pointer())
-                .child(liquid::body(
-                    if disabled { skin.dimmed() } else { skin },
-                    !disabled,
-                    edge,
-                    t.zoom,
-                ))
+                .child(glass)
         })
         .child(label)
+        .children(end)
 }
-/// Gives a control that is built by hand the body and the height of a button. Call it before the
-/// first child is added.
-pub fn bodied(d: Stateful<Div>, tone: ButtonTone, t: Tokens) -> Stateful<Div> {
+/// Gives a control that is built by hand the body and the height of a button. `label` adds all of
+/// its children, which are drawn out together with the body.
+pub fn bodied(
+    d: Stateful<Div>,
+    tone: ButtonTone,
+    t: Tokens,
+    label: impl FnOnce(Stateful<Div>) -> Stateful<Div>,
+) -> Stateful<Div> {
     if !t.glass {
-        return d;
+        return label(d);
     }
     let skin = match tone {
         ButtonTone::Ghost => Skin::ghost(t),
         _ => Skin::glass(t),
     };
-    d.h(px(CONTROL * t.zoom))
+    let mut glass = liquid::body(skin, true, 0., t.zoom);
+    let end = glass.end();
+    let d = d
+        .h(px(CONTROL * t.zoom))
         .px(px(12. * t.zoom))
         .py_0()
         .rounded(px(t.capsule(0.)))
-        .child(liquid::body(skin, true, 0., t.zoom))
+        .child(glass);
+    label(d).child(end)
 }
 /// How far the last button of a header or a footer reaches into its padding on glass: there it
 /// ends as far from the end of the capsule as from its top; in a footer, right at its end.

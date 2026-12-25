@@ -1340,6 +1340,70 @@ fragment float4 roll_fragment(float4 position [[position]],
   return color + below * (1. - color.a);
 }
 
+// Tezbar: the label of a button that the pointer draws out. The layout is that of `Drop` in
+// metal_renderer.rs.
+struct Drop {
+  packed_float4 strip;
+  packed_float4 button;
+  packed_float2 way;
+  packed_float2 from;
+  packed_float2 size;
+  float radius;
+  float before;
+};
+
+vertex float4 drop_vertex(uint unit_vertex_id [[vertex_id]],
+                          constant float2 *unit_vertices [[buffer(0)]],
+                          constant Drop *drop [[buffer(1)]]) {
+  float2 at = float2(drop->strip[0], drop->strip[1]) +
+              unit_vertices[unit_vertex_id] * float2(drop->strip[2], drop->strip[3]);
+  return float4(at / float2(drop->size) * float2(2., -2.) + float2(-1., 1.), 0., 1.);
+}
+
+// The far side of a long button stays where it is.
+float drop_held(float from, float way, float half_size, float other, float radius) {
+  float part = 0.5 * saturate(other / radius);
+  return 1. - part + part * smoothstep(0., 1., (from * sign(way) + half_size) / max(half_size, 1.));
+}
+
+// Keep in step with `Capsule::origin` in tezbar_ui::liquid: the outline of the button goes by it.
+fragment float4 drop_fragment(float4 position [[position]],
+                              constant Drop *drop [[buffer(1)]],
+                              texture2d<float> under [[texture(0)]],
+                              texture2d<float> label [[texture(1)]]) {
+  if (drop->before > 0.5) {
+    return float4(0.);
+  }
+  float2 corner = float2(drop->strip[0], drop->strip[1]);
+  float2 strip = float2(drop->strip[2], drop->strip[3]);
+  float2 middle = float2(drop->button[0], drop->button[1]);
+  float2 half_size = float2(drop->button[2], drop->button[3]);
+  float2 way = float2(drop->way);
+  float2 from = float2(drop->from);
+  float radius = max(drop->radius, 1.);
+
+  float2 at = position.xy;
+  float2 to = way / max(length(way), 0.001);
+  float2 away = at - from;
+  float along = dot(away, to);
+  float across = away.y * to.x - away.x * to.y;
+  float2 inner = half_size - drop->radius;
+  float behind = min(dot(from - middle, to) + dot(max(inner, 0.), abs(to)) + radius, 2. * radius);
+  float wide = across / (1.5 * radius);
+  float part = smoothstep(0., 1., (along + behind) / max(behind + 0.6 * radius, 1.)) *
+               exp(-wide * wide / 2.);
+  float2 source = at - way * part *
+                  float2(drop_held(at.x - middle.x, way.x, half_size.x, inner.y, radius),
+                         drop_held(at.y - middle.y, way.y, half_size.y, inner.x, radius));
+
+  constexpr sampler smooth(filter::linear, address::clamp_to_edge);
+  float2 size = float2(label.get_width(), label.get_height());
+  float2 inside = clamp(source - corner, 0.5, strip - 0.5);
+  float4 color = label.sample(smooth, inside / size);
+  float4 below = under.read(uint2(at - corner));
+  return color + below * (1. - color.a);
+}
+
 // Tezbar: a pane of frosted glass over what was painted. The layout is that of `Frost` in
 // metal_renderer.rs.
 struct Frost {

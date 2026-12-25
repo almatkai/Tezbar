@@ -33,8 +33,18 @@ const PASSING: f32 = 0.14;
 const BETWEEN: f32 = 10.;
 /// How far the near side of a button is drawn out towards the pointer: a share of half its
 /// thickness, and no more than so many points.
-const PULL: f32 = 0.55;
-const FURTHEST: f32 = 9.;
+const PULL: f32 = 0.42;
+const FURTHEST: f32 = 6.5;
+/// A round button is drawn out by this share of it only: it would lose its shape and stick out of
+/// the bar that most of them stand in, close to its end.
+const ROUND: f32 = 0.4;
+/// How much of that its label goes along with: at 1 it would bend just as much, hard to read.
+const ALONG: f32 = 0.7;
+/// The quads around the label of a button that is drawn out: the renderer bends what is painted
+/// between them just like the button. No colour has these hues; keep in step with
+/// `vendor/gpui_apple`.
+const BEFORE: f32 = -11.;
+const AFTER: f32 = -12.;
 /// A pointer slower than this, in points a second, only trembles.
 const SLOW: f32 = 40.;
 /// How bright a pressed button is, where one that is merely pointed at is 1.
@@ -397,6 +407,11 @@ impl Capsule {
             self.y + (at.1 - self.y).clamp(-h, h),
         )
     }
+    /// The furthest it can be drawn out: a button twice as long as thick, all the way.
+    fn furthest(&self) -> f32 {
+        let long = self.w.max(self.h) / self.w.min(self.h).max(1.);
+        (self.w.min(self.h) * PULL).min(FURTHEST) * (ROUND + (1. - ROUND) * ease(long - 1.))
+    }
     /// How far a pointer draws it out: straight towards the pointer, and not at all from the
     /// middle. `room` is what is free to the left, right, above and below.
     fn pulled(&self, at: (f32, f32), hold: f32, room: [f32; 4]) -> (f32, f32) {
@@ -406,7 +421,7 @@ impl Capsule {
         let far = dx.hypot(dy).max(0.001);
         let out = (far / r).min(1.);
         let along = |from: f32, half: f32| (1. - out) * from / half.max(1.);
-        let most = (self.w.min(self.h) * PULL).min(FURTHEST) * hold;
+        let most = self.furthest() * hold;
         (
             ((dx / far * out + along(from.0 - self.x, self.w)) * most).clamp(-room[0], room[1]),
             ((dy / far * out + along(from.1 - self.y, self.h)) * most).clamp(-room[2], room[3]),
@@ -415,9 +430,15 @@ impl Capsule {
     /// The distance to the button as `pull` draws it out: the near side follows the pointer, a
     /// soft hill of it only where the side is long, and the far side stays.
     fn drawn(&self, pull: &Pull, x: f32, y: f32) -> f32 {
+        let (x, y) = self.origin(pull, x, y);
+        self.distance(x, y)
+    }
+    /// Where in the button at rest that lies which `pull` brings to this place. The shader
+    /// `drop_fragment` in `vendor/gpui_apple` does the same to the label.
+    fn origin(&self, pull: &Pull, x: f32, y: f32) -> (f32, f32) {
         let long = pull.way.0.hypot(pull.way.1);
         if long < 0.01 {
-            return self.distance(x, y);
+            return (x, y);
         }
         let (u, v) = (pull.way.0 / long, pull.way.1 / long);
         let (dx, dy) = (x - pull.from.0, y - pull.from.1);
@@ -433,7 +454,7 @@ impl Capsule {
             let long = 0.5 * (other / self.r.max(1.)).clamp(0., 1.);
             1. - long + long * ease((from * way.signum() + half) / half.max(1.))
         };
-        self.distance(
+        (
             x - pull.way.0 * part * held(x - self.x, pull.way.0, self.w, h),
             y - pull.way.1 * part * held(y - self.y, pull.way.1, self.h, w),
         )
@@ -694,8 +715,6 @@ impl State {
         if hold == 0. {
             return (0., 0.);
         }
-        // Bare icons stand in a bar, close to its end, and must not stick out of it.
-        let hold = if self.ghost { hold * 0.5 } else { hold };
         let mut room = c.room(self.others.iter());
         // Close neighbours in a row have the neck between them instead.
         for (side, other) in [i.checked_sub(1), Some(i + 1)].into_iter().enumerate() {
@@ -860,6 +879,69 @@ impl State {
             pulls,
             necks,
             mark: self.mark(),
+        }
+    }
+}
+/// What the renderer has to know to bend the label of a button along with it.
+#[derive(Clone, Copy, Debug)]
+struct Bend {
+    button: Capsule,
+    pull: Pull,
+    /// How far around the button the label may come to lie.
+    margin: f32,
+}
+impl State {
+    /// `None` while the button has its own shape: its label is then painted as it is, sharp.
+    fn bend(&self, i: usize) -> Option<Bend> {
+        let pull = self.pull.get(i)?;
+        let (button, _) = *self.drops().get(i)?;
+        let way = (pull.0.position * ALONG, pull.1.position * ALONG);
+        let long = way.0.hypot(way.1);
+        (long > 0.05 && button.w > 0. && button.h > 0.).then(|| Bend {
+            button,
+            pull: Pull {
+                way,
+                from: button.heart(self.last),
+            },
+            margin: long.ceil() + 2.,
+        })
+    }
+}
+impl Bend {
+    fn mark(&self, hue: f32, zoom: f32) -> PaintQuad {
+        let (c, m) = (&self.button, self.margin);
+        let from = (self.pull.from.0 - c.x, self.pull.from.1 - c.y);
+        PaintQuad {
+            bounds: Bounds::new(
+                point(px((c.x - c.w - m) * zoom), px((c.y - c.h - m) * zoom)),
+                size(px((c.w + m) * 2. * zoom), px((c.h + m) * 2. * zoom)),
+            ),
+            corner_radii: Corners {
+                top_left: px(self.pull.way.0 * zoom),
+                top_right: px(self.pull.way.1 * zoom),
+                bottom_right: px(from.0 * zoom),
+                bottom_left: px(from.1 * zoom),
+            },
+            background: black().into(),
+            border_widths: Edges::default(),
+            // `hsla` would clamp all of this. The shares are of half the height of the quad.
+            border_color: Hsla {
+                h: hue,
+                s: m / (c.h + m),
+                l: c.r / (c.h + m),
+                a: 1.,
+            },
+            border_style: BorderStyle::default(),
+        }
+    }
+    /// Paints a label as if it was printed on the button.
+    fn around(bend: Option<Self>, zoom: f32, window: &mut Window, label: impl FnOnce(&mut Window)) {
+        if let Some(bend) = bend {
+            window.paint_quad(bend.mark(BEFORE, zoom));
+        }
+        label(window);
+        if let Some(bend) = bend {
+            window.paint_quad(bend.mark(AFTER, zoom));
         }
     }
 }
@@ -1454,8 +1536,11 @@ impl Element for Liquid {
         if !self.still {
             self.paint_body(&state.borrow(), window);
         }
-        for d in &mut self.drops {
-            within_row(|| d.child.paint(window, cx));
+        for (i, d) in self.drops.iter_mut().enumerate() {
+            let bend = state.borrow().bend(i).filter(|_| !self.still);
+            Bend::around(bend, self.zoom, window, |window| {
+                within_row(|| d.child.paint(window, cx))
+            });
         }
         if let Some(field) = field {
             self.follow_pointer(state, field, window);
@@ -1468,11 +1553,31 @@ pub fn body(skin: Skin, live: bool, edge: f32, zoom: f32) -> Body {
     Body {
         liquid: liquid("body", skin, f32::MAX, 0., zoom, vec![drop(live, Empty)]),
         edge,
+        bend: None,
     }
 }
 pub struct Body {
     liquid: Liquid,
     edge: f32,
+    bend: Option<Rc<Cell<Option<Bend>>>>,
+}
+impl Body {
+    /// Has to be the last child of the button: what lies between the two is its label, which is
+    /// drawn out together with the button.
+    pub fn end(&mut self) -> impl IntoElement + use<> {
+        let bend = self.bend.get_or_insert_default().clone();
+        let zoom = self.liquid.zoom;
+        canvas(
+            |_, _, _| (),
+            move |_, _, window, _| {
+                if let Some(bend) = bend.take() {
+                    window.paint_quad(bend.mark(AFTER, zoom));
+                }
+            },
+        )
+        .absolute()
+        .inset_0()
+    }
 }
 impl IntoElement for Body {
     type Element = Self;
@@ -1535,6 +1640,12 @@ impl Element for Body {
     ) {
         if let Some((state, field)) = state {
             self.liquid.paint_body(&state.borrow(), window);
+            if let Some(end) = &self.bend
+                && let Some(bend) = state.borrow().bend(0)
+            {
+                window.paint_quad(bend.mark(BEFORE, self.liquid.zoom));
+                end.set(Some(bend));
+            }
             self.liquid.follow_pointer(state, field, window);
         }
     }
@@ -1674,7 +1785,7 @@ mod tests {
                         })
                         .unwrap()
                 };
-                let most = (h * PULL).min(FURTHEST);
+                let most = c.furthest();
                 let tip = edge(1.) - h;
                 assert!(tip > most * 0.7 && tip <= most + 0.2, "{w} {n}: {tip}");
                 // The side away from the pointer hardly gives way.
@@ -1700,6 +1811,46 @@ mod tests {
                     assert!(c.distance(p.0, p.1).abs() < 0.05, "{w} {n} {p:?}");
                 }
             }
+        }
+    }
+    #[test]
+    fn a_label_is_drawn_out_with_its_button() {
+        for (w, h) in [(38., 14.), (62., 17.), (14., 14.)] {
+            let mut s = alone(w, h);
+            // At rest it is painted as it is, sharp.
+            assert!(s.bend(0).is_none());
+            hold_at(&mut s, (100., 100. - h - 2.));
+            let bend = s.bend(0).unwrap();
+            let (c, pull) = (bend.button, bend.pull);
+            // What the renderer reads from the quad is the button that the outline is made of.
+            let quad = bend.mark(BEFORE, 2.);
+            let half = f32::from(quad.bounds.size.height) / 2.;
+            let near = |a: f32, b: f32| assert!((a - b).abs() < 0.01, "{a} {b}");
+            near(half - quad.border_color.s * half, c.h * 2.);
+            near(quad.border_color.l * half, c.r * 2.);
+            near(f32::from(quad.bounds.center().x), c.x * 2.);
+            near(f32::from(quad.corner_radii.top_right), pull.way.1 * 2.);
+            assert_eq!((quad.border_color.h, bend.mark(AFTER, 2.).border_color.h), (-11., -12.));
+            // The middle of the label goes along a little, its upper edge more, its lower less.
+            let moved = |y: f32| {
+                let step = |n: i32| y - n as f32 / 50.;
+                let n = (0..900).find(|n| c.origin(&pull, c.x, step(*n)).1 <= y);
+                y - step(n.unwrap())
+            };
+            let (top, middle, bottom) = (moved(c.y - 5.), moved(c.y), moved(c.y + 5.));
+            assert!(top > middle && middle > bottom && bottom >= 0., "{top} {middle} {bottom}");
+            assert!(top - bottom > pull.way.1.abs() * 0.2, "{top} {bottom}");
+            // It stays within the margin that is redrawn, and is never folded over.
+            assert!(moved(c.y - c.h) < bend.margin);
+            let mut before = f32::MIN;
+            for n in 0..200 {
+                let y = c.origin(&pull, c.x, c.y - h - 10. + n as f32 / 5.).1;
+                assert!(y > before, "{w} {n}");
+                before = y;
+            }
+            s.pointer = None;
+            while !s.step(1., Some(1. / 60.)) {}
+            assert!(s.bend(0).is_none());
         }
     }
     #[test]
@@ -1734,17 +1885,20 @@ mod tests {
         }
         // Upwards nothing is in its way.
         hold_at(&mut a, (100., 84.));
-        assert!(a.pull[0].1.position < -6.);
+        assert!(a.pull[0].1.position < -4.5);
         a.clip = Some([0., 200., 84., 200.]);
         hold_at(&mut a, (100., 85.));
         assert!((a.pull[0].1.position + 1.).abs() < 0.05);
-        // An icon in a bar has half the way.
-        let (mut icon, mut free) = (alone(14., 14.), alone(14., 14.));
-        icon.ghost = true;
-        hold_at(&mut icon, (86., 100.));
-        hold_at(&mut free, (86., 100.));
-        assert!((icon.pull[0].0.position * 2. - free.pull[0].0.position).abs() < 0.1);
-        assert!(icon.pull[0].0.position > -4.);
+        // A round one stays round, even with a pointer at its corner.
+        for (w, h) in [(14., 14.), (15., 14.), (17., 17.)] {
+            for (x, y) in [(1., 0.), (0., 1.), (0.8, 0.8), (-0.8, 0.8)] {
+                let mut icon = alone(w, h);
+                hold_at(&mut icon, (100. + x * w, 100. + y * h));
+                let way = &icon.pull[0];
+                let long = way.0.position.hypot(way.1.position);
+                assert!(long > 1.5 && long < 3., "{w} {x} {y}: {long}");
+            }
+        }
         // In a row the neck does that.
         let mut s = chips();
         point_at(&mut s, Some(70.));
