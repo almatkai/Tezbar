@@ -1,21 +1,21 @@
 {
-  "version": "0.3.0-beta.39",
+  "version": "0.3.0-beta.40",
   "channel": "beta",
   "appIdentifier": "com.tezbar.app",
-  "notes": "# Tezbar 0.3.0-beta.39\n\nThe launcher is redrawn in full Liquid Glass on macOS 26 and later. The main screen has a larger search field, and Deep search, AI chat and the terminal sit in a capsule of their own. Pinned items get smaller as you add more, so they all stay in view. Menus and dialogs are now glass too.\n\nYou choose how glassy it is. In Settings, General, pick Clear Glass or Frosted Glass under Style. Clear Glass has five levels, from Tinted, which is the calmest, to Crystal, which is almost fully clear. Each level shows a preview, and the change is immediate.\n\nLong lists now reach the search field and the footer, and their rows roll up like paper at both ends as you scroll. Screens unfold out of the row you choose and fold back into it.\n\nSystem Monitor has glass cards with liquid gauges, the color picker has a color wheel, and the model picker shows the logo of each provider.\n\nThe Classic look is still in the same setting. On Windows and on earlier versions of macOS, Tezbar keeps the classic look.\n",
-  "pub_date": "2026-12-25T11:17:22.127Z",
+  "notes": "# Tezbar 0.3.0-beta.40\n\nButtons on Liquid Glass now behave like drops. The near side of a button follows the pointer, whichever side it comes from, and settles back when you move away. With Reduce Motion on, buttons keep their shape.\n\nEvery scrolling screen now rolls away under its header and footer the way the main list does: AI chat, extensions, emoji, Vault, System Monitor, menus and terminal sessions. In AI chat, messages pass under the message box instead of being cut off above it.\n\nThe trash for pinned items is a drop of glass that opens and turns red when you drag an item over it. Main buttons are blue glass in dark mode, and extension screens have the same large footer buttons as the main screen.\n\nSmall fixes: buttons no longer grow a pointed corner near the pointer, the row of pinned items takes less room, and the light along the edge of the window fades out in the corners instead of breaking off.\n\nThese changes apply to Liquid Glass on macOS 26 and later. On Windows, on earlier versions of macOS and in the Classic style, Tezbar keeps its look.\n",
+  "pub_date": "2026-12-25T19:09:56.084Z",
   "platforms": {
     "darwin-aarch64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.39/Tezbar_0.3.0-beta.39_aarch64.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEdIQzdhNjJPZ0l2RXlXME53eG13Mlp6cjR1UG9OZTZZRlROV292N0F3L0lrV0JuTjE3T1BBRWM4UzllWVk4RkhYMmE2ekovV041R3ZHanp0eUZPTlFVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTk3MjkzCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzlfYWFyY2g2NC5hcHAudGFyLmd6CndsaVBBSklJWVVCWUZlTW1yKzFHTHlXVzh0bVVxaXhmeUpJb2F6c09BeHpmVFFpcmNFOXJGWnlGbnpEb0pyNEExcE1KZDJvN1ZvWXp5YUFyV2xvUkJBPT0K"
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.40/Tezbar_0.3.0-beta.40_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNE9QVzRtaTlMWm9DSmFGb2w5Y0lRbm1hbThBUi85YmFkQkpqVGJrWmF3SWFjY3NRV04vVHdLV3QrbFhPeDArNThCWjF2ajZTOS9SRTdlREZYTndETVF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjI1NDM4CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuNDBfYWFyY2g2NC5hcHAudGFyLmd6CkFPNUllcndBZ0JiU2VJYXZ0MXpsYzBpM1hYd3RaMU5XWXVUSC85QndRRTZNaXlPcmxRVnVMTG5TNkFSR0tQbEVwWmkxSjR1LzZKRFc1THp1VzI3cEJBPT0K"
     },
     "windows-x86_64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.39/Tezbar_0.3.0-beta.39_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEhoMjRMMlZmaVNKd0U5NHJNTTY3ei8zNVpPQXFxSWRhdDZBR3ovTnhsdUNGRmhiZTVZRW9FWE11SzM1cUtFTEl6YTltK3NrVHBSMVRHdzJaYlZCbHdVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTk2NjcwCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzlfeDY0LXNldHVwLmV4ZQpZSmpjbHhIMFJ6YlBHcmJncnFtdG1BVlBlODVPbFRHTjlVWkwxTHUvbVlQZWViQldCTG9BVy94dW44c3N0OHNyd2lKOTlZVHRFZm5CMkNkM2U5UVFDUT09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.40/Tezbar_0.3.0-beta.40_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEtPdUhOMXpRbi9KUFBYR3g4WmFodjVlREJMdHg0ZlZ4aVMwOWFBVWcrSWhQbnNMZWFlckpPRGpHRXNuOGpPclg2V1Bjei9QazR6NHZ4T3FVTTN5TGdJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjI1Njc4CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuNDBfeDY0LXNldHVwLmV4ZQphU3BYSkpUWm1KNTJGY3ZYcjdxOUl4enVjRTFWejBXUWluSDlzRlU2R1RMNDF3Qmk0ODVpaFNkNytsZDNwVEoybFBLUTMvK3dJOXpqWXVtMWl2TW5DQT09Cg=="
     },
     "windows-x86_64-nsis": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.39/Tezbar_0.3.0-beta.39_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEhoMjRMMlZmaVNKd0U5NHJNTTY3ei8zNVpPQXFxSWRhdDZBR3ovTnhsdUNGRmhiZTVZRW9FWE11SzM1cUtFTEl6YTltK3NrVHBSMVRHdzJaYlZCbHdVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTk2NjcwCWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuMzlfeDY0LXNldHVwLmV4ZQpZSmpjbHhIMFJ6YlBHcmJncnFtdG1BVlBlODVPbFRHTjlVWkwxTHUvbVlQZWViQldCTG9BVy94dW44c3N0OHNyd2lKOTlZVHRFZm5CMkNkM2U5UVFDUT09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.0-beta.40/Tezbar_0.3.0-beta.40_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEtPdUhOMXpRbi9KUFBYR3g4WmFodjVlREJMdHg0ZlZ4aVMwOWFBVWcrSWhQbnNMZWFlckpPRGpHRXNuOGpPclg2V1Bjei9QazR6NHZ4T3FVTTN5TGdJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjI1Njc4CWZpbGU6VGV6YmFyXzAuMy4wLWJldGEuNDBfeDY0LXNldHVwLmV4ZQphU3BYSkpUWm1KNTJGY3ZYcjdxOUl4enVjRTFWejBXUWluSDlzRlU2R1RMNDF3Qmk0ODVpaFNkNytsZDNwVEoybFBLUTMvK3dJOXpqWXVtMWl2TW5DQT09Cg=="
     }
   }
 }
