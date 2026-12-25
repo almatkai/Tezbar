@@ -5,13 +5,15 @@ use crate::tokens::Tokens;
 use gpui::*;
 use std::{
     cell::{Cell, RefCell},
-    rc::Rc,
+    rc::{Rc, Weak},
     sync::OnceLock,
     time::Instant,
 };
 thread_local! {
     /// Set while the buttons of a row are laid out and painted: the row brings their bodies.
     static IN_ROW: Cell<bool> = const { Cell::new(false) };
+    /// All liquid there is, so that a drop drawn out by the pointer keeps clear of the others.
+    static ALL: RefCell<Vec<(WindowId, Weak<RefCell<State>>)>> = const { RefCell::new(Vec::new()) };
 }
 fn within_row<R>(f: impl FnOnce() -> R) -> R {
     let before = IN_ROW.replace(true);
@@ -29,6 +31,10 @@ const RECENT: f32 = 0.09;
 /// how near the middle of the gap that begins. The way is too short for the speed to show.
 const PASSING: f32 = 0.14;
 const BETWEEN: f32 = 10.;
+/// How far the near side of a button is drawn out towards the pointer: a share of half its
+/// thickness, and no more than so many points.
+const PULL: f32 = 0.55;
+const FURTHEST: f32 = 9.;
 /// A pointer slower than this, in points a second, only trembles.
 const SLOW: f32 = 40.;
 /// How bright a pressed button is, where one that is merely pointed at is 1.
@@ -374,6 +380,83 @@ impl Capsule {
         x.max(0.).hypot(y.max(0.))
     }
 }
+/// A button drawn out to one side, whichever that is.
+#[derive(Clone, Copy, Debug)]
+struct Pull {
+    /// Where to and how far.
+    way: (f32, f32),
+    /// The point inside the button nearest to the pointer: the tip lies beyond it.
+    from: (f32, f32),
+}
+impl Capsule {
+    /// The point nearest to the pointer on the line, or box, that the rounding runs around.
+    fn heart(&self, at: (f32, f32)) -> (f32, f32) {
+        let (w, h) = (self.inner().0.max(0.), self.inner().1.max(0.));
+        (
+            self.x + (at.0 - self.x).clamp(-w, w),
+            self.y + (at.1 - self.y).clamp(-h, h),
+        )
+    }
+    /// How far a pointer draws it out: straight towards the pointer, and not at all from the
+    /// middle. `room` is what is free to the left, right, above and below.
+    fn pulled(&self, at: (f32, f32), hold: f32, room: [f32; 4]) -> (f32, f32) {
+        let from = self.heart(at);
+        let (dx, dy) = (at.0 - from.0, at.1 - from.1);
+        let r = self.r.max(1.);
+        let far = dx.hypot(dy).max(0.001);
+        let out = (far / r).min(1.);
+        let along = |from: f32, half: f32| (1. - out) * from / half.max(1.);
+        let most = (self.w.min(self.h) * PULL).min(FURTHEST) * hold;
+        (
+            ((dx / far * out + along(from.0 - self.x, self.w)) * most).clamp(-room[0], room[1]),
+            ((dy / far * out + along(from.1 - self.y, self.h)) * most).clamp(-room[2], room[3]),
+        )
+    }
+    /// The distance to the button as `pull` draws it out: the near side follows the pointer, a
+    /// soft hill of it only where the side is long, and the far side stays.
+    fn drawn(&self, pull: &Pull, x: f32, y: f32) -> f32 {
+        let long = pull.way.0.hypot(pull.way.1);
+        if long < 0.01 {
+            return self.distance(x, y);
+        }
+        let (u, v) = (pull.way.0 / long, pull.way.1 / long);
+        let (dx, dy) = (x - pull.from.0, y - pull.from.1);
+        let (along, across) = (dx * u + dy * v, dy * u - dx * v);
+        let (w, h) = self.inner();
+        let behind = (pull.from.0 - self.x) * u + (pull.from.1 - self.y) * v;
+        let behind = (behind + w.max(0.) * u.abs() + h.max(0.) * v.abs() + self.r).min(2. * self.r);
+        let wide = across / (1.5 * self.r).max(1.);
+        let part =
+            ease((along + behind) / (behind + 0.6 * self.r).max(1.)) * (-wide * wide / 2.).exp();
+        // Only its near side: on a long button an oblique pull would drag the other one far along.
+        let held = |from: f32, way: f32, half: f32, other: f32| {
+            let long = 0.5 * (other / self.r.max(1.)).clamp(0., 1.);
+            1. - long + long * ease((from * way.signum() + half) / half.max(1.))
+        };
+        self.distance(
+            x - pull.way.0 * part * held(x - self.x, pull.way.0, self.w, h),
+            y - pull.way.1 * part * held(y - self.y, pull.way.1, self.h, w),
+        )
+    }
+    /// What is free on each side of it before the next of `others`: left, right, above, below.
+    fn room<'a>(&self, others: impl Iterator<Item = &'a Capsule>) -> [f32; 4] {
+        let mut room = [f32::MAX; 4];
+        for o in others.filter(|o| o.w > 0. && o.h > 0.) {
+            let (x, y) = (o.x - self.x, o.y - self.y);
+            let (across, down) = (x.abs() - self.w - o.w, y.abs() - self.h - o.h);
+            let (side, free) = if across >= 0. && down < 4. {
+                (usize::from(x > 0.), across)
+            } else if down >= 0. && across < 4. {
+                (2 + usize::from(y > 0.), down)
+            } else {
+                continue;
+            };
+            // Both may be drawn towards a pointer between them.
+            room[side] = room[side].min(free * 0.35);
+        }
+        room
+    }
+}
 fn ease(x: f32) -> f32 {
     let x = x.clamp(0., 1.);
     x * x * (3. - 2. * x)
@@ -484,6 +567,12 @@ pub struct State {
     lean: Vec<(SpringState, SpringState)>,
     size: Vec<SpringState>,
     glow: Vec<SpringState>,
+    /// How far each button is drawn out, and where the pointer that did it was last.
+    pull: Vec<(SpringState, SpringState)>,
+    last: (f32, f32),
+    /// The other buttons of the window, and what is visible of it: left, right, top, bottom.
+    others: Vec<Capsule>,
+    clip: Option<[f32; 4]>,
     neck: Vec<SpringState>,
     /// Whether the neck is there to be seen, that is thick enough.
     fused: Vec<bool>,
@@ -537,9 +626,16 @@ impl State {
             }
             self.mark = None;
             self.glow = vec![still(0.); self.row.len()];
+            self.pull = vec![(still(0.), still(0.)); self.row.len()];
             self.neck = vec![still(0.); to.neck.len()];
             self.fused = vec![false; to.neck.len()];
         }
+        if let Some(at) = self.pointer {
+            self.last = at;
+        }
+        let pulls: Vec<_> = (0..self.row.len())
+            .map(|i| dt.map_or((0., 0.), |_| self.pulled(i)))
+            .collect();
         let mut rest = calm;
         let mut go = |spring: SpringConfig, state: &mut SpringState, to: f32, near: f32| {
             *state = dt.map_or(still(to), |dt| spring.step(*state, to, dt));
@@ -550,6 +646,10 @@ impl State {
             }
         };
         for (state, to) in self.lean.iter_mut().zip(&to.lean) {
+            go(LEAN, &mut state.0, to.0, 0.02);
+            go(LEAN, &mut state.1, to.1, 0.02);
+        }
+        for (state, to) in self.pull.iter_mut().zip(&pulls) {
             go(LEAN, &mut state.0, to.0, 0.02);
             go(LEAN, &mut state.1, to.1, 0.02);
         }
@@ -580,6 +680,42 @@ impl State {
             self.fused[i] = self.flowing || self.neck_between(i, pair[0], pair[1]).1 > least;
         }
         rest
+    }
+    /// How far the pointer draws out a button. Tabs keep their shape, as the mark on them does.
+    fn pulled(&self, i: usize) -> (f32, f32) {
+        let c = &self.row[i];
+        let Some(at) = self
+            .pointer
+            .filter(|_| self.live[i] && c.w > 0. && self.chosen.is_none() && !self.flowing)
+        else {
+            return (0., 0.);
+        };
+        let hold = (1. - c.outside(at) / REACH).clamp(0., 1.);
+        if hold == 0. {
+            return (0., 0.);
+        }
+        // Bare icons stand in a bar, close to its end, and must not stick out of it.
+        let hold = if self.ghost { hold * 0.5 } else { hold };
+        let mut room = c.room(self.others.iter());
+        // Close neighbours in a row have the neck between them instead.
+        for (side, other) in [i.checked_sub(1), Some(i + 1)].into_iter().enumerate() {
+            if let Some(o) = other.and_then(|i| self.row.get(i)).filter(|o| o.w > 0.) {
+                let free = (o.x - c.x).abs() - o.w - c.w - NEIGHBOURS;
+                room[side] = room[side].min(free.max(0.) * 0.35);
+            }
+        }
+        if let Some([left, right, top, bottom]) = self.clip {
+            let free = [
+                c.x - c.w - left,
+                right - c.x - c.w,
+                c.y - c.h - top,
+                bottom - c.y - c.h,
+            ];
+            for (room, free) in room.iter_mut().zip(free) {
+                *room = room.min((free - 1.).max(0.));
+            }
+        }
+        c.pulled(at, hold, room)
     }
     /// Follows the speed of the pointer; returns whether that has died down.
     fn stir(&mut self, dt: Option<f32>) -> bool {
@@ -710,8 +846,18 @@ impl State {
                 if self.fused[i] { k } else { k.min(touch * 0.5) }
             })
             .collect();
+        let pulls = self
+            .pull
+            .iter()
+            .zip(&drops)
+            .map(|(pull, (c, _))| Pull {
+                way: (pull.0.position, pull.1.position),
+                from: c.heart(self.last),
+            })
+            .collect();
         Shape {
             drops,
+            pulls,
             necks,
             mark: self.mark(),
         }
@@ -719,6 +865,7 @@ impl State {
 }
 struct Shape {
     drops: Vec<(Capsule, f32)>,
+    pulls: Vec<Pull>,
     necks: Vec<f32>,
     mark: Option<Mark>,
 }
@@ -778,7 +925,7 @@ impl Shape {
         let mut all = f32::MAX;
         for (i, (c, size)) in self.drops.iter().enumerate() {
             // A smaller drop is the same capsule further inwards, and at size 0 nothing at all.
-            let d = c.distance(x, y) + (1. - size) * (c.w.min(c.h) + 4.);
+            let d = c.drawn(&self.pulls[i], x, y) + (1. - size) * (c.w.min(c.h) + 4.);
             let k = i.checked_sub(1).map_or(0., |i| self.necks[i]);
             all = if i == 0 { d } else { blend(all, d, k) };
         }
@@ -799,9 +946,11 @@ impl Shape {
                 area.3.max(c.y + c.h),
             );
         }
+        let pulls = self.pulls.iter().map(|p| p.way.0.hypot(p.way.1));
+        let edge = 10. + pulls.fold(0., f32::max);
         (area.2 > area.0).then(|| {
             Grid::new(
-                (area.0 - 10., area.1 - 10., area.2 + 10., area.3 + 10.),
+                (area.0 - edge, area.1 - edge, area.2 + edge, area.3 + edge),
                 |x, y| self.distance(x, y),
             )
         })
@@ -988,8 +1137,15 @@ impl Liquid {
                         size(px(c.w * 2. * zoom), px(c.h * 2. * zoom)),
                     ),
                     Corners::all(px(c.r * zoom)),
-                    &[shadow(skin.shadow, 1., 3., 0.), shadow(skin.line, 0., 0., 0.5)],
+                    &[shadow(skin.shadow, 1., 3., 0.)],
                 );
+            }
+            // The hairline follows a button that is drawn out; the body covers its inner half.
+            let line = skin.line.opacity(fullest.min(1.));
+            if line.a > 0.002
+                && let Some(edge) = path(PathBuilder::stroke(px(zoom)), &outlines, zoom)
+            {
+                window.paint_path(edge, line);
             }
         }
         window.paint_path(
@@ -1079,6 +1235,18 @@ impl IntoElement for Liquid {
     }
 }
 type Shared = Rc<RefCell<State>>;
+/// The buttons in the window that are not in this row. What is no longer drawn has dropped out.
+fn others(window: WindowId, but: &Shared) -> Vec<Capsule> {
+    ALL.with_borrow_mut(|all| {
+        all.retain(|(_, state)| state.strong_count() > 0);
+        all.iter()
+            .filter(|(id, _)| *id == window)
+            .filter_map(|(_, state)| state.upgrade())
+            .filter(|state| !Rc::ptr_eq(state, but))
+            .flat_map(|state| state.borrow().row.clone())
+            .collect()
+    })
+}
 impl Liquid {
     /// Takes in where the buttons are now and moves their liquid on.
     fn advance(
@@ -1089,11 +1257,27 @@ impl Liquid {
         window: &mut Window,
         cx: &mut App,
     ) -> Shared {
+        let here = window.window_handle().window_id();
         let state = window.with_element_state(id.unwrap(), |state, _| {
-            let state: Shared = state.unwrap_or_default();
+            let state: Shared = state.unwrap_or_else(|| {
+                let state = Shared::default();
+                ALL.with_borrow_mut(|all| all.push((here, Rc::downgrade(&state))));
+                state
+            });
             (state.clone(), state)
         });
+        let others = if state.borrow().pointer.is_some() {
+            others(here, &state)
+        } else {
+            Vec::new()
+        };
+        let clip = window.content_mask().bounds;
         let mut s = state.borrow_mut();
+        s.others = others;
+        s.clip = Some(
+            [clip.left(), clip.right(), clip.top(), clip.bottom()]
+                .map(|edge| f32::from(edge) / self.zoom),
+        );
         s.feel = feel;
         s.live = self.drops.iter().map(|d| d.live && !self.still).collect();
         s.full = self.drops.iter().map(|d| d.full).collect();
@@ -1444,21 +1628,132 @@ mod tests {
         stir_at(&mut s, 10.);
         assert_eq!(pieces(&s), 3);
     }
+    fn alone(w: f32, h: f32) -> State {
+        State {
+            row: vec![Capsule {
+                x: 100.,
+                y: 100.,
+                w,
+                h,
+                r: h,
+            }],
+            live: vec![true],
+            ..Default::default()
+        }
+    }
+    fn hold_at(s: &mut State, at: (f32, f32)) {
+        s.pointer = Some(at);
+        while !s.step(1., Some(1. / 60.)) {}
+    }
     #[test]
-    fn a_button_keeps_its_shape_as_the_pointer_comes_near() {
-        let mut s = chips();
-        s.row.truncate(1);
-        s.live.truncate(1);
-        for at in [(-8., 14.), (-4., 32.), (8., 4.), (35., 40.)] {
-            for _ in 0..240 {
-                s.pointer = Some(at);
-                s.step(1., Some(1. / 60.));
-            }
-            let drop = s.drops()[0].0;
-            for p in &s.shape().trace().unwrap().outlines()[0] {
-                assert!(drop.distance(p.0, p.1).abs() < 0.05, "{at:?} {p:?}");
+    fn a_button_is_drawn_out_towards_the_pointer_all_around() {
+        // A label, a large one and a round icon.
+        for (w, h) in [(38., 14.), (45., 17.), (14., 14.)] {
+            for n in 0..48 {
+                let mut s = alone(w, h);
+                // As a whole it leans as well.
+                s.feel.pull = 0.;
+                let c = s.row[0];
+                let (sin, cos) = (n as f32 / 48. * std::f32::consts::TAU).sin_cos();
+                // Just outside the edge, whichever way that is.
+                let mut far = 0.;
+                while c.distance(c.x + cos * far, c.y + sin * far) < 2. {
+                    far += 0.1;
+                }
+                let at = (c.x + cos * far, c.y + sin * far);
+                hold_at(&mut s, at);
+                let from = c.heart(at);
+                let (dx, dy) = (at.0 - from.0, at.1 - from.1);
+                let (dx, dy) = (dx / dx.hypot(dy), dy / dx.hypot(dy));
+                let shape = s.shape();
+                let edge = |sign: f32| {
+                    (0..400)
+                        .map(|n| n as f32 / 10.)
+                        .find(|d| {
+                            shape.distance(from.0 + sign * dx * d, from.1 + sign * dy * d) >= 0.
+                        })
+                        .unwrap()
+                };
+                let most = (h * PULL).min(FURTHEST);
+                let tip = edge(1.) - h;
+                assert!(tip > most * 0.7 && tip <= most + 0.2, "{w} {n}: {tip}");
+                // The side away from the pointer hardly gives way.
+                let back = (from.0 - dx * h, from.1 - dy * h);
+                let back = (c.x + (back.0 - c.x).min(w).max(-w), back.1);
+                let gave = (shape.distance(back.0, back.1) - c.distance(back.0, back.1)).abs();
+                assert!(gave < most * 0.3, "{w} {n}: {gave}");
+                // One smooth outline, without a point or a dent in it.
+                let outlines = shape.trace().unwrap().outlines();
+                assert_eq!(outlines.len(), 1);
+                let line = &outlines[0];
+                let count = line.len();
+                for i in 0..count {
+                    let [a, b, d] = [0, 4, 8].map(|k| line[(i + k) % count]);
+                    let (p, q) = ((b.0 - a.0, b.1 - a.1), (d.0 - b.0, d.1 - b.1));
+                    let turn = (p.0 * q.1 - p.1 * q.0).atan2(p.0 * q.0 + p.1 * q.1).abs();
+                    assert!(turn < 1., "{w} {n}: {turn} at {b:?}");
+                }
+                // And it all goes back.
+                s.pointer = None;
+                while !s.step(1., Some(1. / 60.)) {}
+                for p in &s.shape().trace().unwrap().outlines()[0] {
+                    assert!(c.distance(p.0, p.1).abs() < 0.05, "{w} {n} {p:?}");
+                }
             }
         }
+    }
+    #[test]
+    fn a_button_is_not_drawn_out_from_its_middle_nor_in_one_jump() {
+        let mut s = alone(38., 14.);
+        assert_eq!(s.pulled(0), (0., 0.));
+        s.pointer = Some((100., 100.));
+        assert_eq!(s.pulled(0), (0., 0.));
+        // Anywhere: a small step of the pointer, a small change.
+        for y in 60..140 {
+            for x in 40..160 {
+                let mut at = |x: f32, y: f32| {
+                    s.pointer = Some((x, y));
+                    s.pulled(0)
+                };
+                let (x, y) = (x as f32, y as f32);
+                let (a, b, c) = (at(x, y), at(x + 0.5, y), at(x, y + 0.5));
+                assert!((a.0 - b.0).hypot(a.1 - b.1) < 0.8, "{x} {y}");
+                assert!((a.0 - c.0).hypot(a.1 - c.1) < 0.8, "{x} {y}");
+            }
+        }
+    }
+    #[test]
+    fn a_button_that_is_drawn_out_keeps_clear_of_others_and_of_the_edge() {
+        let (mut a, mut b) = (alone(38., 14.), alone(38., 14.));
+        b.row[0].x = 184.;
+        (a.others, b.others) = (b.row.clone(), a.row.clone());
+        for x in [130., 137., 142., 147., 154.] {
+            hold_at(&mut a, (x, 100.));
+            hold_at(&mut b, (x, 100.));
+            assert!(a.pull[0].0.position - b.pull[0].0.position < 6., "{x}");
+        }
+        // Upwards nothing is in its way.
+        hold_at(&mut a, (100., 84.));
+        assert!(a.pull[0].1.position < -6.);
+        a.clip = Some([0., 200., 84., 200.]);
+        hold_at(&mut a, (100., 85.));
+        assert!((a.pull[0].1.position + 1.).abs() < 0.05);
+        // An icon in a bar has half the way.
+        let (mut icon, mut free) = (alone(14., 14.), alone(14., 14.));
+        icon.ghost = true;
+        hold_at(&mut icon, (86., 100.));
+        hold_at(&mut free, (86., 100.));
+        assert!((icon.pull[0].0.position * 2. - free.pull[0].0.position).abs() < 0.1);
+        assert!(icon.pull[0].0.position > -4.);
+        // In a row the neck does that.
+        let mut s = chips();
+        point_at(&mut s, Some(70.));
+        assert_eq!((s.pull[0].0.position, s.pull[1].0.position), (0., 0.));
+        // With reduced motion, not at all.
+        let mut s = alone(38., 14.);
+        s.pointer = Some((100., 84.));
+        s.step(1., None);
+        assert_eq!(s.pull[0].1.position, 0.);
     }
     #[test]
     fn a_disabled_button_neither_moves_nor_joins() {
@@ -1643,6 +1938,7 @@ mod tests {
         s.step(1., Some(1. / 60.));
         let alone = Shape {
             drops: vec![s.shape().drops[2]],
+            pulls: vec![s.shape().pulls[2]],
             necks: vec![],
             mark: None,
         };
