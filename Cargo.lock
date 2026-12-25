@@ -2386,7 +2386,6 @@ dependencies = [
 [[package]]
 name = "gpui_apple"
 version = "0.1.0"
-source = "git+https://github.com/zed-industries/zed?rev=c84af5b99cbc366d675064e52b23664a015b6e35#c84af5b99cbc366d675064e52b23664a015b6e35"
 dependencies = [
  "anyhow",
  "async-task",
