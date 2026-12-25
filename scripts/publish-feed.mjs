@@ -110,19 +110,15 @@ gh(['release', 'upload', tag, manifestPath, '--repo', REPOSITORY, '--clobber'])
 console.log(`Uploaded latest.json to ${tag}`)
 
 // Update pointer releases for this channel and promotions
-const listPointers = () => {
-  try {
-    return JSON.parse(gh(['api', '--paginate', '--slurp', `repos/${REPOSITORY}/releases?per_page=100`])).flat()
-  } catch {
-    return []
-  }
-}
-
-const allReleases = listPointers()
+// Only tag names: full release JSON outgrows execFileSync's 1 MiB output limit. A failure must stop the publish,
+// because an empty list would look like a missing channel.
+const releaseTags = new Set(
+  gh(['api', '--paginate', `repos/${REPOSITORY}/releases?per_page=100`, '--jq', '.[].tag_name']).split(/\r?\n/)
+)
 
 function updatePointer(targetChannel) {
   const pointerTag = `channel-${targetChannel}`
-  const exists = allReleases.some((r) => r.tag_name === pointerTag)
+  const exists = releaseTags.has(pointerTag)
   if (!exists) {
     gh([
       'release',
