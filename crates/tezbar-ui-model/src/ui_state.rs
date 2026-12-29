@@ -196,6 +196,12 @@ impl OpenSpeed {
             Self::Slow => 280,
         }
     }
+    /// How fast an opening that already has a length of its own runs, where `Fast` is that
+    /// length; `None` opens at once.
+    pub fn pace(self) -> Option<f64> {
+        let millis = self.millis();
+        (millis > 0).then(|| Self::Fast.millis() as f64 / millis as f64)
+    }
     pub fn label(self) -> &'static str {
         match self {
             Self::Off => "Off",

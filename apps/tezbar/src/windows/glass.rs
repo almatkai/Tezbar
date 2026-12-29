@@ -186,6 +186,8 @@ pub struct Motion {
     laid_out: bool,
     /// Seconds since the window appeared; `None` once the opening is over.
     opening: Option<f64>,
+    /// How fast the opening runs; 1 is its designed length.
+    pace: f64,
     body: Shape,
     lens: Shape,
     lens_alpha: f64,
@@ -252,14 +254,16 @@ impl Motion {
             h: BEAD,
         }
     }
-    pub fn open(&mut self, reduced: bool) {
+    /// `pace` is `None` when the window should be there at once.
+    pub fn open(&mut self, reduced: bool, pace: Option<f64>) {
         self.reduced = reduced;
         self.lens_alpha = 0.;
         self.turn = None;
-        if reduced {
+        let Some(pace) = pace.filter(|_| !reduced) else {
             self.settle();
             return;
-        }
+        };
+        self.pace = pace;
         self.opening = Some(0.);
         self.body = Shape::at(self.seed());
     }
@@ -315,6 +319,11 @@ impl Motion {
     /// Advances by `dt` seconds; `false` means everything is at rest.
     pub fn step(&mut self, dt: f64) -> bool {
         let dt = dt.clamp(0., 1. / 30.);
+        let dt = if self.opening.is_some() {
+            dt * self.pace
+        } else {
+            dt
+        };
         let layout = &self.layout;
         let ease = |from: f64, to: f64, rate: f64| from + (to - from) * (1. - (-dt * rate).exp());
         let mut busy = false;
@@ -458,8 +467,8 @@ impl Glass {
     pub fn has_lens(&self) -> bool {
         self.scene.has_lens()
     }
-    pub fn open(&mut self, reduced: bool) {
-        self.motion.open(reduced);
+    pub fn open(&mut self, reduced: bool, pace: Option<f64>) {
+        self.motion.open(reduced, pace);
         self.last = None;
         self.apply();
     }
@@ -1229,15 +1238,35 @@ mod tests {
     fn opened() -> Motion {
         let mut motion = Motion::default();
         motion.set(layout(0));
-        motion.open(false);
+        motion.open(false, Some(1.));
         run(&mut motion);
         motion
+    }
+    #[::core::prelude::v1::test]
+    fn the_opening_runs_at_the_chosen_pace() {
+        let steps = |pace| {
+            let mut m = opened();
+            m.open(false, Some(pace));
+            let mut n = 0;
+            while m.opening.is_some() {
+                m.step(1. / 120.);
+                n += 1;
+                assert!(n < 2000, "the opening must end");
+            }
+            n
+        };
+        assert!(steps(0.5) > steps(1.) * 3 / 2);
+        let mut m = opened();
+        m.open(false, None);
+        assert!(m.opening.is_none() && !m.reduced);
+        assert_eq!(m.frame().content_alpha, 1.);
+        assert_eq!(m.body.rect(), m.layout.body);
     }
     #[::core::prelude::v1::test]
     fn opening_pours_from_one_bead() {
         let mut motion = Motion::default();
         motion.set(layout(0));
-        motion.open(false);
+        motion.open(false, Some(1.));
         let first = motion.frame();
         assert_eq!(
             (first.body.w, first.content_alpha, first.lens),
@@ -1304,12 +1333,12 @@ mod tests {
     fn a_screen_comes_without_a_turn_in_an_opening_window_or_with_reduced_motion() {
         let mut motion = Motion::default();
         motion.set(layout(0));
-        motion.open(false);
+        motion.open(false, Some(1.));
         motion.turn(true);
         assert!(motion.turn.is_none());
         let mut still = Motion::default();
         still.set(layout(0));
-        still.open(true);
+        still.open(true, Some(1.));
         still.turn(true);
         assert_eq!(still.frame().content_alpha, 1.);
         // What arrives while the screen opens does not start it over.
@@ -1407,7 +1436,7 @@ mod tests {
     #[::core::prelude::v1::test]
     fn reduced_motion_is_there_at_once() {
         let mut still = Motion::default();
-        still.open(true);
+        still.open(true, Some(1.));
         still.set(layout(2));
         still.step(1. / 120.);
         let frame = still.frame();

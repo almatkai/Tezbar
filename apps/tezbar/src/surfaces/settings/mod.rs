@@ -8,6 +8,7 @@ mod request;
 mod store;
 #[cfg(test)]
 pub(crate) mod tests;
+mod slider;
 pub(crate) mod view;
 use super::command_bar::navigation::{Navigation, Payload, UpdateAction};
 use gpui::{prelude::*, *};
@@ -341,6 +342,8 @@ pub struct SettingsContent {
     dialog_focus: FocusHandle,
     /// Focus seen by the previous render, to spot focus left on a vanished element.
     last_focus: Option<FocusHandle>,
+    speed_track: slider::Track,
+    speed_drag: bool,
     secret_slots: BTreeMap<String, Vec<settings::contributions::SecretDescriptor>>,
     oauth_sessions: BTreeMap<(String, String), u64>,
     review: Option<Value>,
@@ -428,6 +431,8 @@ impl SettingsContent {
             dialog_restore: None,
             dialog_focus: cx.focus_handle(),
             last_focus: None,
+            speed_track: Default::default(),
+            speed_drag: false,
             secret_slots: BTreeMap::new(),
             oauth_sessions: BTreeMap::new(),
             review: None,

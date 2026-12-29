@@ -2709,3 +2709,32 @@ fn google_oauth_settings_live_in_dialog_and_compatible_extensions(cx: &mut TestA
             })
     );
 }
+#[gpui::test]
+fn appearing_speed_slider_follows_the_pointer_and_the_keyboard(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let store = SettingsStore::new(fixture());
+    let (view, cx) =
+        cx.add_window_view(|w, cx| SettingsContent::new(store, &UiState::default(), w, cx));
+    cx.update(|w, cx| view.update(cx, |v, cx| v.activate_tab(Tab::General, w, cx)));
+    settle(&rt, cx);
+    let speed = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.state.open_speed);
+    assert_eq!(speed(cx), OpenSpeed::Fast);
+    let b = cx.debug_bounds("open-speed-slider").unwrap();
+    let (none, left) = (Modifiers::default(), MouseButton::Left);
+    cx.simulate_mouse_down(point(b.right() - px(4.), b.center().y), left, none);
+    assert_eq!(speed(cx), OpenSpeed::Slow);
+    // The drag goes on below the slider and past its end.
+    cx.simulate_mouse_move(b.origin + point(b.size.width * 0.64, px(90.)), left, none);
+    assert_eq!(speed(cx), OpenSpeed::Normal);
+    cx.simulate_mouse_move(b.origin - point(px(60.), px(0.)), left, none);
+    assert_eq!(speed(cx), OpenSpeed::Off);
+    cx.simulate_mouse_up(b.origin, left, none);
+    cx.simulate_mouse_move(b.center(), None, none);
+    assert_eq!(speed(cx), OpenSpeed::Off);
+    cx.simulate_keystrokes("right right");
+    assert_eq!(speed(cx), OpenSpeed::Normal);
+    cx.simulate_keystrokes("end right");
+    assert_eq!(speed(cx), OpenSpeed::Slow);
+    cx.simulate_keystrokes("home left");
+    assert_eq!(speed(cx), OpenSpeed::Off);
+}
