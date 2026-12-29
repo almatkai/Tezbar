@@ -26,7 +26,7 @@ use tezbar_ui_model::{
         self, DeviceEffect, DevicePhase, DeviceSignIn, Edit, ProviderDraft,
         contributions::{Action as ContributionAction, Contributions},
     },
-    ui_state::{Theme, UiState},
+    ui_state::{OpenSpeed, Theme, UiState},
 };
 pub type Reply = Result<Value, String>;
 pub type SettingsFuture = std::pin::Pin<Box<dyn std::future::Future<Output = Reply> + Send>>;
@@ -88,6 +88,7 @@ impl Tab {
 pub enum SettingsEffect {
     RetryPersistence,
     Theme(Theme),
+    OpenSpeed(OpenSpeed),
     RememberTab(String),
     Currency(Option<String>),
     AutoUpdate(bool),
@@ -177,6 +178,7 @@ pub enum Action {
     Retry,
     Save,
     Theme(Theme),
+    OpenSpeed(OpenSpeed),
     Currency,
     AutoUpdate(bool),
     Update(UpdateAction),
@@ -1889,6 +1891,10 @@ impl SettingsContent {
             Action::Theme(theme) => {
                 self.state.theme = theme;
                 cx.emit(SettingsEffect::Theme(theme));
+            }
+            Action::OpenSpeed(speed) => {
+                self.state.open_speed = speed;
+                cx.emit(SettingsEffect::OpenSpeed(speed));
             }
             Action::Currency => {
                 let c = self.value("currency").trim().to_uppercase();

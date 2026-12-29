@@ -98,6 +98,7 @@ impl SettingsContent {
                         && value == "stdio")
             }
             Action::Theme(theme) => self.state.theme == *theme,
+            Action::OpenSpeed(speed) => self.state.open_speed == *speed,
             Action::UpdateChannel(channel) => self.update_channel == *channel,
             Action::Knowledge(knowledge::Operation::Depth(depth)) => self
                 .knowledge

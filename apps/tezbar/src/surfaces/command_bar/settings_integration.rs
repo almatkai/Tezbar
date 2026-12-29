@@ -121,6 +121,7 @@ impl Launcher {
     ) -> Task<Result<(), String>> {
         match effect {
             SettingsEffect::Theme(theme) => self.state.theme = *theme,
+            SettingsEffect::OpenSpeed(speed) => self.state.open_speed = *speed,
             SettingsEffect::RememberTab(tab) => self.state.settings_tab = tab.clone(),
             SettingsEffect::Currency(code) => self.state.currency.pinned = code.clone(),
             SettingsEffect::AutoUpdate(enabled) => self.state.auto_update_enabled = *enabled,
