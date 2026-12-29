@@ -171,6 +171,8 @@ pub struct Launcher {
     checked_update: bool,
     /// When typing "update" last started a check by itself (ms since epoch).
     auto_update_check_at: Option<u64>,
+    /// Bumped each time the launcher is shown so the fade-in restarts.
+    show_seq: u64,
     state_path: Option<PathBuf>,
     migration: Option<(PathBuf, crate::legacy_state::Source)>,
     recovery_confirm: bool,
@@ -560,6 +562,7 @@ impl Launcher {
             update_status: tezbar_update::AppUpdateStatus::Idle,
             checked_update: false,
             auto_update_check_at: None,
+            show_seq: 0,
             state_path,
             migration: None,
             recovery_confirm: false,
@@ -892,6 +895,7 @@ impl Launcher {
         if !self.visible {
             self.visible = true;
             self.checked_update = false;
+            self.show_seq = self.show_seq.wrapping_add(1);
             self.model.session.reset_transport();
             if self.ready && !utility_active {
                 self.dispatch(Input::Show, cx);

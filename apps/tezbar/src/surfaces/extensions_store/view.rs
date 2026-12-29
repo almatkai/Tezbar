@@ -615,6 +615,22 @@ impl StoreView {
                     .text_color(t.text4)
                     .child(e.version.clone()),
             );
+        // A Rust port replaces its Raycast original in the store; if it misbehaves the
+        // user can file a report with the extension id already filled in.
+        if e.id.starts_with("com.tezbar.native.")
+            && e.id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+        {
+            d = d.child(self.button(
+                "store-report".into(),
+                "Report a problem".into(),
+                Action::Open(format!(
+                    "https://github.com/almatkai/Tezbar/issues/new?title=Extension%20problem%3A%20{}&labels=extension-port",
+                    e.id
+                )),
+                t,
+                cx,
+            ));
+        }
         if let Some(progress) = self.catalog.installing.get(&e.id) {
             d = d.child(
                 div()

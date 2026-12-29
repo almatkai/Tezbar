@@ -176,6 +176,35 @@ impl Clarity {
         }
     }
 }
+/// How quickly the launcher window fades in when it is shown.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum OpenSpeed {
+    Off,
+    #[default]
+    Fast,
+    Normal,
+    Slow,
+}
+impl OpenSpeed {
+    pub const ALL: [Self; 4] = [Self::Off, Self::Fast, Self::Normal, Self::Slow];
+    pub fn millis(self) -> u64 {
+        match self {
+            Self::Off => 0,
+            Self::Fast => 90,
+            Self::Normal => 160,
+            Self::Slow => 280,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Fast => "Fast",
+            Self::Normal => "Normal",
+            Self::Slow => "Slow",
+        }
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UiState {
@@ -191,6 +220,7 @@ pub struct UiState {
     pub theme: Theme,
     pub look: Look,
     pub clarity: Clarity,
+    pub open_speed: OpenSpeed,
     pub release_notes_version: Option<String>,
     pub last_update_check: Option<f64>,
     pub auto_update_enabled: bool,
@@ -213,6 +243,7 @@ impl Default for UiState {
             theme: Theme::System,
             look: Look::Glass,
             clarity: Clarity::Balanced,
+            open_speed: OpenSpeed::default(),
             release_notes_version: None,
             last_update_check: None,
             auto_update_enabled: false,

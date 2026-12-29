@@ -126,6 +126,7 @@ impl Launcher {
             SettingsEffect::Theme(theme) => self.state.theme = *theme,
             SettingsEffect::Look(look) => self.state.look = *look,
             SettingsEffect::Clarity(clarity) => self.state.clarity = *clarity,
+            SettingsEffect::OpenSpeed(speed) => self.state.open_speed = *speed,
             SettingsEffect::RememberTab(tab) => self.state.settings_tab = tab.clone(),
             SettingsEffect::Currency(code) => self.state.currency.pinned = code.clone(),
             SettingsEffect::AutoUpdate(enabled) => self.state.auto_update_enabled = *enabled,

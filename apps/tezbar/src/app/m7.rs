@@ -279,6 +279,7 @@ impl Owner {
                 self.apply_look(cx)
             }
             effect @ (SettingsEffect::RememberTab(_)
+            | SettingsEffect::OpenSpeed(_)
             | SettingsEffect::Currency(_)
             | SettingsEffect::AutoUpdate(_)) => self.m7_save_ui(id, effect, cx),
             SettingsEffect::RetryPersistence => {

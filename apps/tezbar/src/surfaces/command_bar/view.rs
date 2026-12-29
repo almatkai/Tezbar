@@ -1751,7 +1751,24 @@ impl Launcher {
 impl Render for Launcher {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let surface = self.render_surface(w, cx);
-        self.with_glass(surface, cx)
+        let surface = self.with_glass(surface, cx);
+        let millis = self.state.open_speed.millis();
+        // Liquid Glass animates its own opening. Elsewhere the animation id changes on every
+        // show, which restarts the fade-in; it is skipped when the user turned it off or the
+        // OS asks for reduced motion.
+        if self.glass.is_some() || millis == 0 || self.show_seq == 0 || cx.reduce_motion() {
+            return surface;
+        }
+        div()
+            .size_full()
+            .child(surface)
+            .with_animation(
+                SharedString::from(format!("launcher-open-{}", self.show_seq)),
+                gpui::Animation::new(Duration::from_millis(millis))
+                    .with_easing(gpui::ease_out_quint()),
+                |d, delta| d.opacity(0.35 + 0.65 * delta),
+            )
+            .into_any_element()
     }
 }
 impl Launcher {
