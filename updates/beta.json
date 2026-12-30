@@ -1,21 +1,21 @@
 {
-  "version": "0.3.1-beta.3",
+  "version": "0.3.1-beta.4",
   "channel": "beta",
   "appIdentifier": "com.tezbar.app",
-  "notes": "# Tezbar 0.3.1-beta.3\n\nAppearing speed in Settings is now a slider with four stops: Off, Fast, Normal and Slow. Drag it, click it, or focus it and use the arrow keys.\n\nThe setting now works with Liquid Glass too. Before, the glass always opened at its own speed. Fast is the speed it had, so nothing changes until you move the slider.\n",
-  "pub_date": "2026-12-29T22:46:20.990Z",
+  "notes": "# Tezbar 0.3.1-beta.4\n\nYou now set the opening time of the launcher yourself: a slider in Settings, General, from 0 to 1000 ms in steps of 10. It replaces Off, Fast, Normal and Slow. At 0 ms the launcher is there at once.\n\nThe number is the time the opening really takes, with Liquid Glass and without it. Until you move the slider the launcher opens as before: 400 ms with Liquid Glass, 90 ms without. If you had chosen Off, Normal or Slow, that becomes 0, 160 or 280 ms.\n",
+  "pub_date": "2026-12-30T03:47:14.308Z",
   "platforms": {
     "darwin-aarch64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.3/Tezbar_0.3.1-beta.3_aarch64.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNERoUFZGbHdLZEFYNmE1Q3FlNUdMMzNZaUxBMXhJWUFjNE5zc3UwS3B0T2g4WUV6MHMvWE02R3doVmI4YU81WnZrVkF4aEdnVmtpUFJsNy9uSTRXc3dVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTgzNTg2CWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuM19hYXJjaDY0LmFwcC50YXIuZ3oKaTVNZFI1UjdSYVVscFFwaHVnSGM5QVBxNXFVcmk1WUhISm4xbXRVQVRQWitYbi9QWkdRY0t5dFdPNW5hdVhJaDh1S0JVTW5sR0xjblVKektGSWwrQkE9PQo="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.4/Tezbar_0.3.1-beta.4_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNENpWWYzWlNkbXVDNEpCajFXMVMrcUpLTyt2S1Y2UWhJT1BzYTNCdWo5ZkdXU01uRHZycURLVXZjOThoVFNiMWZOWUVNYVpudzlyVm1UeDBzNFRtYWc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjAyMjg2CWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuNF9hYXJjaDY0LmFwcC50YXIuZ3oKL0pXeWsyaDRVV2RheStIWlpmOFV0UHhGbnZPaGFlb3EvODBLQm83a1ZKUEkwMFJXWGNjaW5hMUM0T3pidEFUV3VVNk1CRjBUeEdUbm1tWGF4dENiQ0E9PQo="
     },
     "windows-x86_64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.3/Tezbar_0.3.1-beta.3_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNE4yZWF2ZHdISU1pYUptZTd3a1UwNG8vN29pNzY0bzQrbG8rMS9ydEJVVFNaZkRSQlFnV2QyckxWQ2VhZEkzZXQ5WitwTy9KcEhNSG5DNDdjOWl4RGdJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTg0MTQwCWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuM194NjQtc2V0dXAuZXhlCnlxVkpic0pQUlM2VFg3WFN2NU1ndjVmRkY5N0c5UjY0cnhyMHFTRmVRazA5T2VETW1USDc1Z2FKVFFvK1JIWW54L3QzQ3BRMVRFc1BIL2hlZlBmN0FBPT0K"
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.4/Tezbar_0.3.1-beta.4_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEthNUp4Q1ZnS0tuWUQ2aGlaT01oMTZib29KZ296M2JRaFdGSFk3bFB4aC9nSWoyeUFKb0ZqMmIxOTAxSnlTb2VrR0VpenZvRW1ra2hVN2ppNXY2eVFVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjAxODc0CWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuNF94NjQtc2V0dXAuZXhlCnkyakwxU0lVMkRVS2d5RGFCR3ZLaGNFUWdtUFk5M3Q3b1BnTk9MV1N6ZTdqQ3FpMXBYa0RRYWo4L1B4R3JlQ0o4YU1iZ2hyWVlxNjhUV2tNcHJPdEJ3PT0K"
     },
     "windows-x86_64-nsis": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.3/Tezbar_0.3.1-beta.3_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNE4yZWF2ZHdISU1pYUptZTd3a1UwNG8vN29pNzY0bzQrbG8rMS9ydEJVVFNaZkRSQlFnV2QyckxWQ2VhZEkzZXQ5WitwTy9KcEhNSG5DNDdjOWl4RGdJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NTg0MTQwCWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuM194NjQtc2V0dXAuZXhlCnlxVkpic0pQUlM2VFg3WFN2NU1ndjVmRkY5N0c5UjY0cnhyMHFTRmVRazA5T2VETW1USDc1Z2FKVFFvK1JIWW54L3QzQ3BRMVRFc1BIL2hlZlBmN0FBPT0K"
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.4/Tezbar_0.3.1-beta.4_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEthNUp4Q1ZnS0tuWUQ2aGlaT01oMTZib29KZ296M2JRaFdGSFk3bFB4aC9nSWoyeUFKb0ZqMmIxOTAxSnlTb2VrR0VpenZvRW1ra2hVN2ppNXY2eVFVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjAxODc0CWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuNF94NjQtc2V0dXAuZXhlCnkyakwxU0lVMkRVS2d5RGFCR3ZLaGNFUWdtUFk5M3Q3b1BnTk9MV1N6ZTdqQ3FpMXBYa0RRYWo4L1B4R3JlQ0o4YU1iZ2hyWVlxNjhUV2tNcHJPdEJ3PT0K"
     }
   }
 }
