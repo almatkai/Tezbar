@@ -163,6 +163,8 @@ impl Shape {
 
 /// The bead that the sheet pours out of.
 const BEAD: f64 = 52.;
+/// How long the opening is designed to take, in seconds. `Motion::open` stretches it.
+const OPENING: f64 = 0.4;
 /// How long one screen takes to make way for another.
 const TURN: f64 = 0.30;
 /// How long the highlight of the chosen row takes to become the new screen.
@@ -254,16 +256,16 @@ impl Motion {
             h: BEAD,
         }
     }
-    /// `pace` is `None` when the window should be there at once.
-    pub fn open(&mut self, reduced: bool, pace: Option<f64>) {
+    /// The window takes `length` seconds to be there; 0 is at once.
+    pub fn open(&mut self, reduced: bool, length: f64) {
         self.reduced = reduced;
         self.lens_alpha = 0.;
         self.turn = None;
-        let Some(pace) = pace.filter(|_| !reduced) else {
+        if reduced || length <= 0. {
             self.settle();
             return;
-        };
-        self.pace = pace;
+        }
+        self.pace = OPENING / length;
         self.opening = Some(0.);
         self.body = Shape::at(self.seed());
     }
@@ -318,12 +320,21 @@ impl Motion {
     }
     /// Advances by `dt` seconds; `false` means everything is at rest.
     pub fn step(&mut self, dt: f64) -> bool {
-        let dt = dt.clamp(0., 1. / 30.);
-        let dt = if self.opening.is_some() {
-            dt * self.pace
-        } else {
-            dt
-        };
+        const LONGEST: f64 = 1. / 30.;
+        let mut left = dt.clamp(0., LONGEST);
+        if self.opening.is_some() {
+            left *= self.pace;
+        }
+        // A short opening covers a lot in one frame, more than the springs can take at once.
+        loop {
+            let busy = self.advance(left.min(LONGEST));
+            left -= LONGEST;
+            if left <= 0. || self.opening.is_none() {
+                return busy;
+            }
+        }
+    }
+    fn advance(&mut self, dt: f64) -> bool {
         let layout = &self.layout;
         let ease = |from: f64, to: f64, rate: f64| from + (to - from) * (1. - (-dt * rate).exp());
         let mut busy = false;
@@ -467,8 +478,8 @@ impl Glass {
     pub fn has_lens(&self) -> bool {
         self.scene.has_lens()
     }
-    pub fn open(&mut self, reduced: bool, pace: Option<f64>) {
-        self.motion.open(reduced, pace);
+    pub fn open(&mut self, reduced: bool, length: f64) {
+        self.motion.open(reduced, length);
         self.last = None;
         self.apply();
     }
@@ -1238,26 +1249,37 @@ mod tests {
     fn opened() -> Motion {
         let mut motion = Motion::default();
         motion.set(layout(0));
-        motion.open(false, Some(1.));
+        motion.open(false, OPENING);
         run(&mut motion);
         motion
     }
     #[::core::prelude::v1::test]
-    fn the_opening_runs_at_the_chosen_pace() {
-        let steps = |pace| {
+    fn the_opening_takes_the_chosen_time() {
+        for millis in [10, 50, 90, 400, 1000] {
             let mut m = opened();
-            m.open(false, Some(pace));
-            let mut n = 0;
-            while m.opening.is_some() {
-                m.step(1. / 120.);
-                n += 1;
-                assert!(n < 2000, "the opening must end");
+            m.open(false, f64::from(millis) / 1000.);
+            let there = |m: &Motion| {
+                let (at, to) = (m.body.rect(), m.layout.body);
+                let near = (at.w - to.w).abs() < to.w * 0.015 && (at.h - to.h).abs() < to.h * 0.015;
+                near && m.frame().content_alpha == 1.
+            };
+            let mut taken = 0;
+            while !there(&m) {
+                assert!(taken < 2000, "{millis} ms never opened: {:?}", m.frame());
+                m.step(0.002);
+                taken += 2;
             }
-            n
-        };
-        assert!(steps(0.5) > steps(1.) * 3 / 2);
+            assert!(
+                (millis * 7 / 10..=millis + 2).contains(&taken),
+                "{millis} ms took {taken}"
+            );
+            // A slow screen draws the same opening in big steps.
+            m.open(false, f64::from(millis) / 1000.);
+            assert!((0..600).any(|_| !m.step(1. / 30.)), "{millis} ms");
+            assert_eq!(m.body.rect(), m.layout.body);
+        }
         let mut m = opened();
-        m.open(false, None);
+        m.open(false, 0.);
         assert!(m.opening.is_none() && !m.reduced);
         assert_eq!(m.frame().content_alpha, 1.);
         assert_eq!(m.body.rect(), m.layout.body);
@@ -1266,7 +1288,7 @@ mod tests {
     fn opening_pours_from_one_bead() {
         let mut motion = Motion::default();
         motion.set(layout(0));
-        motion.open(false, Some(1.));
+        motion.open(false, OPENING);
         let first = motion.frame();
         assert_eq!(
             (first.body.w, first.content_alpha, first.lens),
@@ -1333,12 +1355,12 @@ mod tests {
     fn a_screen_comes_without_a_turn_in_an_opening_window_or_with_reduced_motion() {
         let mut motion = Motion::default();
         motion.set(layout(0));
-        motion.open(false, Some(1.));
+        motion.open(false, OPENING);
         motion.turn(true);
         assert!(motion.turn.is_none());
         let mut still = Motion::default();
         still.set(layout(0));
-        still.open(true, Some(1.));
+        still.open(true, OPENING);
         still.turn(true);
         assert_eq!(still.frame().content_alpha, 1.);
         // What arrives while the screen opens does not start it over.
@@ -1436,7 +1458,7 @@ mod tests {
     #[::core::prelude::v1::test]
     fn reduced_motion_is_there_at_once() {
         let mut still = Motion::default();
-        still.open(true, Some(1.));
+        still.open(true, OPENING);
         still.set(layout(2));
         still.step(1. / 120.);
         let frame = still.frame();

@@ -176,41 +176,8 @@ impl Clarity {
         }
     }
 }
-/// How quickly the launcher window fades in when it is shown.
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum OpenSpeed {
-    Off,
-    #[default]
-    Fast,
-    Normal,
-    Slow,
-}
-impl OpenSpeed {
-    pub const ALL: [Self; 4] = [Self::Off, Self::Fast, Self::Normal, Self::Slow];
-    pub fn millis(self) -> u64 {
-        match self {
-            Self::Off => 0,
-            Self::Fast => 90,
-            Self::Normal => 160,
-            Self::Slow => 280,
-        }
-    }
-    /// How fast an opening that already has a length of its own runs, where `Fast` is that
-    /// length; `None` opens at once.
-    pub fn pace(self) -> Option<f64> {
-        let millis = self.millis();
-        (millis > 0).then(|| Self::Fast.millis() as f64 / millis as f64)
-    }
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Off => "Off",
-            Self::Fast => "Fast",
-            Self::Normal => "Normal",
-            Self::Slow => "Slow",
-        }
-    }
-}
+/// The longest time the launcher may take to open, in milliseconds.
+pub const OPEN_MILLIS_MAX: u16 = 1000;
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UiState {
@@ -226,7 +193,8 @@ pub struct UiState {
     pub theme: Theme,
     pub look: Look,
     pub clarity: Clarity,
-    pub open_speed: OpenSpeed,
+    /// How long the launcher takes to open, once the user has said so.
+    pub open_millis: Option<u16>,
     pub release_notes_version: Option<String>,
     pub last_update_check: Option<f64>,
     pub auto_update_enabled: bool,
@@ -249,7 +217,7 @@ impl Default for UiState {
             theme: Theme::System,
             look: Look::Glass,
             clarity: Clarity::Balanced,
-            open_speed: OpenSpeed::default(),
+            open_millis: None,
             release_notes_version: None,
             last_update_check: None,
             auto_update_enabled: false,
@@ -314,6 +282,11 @@ pub struct ImportReport {
     pub used_existing: bool,
 }
 impl UiState {
+    /// How long the launcher takes to open; 0 is at once. Until the user chooses, Liquid Glass
+    /// and the plain window each keep the length they were designed with.
+    pub fn open_millis(&self, glass: bool) -> u16 {
+        self.open_millis.unwrap_or(if glass { 400 } else { 90 })
+    }
     pub fn record_launcher_query(&mut self, entry: &str) {
         self.launcher_query_history = vec![entry.into()];
     }
@@ -523,6 +496,16 @@ impl UiState {
         if s.last_update_check.is_some_and(|v| !v.is_finite()) {
             s.last_update_check = None;
         }
+        // Up to 0.3.1-beta.3 there were four speeds to choose from; "fast" was the default.
+        s.open_millis = s
+            .open_millis
+            .or_else(|| match s.unknown.get("openSpeed")?.as_str()? {
+                "off" => Some(0),
+                "normal" => Some(160),
+                "slow" => Some(280),
+                _ => None,
+            })
+            .map(|millis| millis.min(OPEN_MILLIS_MAX));
         Ok(s)
     }
     pub fn encode(&self) -> Result<String, String> {

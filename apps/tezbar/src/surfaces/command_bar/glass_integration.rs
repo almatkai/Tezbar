@@ -60,8 +60,8 @@ impl Launcher {
         self.mode_shift.reset();
         self.home_view.reset();
         if let Some(it) = &mut self.glass {
-            it.glass
-                .open(cx.reduce_motion(), self.state.open_speed.pace());
+            let millis = self.state.open_millis(true);
+            it.glass.open(cx.reduce_motion(), f64::from(millis) / 1000.);
             // It pours out with whatever is in it.
             (it.screen, it.turn) = (None, None);
             self.tick_glass(w, cx);

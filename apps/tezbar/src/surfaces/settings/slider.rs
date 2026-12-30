@@ -1,43 +1,44 @@
-//! The slider for how fast the launcher appears.
+//! The slider for how long the launcher takes to open.
 use super::*;
 use std::{cell::Cell, rc::Rc};
 use tezbar_ui::tokens::Tokens;
 
 /// Where the slider was last painted.
 pub(super) type Track = Rc<Cell<Option<Bounds<Pixels>>>>;
-const WIDTH: f32 = 220.;
+const WIDTH: f32 = 240.;
 const BEAD: f32 = 18.;
-const LAST: usize = OpenSpeed::ALL.len() - 1;
+/// Milliseconds between two positions.
+const STEP: u16 = 10;
 
-/// The stop nearest to `x`, counted from the left edge of a slider `width` wide.
-fn stop_at(x: f32, width: f32) -> usize {
-    let part = (x - BEAD / 2.) / (width - BEAD).max(1.);
-    (part.clamp(0., 1.) * LAST as f32).round() as usize
+/// The time at `x`, counted from the left edge of a slider `width` wide.
+fn millis_at(x: f32, width: f32) -> u16 {
+    let part = ((x - BEAD / 2.) / (width - BEAD).max(1.)).clamp(0., 1.);
+    (part * f32::from(OPEN_MILLIS_MAX / STEP)).round() as u16 * STEP
 }
 impl SettingsContent {
-    fn speed_stop(&self) -> usize {
-        OpenSpeed::ALL
-            .iter()
-            .position(|speed| *speed == self.state.open_speed)
-            .unwrap_or(0)
+    pub(super) fn open_millis(&self) -> u16 {
+        let glass = self.state.look != Look::Classic && crate::windows::glass::available();
+        self.speed_drag
+            .unwrap_or_else(|| self.state.open_millis(glass))
     }
-    fn set_speed_stop(&mut self, stop: usize, w: &mut Window, cx: &mut Context<Self>) {
-        let speed = OpenSpeed::ALL[stop.min(LAST)];
-        // A drag passes the same stop many times; only a new one is saved.
-        if speed != self.state.open_speed {
-            self.action(Action::OpenSpeed(speed), w, cx);
+    fn speed_pointer(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        if let Some(b) = self.speed_track.get() {
+            let millis = millis_at(f32::from(at.x - b.left()), f32::from(b.size.width));
+            if self.speed_drag.replace(millis) != Some(millis) {
+                cx.notify();
+            }
+        }
+    }
+    /// One drag passes dozens of positions; only the last one is saved.
+    fn speed_release(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(millis) = self.speed_drag.take() {
+            self.action(Action::OpenMillis(millis), w, cx);
             cx.notify();
         }
     }
-    fn speed_pointer(&mut self, at: Point<Pixels>, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(b) = self.speed_track.get() {
-            let stop = stop_at(f32::from(at.x - b.left()), f32::from(b.size.width));
-            self.set_speed_stop(stop, w, cx);
-        }
-    }
     pub(super) fn speed_slider(&self, t: Tokens, cx: &mut Context<Self>) -> Stateful<Div> {
-        let stop = self.speed_stop();
-        let left = |stop: usize| BEAD / 2. + (WIDTH - BEAD) * stop as f32 / LAST as f32;
+        let millis = self.open_millis();
+        let filled = (WIDTH - BEAD) * f32::from(millis) / f32::from(OPEN_MILLIS_MAX);
         let bar = |width: f32| {
             div()
                 .absolute()
@@ -51,11 +52,11 @@ impl SettingsContent {
         let view = cx.entity().downgrade();
         let up = view.clone();
         div()
-            .id("open-speed-slider")
-            .debug_selector(|| "open-speed-slider".into())
+            .id("open-millis-slider")
+            .debug_selector(|| "open-millis-slider".into())
             .role(Role::Slider)
-            .aria_label("Appearing speed")
-            .aria_value(self.state.open_speed.label())
+            .aria_label("Opening time")
+            .aria_value(format!("{millis} ms"))
             .tab_index(0)
             .relative()
             .flex_shrink_0()
@@ -66,38 +67,32 @@ impl SettingsContent {
             .focus_visible(move |d| d.bg(t.selected))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|v, e: &MouseDownEvent, w, cx| {
-                    v.speed_drag = true;
-                    v.speed_pointer(e.position, w, cx);
-                }),
+                cx.listener(|v, e: &MouseDownEvent, _, cx| v.speed_pointer(e.position, cx)),
             )
             .on_key_down(cx.listener(|v, e: &KeyDownEvent, w, cx| {
-                let stop = v.speed_stop();
+                let millis = v.open_millis();
                 let next = match e.keystroke.key.as_str() {
-                    "left" | "down" => stop.saturating_sub(1),
-                    "right" | "up" => stop + 1,
+                    "left" | "down" => millis.saturating_sub(STEP),
+                    "right" | "up" => millis + STEP,
+                    "pagedown" => millis.saturating_sub(10 * STEP),
+                    "pageup" => millis + 10 * STEP,
                     "home" => 0,
-                    "end" => LAST,
+                    "end" => OPEN_MILLIS_MAX,
                     _ => return,
-                };
-                v.set_speed_stop(next, w, cx);
+                }
+                .min(OPEN_MILLIS_MAX);
+                if next != millis {
+                    v.action(Action::OpenMillis(next), w, cx);
+                    cx.notify();
+                }
                 cx.stop_propagation();
             }))
             .child(bar(WIDTH - BEAD).bg(t.pill_strong))
-            .child(bar(left(stop) - BEAD / 2.).bg(t.accent))
-            .children((0..=LAST).map(|at| {
-                div()
-                    .absolute()
-                    .left(px(left(at) - 3.))
-                    .top(px(BEAD / 2. - 3.))
-                    .size(px(6.))
-                    .rounded_full()
-                    .bg(if at <= stop { t.accent } else { t.text4 })
-            }))
+            .child(bar(filled).bg(t.accent))
             .child(
                 div()
                     .absolute()
-                    .left(px(left(stop) - BEAD / 2.))
+                    .left(px(filled))
                     .top(px(0.))
                     .size(px(BEAD))
                     .rounded_full()
@@ -117,17 +112,17 @@ impl SettingsContent {
                                 return;
                             }
                             let _ = view.update(cx, |v, cx| {
-                                if !v.speed_drag {
+                                if v.speed_drag.is_none() {
                                 } else if e.pressed_button == Some(MouseButton::Left) {
-                                    v.speed_pointer(e.position, w, cx);
+                                    v.speed_pointer(e.position, cx);
                                 } else {
-                                    v.speed_drag = false;
+                                    v.speed_release(w, cx);
                                 }
                             });
                         });
-                        w.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
+                        w.on_mouse_event(move |e: &MouseUpEvent, phase, w, cx| {
                             if phase == DispatchPhase::Bubble && e.button == MouseButton::Left {
-                                let _ = up.update(cx, |v, _| v.speed_drag = false);
+                                let _ = up.update(cx, |v, cx| v.speed_release(w, cx));
                             }
                         });
                     },
@@ -141,12 +136,19 @@ impl SettingsContent {
 mod tests {
     use super::*;
     #[::core::prelude::v1::test]
-    fn every_position_belongs_to_the_nearest_stop() {
-        assert_eq!(stop_at(-40., WIDTH), 0);
-        assert_eq!(stop_at(BEAD / 2., WIDTH), 0);
-        assert_eq!(stop_at(WIDTH / 3., WIDTH), 1);
-        assert_eq!(stop_at(WIDTH * 2. / 3., WIDTH), 2);
-        assert_eq!(stop_at(WIDTH + 40., WIDTH), LAST);
-        assert_eq!(stop_at(10., 0.), LAST);
+    fn the_whole_range_is_within_reach() {
+        assert_eq!(millis_at(-40., WIDTH), 0);
+        assert_eq!(millis_at(BEAD / 2., WIDTH), 0);
+        assert_eq!(millis_at(WIDTH / 2., WIDTH), OPEN_MILLIS_MAX / 2);
+        assert_eq!(millis_at(WIDTH + 40., WIDTH), OPEN_MILLIS_MAX);
+        assert_eq!(millis_at(10., 0.), OPEN_MILLIS_MAX);
+        for x in 0..=WIDTH as u16 {
+            assert_eq!(millis_at(x.into(), WIDTH) % STEP, 0);
+        }
+        // Every position can be picked with the pointer.
+        let picked: std::collections::BTreeSet<_> = (0..=WIDTH as u16)
+            .map(|x| millis_at(x.into(), WIDTH))
+            .collect();
+        assert_eq!(picked.len(), usize::from(OPEN_MILLIS_MAX / STEP) + 1);
     }
 }

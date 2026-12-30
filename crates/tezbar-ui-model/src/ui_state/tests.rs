@@ -307,3 +307,19 @@ fn opus_windows_sharing_retry_is_bounded_and_other_errors_immediate() {
     .is_err());
     assert_eq!(calls, 1);
 }
+#[test]
+fn the_opening_time_is_a_number_and_older_choices_carry_over() {
+    let read = |raw: &str| UiState::decode(raw).unwrap();
+    let fresh = read(r#"{"version":1}"#);
+    assert_eq!((fresh.open_millis(true), fresh.open_millis(false)), (400, 90));
+    for (old, millis) in [("off", Some(0)), ("fast", None), ("normal", Some(160)), ("slow", Some(280))] {
+        let state = read(&format!(r#"{{"version":1,"openSpeed":"{old}"}}"#));
+        assert_eq!(state.open_millis, millis, "{old}");
+        // An older version still finds its own setting.
+        assert!(state.encode().unwrap().contains(&format!(r#""openSpeed": "{old}""#)));
+    }
+    let chosen = read(r#"{"version":1,"openSpeed":"slow","openMillis":0}"#);
+    assert_eq!((chosen.open_millis(true), chosen.open_millis(false)), (0, 0));
+    assert_eq!(read(&chosen.encode().unwrap()), chosen);
+    assert_eq!(read(r#"{"version":1,"openMillis":5000}"#).open_millis, Some(OPEN_MILLIS_MAX));
+}

@@ -1752,7 +1752,7 @@ impl Render for Launcher {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let surface = self.render_surface(w, cx);
         let surface = self.with_glass(surface, cx);
-        let millis = self.state.open_speed.millis();
+        let millis = self.state.open_millis(false);
         // Liquid Glass animates its own opening. Elsewhere the animation id changes on every
         // show, which restarts the fade-in; it is skipped when the user turned it off or the
         // OS asks for reduced motion.
@@ -1764,7 +1764,7 @@ impl Render for Launcher {
             .child(surface)
             .with_animation(
                 SharedString::from(format!("launcher-open-{}", self.show_seq)),
-                gpui::Animation::new(Duration::from_millis(millis))
+                gpui::Animation::new(Duration::from_millis(millis.into()))
                     .with_easing(gpui::ease_out_quint()),
                 |d, delta| d.opacity(0.35 + 0.65 * delta),
             )

@@ -475,8 +475,8 @@ impl SettingsContent {
             .child(line().child("Interface scale").child(self.select("Interface scale",&format!("{:.0}%",zoom*100.),(0..26).map(|i|{let p=75+i*5;(format!("{p}%"),Action::Zoom(p as f64/100.))}).collect(),t,cx)).child(self.b("100%",Action::Zoom(1.),t,cx)))
             .child(line().child("Width").child(div().w(px(80.)).child(self.field_view("layout.width"))).child("Height").child(div().w(px(80.)).child(self.field_view("layout.height"))).child(self.b("Apply",Action::Layout,t,cx)))
             .child(note("Drag any edge or corner to resize. Size, position and scale are remembered for each display. Use ⌘/Ctrl +/− or 0 to change scale; add Alt in Terminal to keep its text zoom separate.",t))
-            .child(line().gap(px(14.)).child("Appearing speed").child(self.speed_slider(t,cx)).child(div().w(px(56.)).text_color(t.text2).child(self.state.open_speed.label())))
-            .child(note("How fast the launcher opens. Off shows it instantly, and so does reduced motion in your system settings.",t))
+            .child(line().gap(px(14.)).child("Opening time").child(self.speed_slider(t,cx)).child(div().w(px(64.)).text_color(t.text2).child(format!("{} ms",self.open_millis()))))
+            .child(note("How long the launcher takes to open. At 0 ms it is there at once, as it is with reduced motion in your system settings.",t))
             .child(line().child(self.b("Reset size & scale for this display",Action::ResetLayout,t,cx)));
         let mut d = div()
             .child(setting(

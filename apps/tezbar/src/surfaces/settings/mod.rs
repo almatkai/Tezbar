@@ -27,7 +27,7 @@ use tezbar_ui_model::{
         self, DeviceEffect, DevicePhase, DeviceSignIn, Edit, ProviderDraft,
         contributions::{Action as ContributionAction, Contributions},
     },
-    ui_state::{Clarity, Look, OpenSpeed, Theme, UiState},
+    ui_state::{Clarity, Look, OPEN_MILLIS_MAX, Theme, UiState},
 };
 pub type Reply = Result<Value, String>;
 pub type SettingsFuture = std::pin::Pin<Box<dyn std::future::Future<Output = Reply> + Send>>;
@@ -91,7 +91,7 @@ pub enum SettingsEffect {
     Theme(Theme),
     Look(Look),
     Clarity(Clarity),
-    OpenSpeed(OpenSpeed),
+    OpenMillis(u16),
     RememberTab(String),
     Currency(Option<String>),
     AutoUpdate(bool),
@@ -186,7 +186,7 @@ pub enum Action {
     Theme(Theme),
     Look(Look),
     Clarity(Clarity),
-    OpenSpeed(OpenSpeed),
+    OpenMillis(u16),
     Currency,
     AutoUpdate(bool),
     Update(UpdateAction),
@@ -343,7 +343,8 @@ pub struct SettingsContent {
     /// Focus seen by the previous render, to spot focus left on a vanished element.
     last_focus: Option<FocusHandle>,
     speed_track: slider::Track,
-    speed_drag: bool,
+    /// What the slider shows while it is dragged; saved when it is let go.
+    speed_drag: Option<u16>,
     secret_slots: BTreeMap<String, Vec<settings::contributions::SecretDescriptor>>,
     oauth_sessions: BTreeMap<(String, String), u64>,
     review: Option<Value>,
@@ -432,7 +433,7 @@ impl SettingsContent {
             dialog_focus: cx.focus_handle(),
             last_focus: None,
             speed_track: Default::default(),
-            speed_drag: false,
+            speed_drag: None,
             secret_slots: BTreeMap::new(),
             oauth_sessions: BTreeMap::new(),
             review: None,
@@ -1958,9 +1959,9 @@ impl SettingsContent {
                 self.state.clarity = clarity;
                 cx.emit(SettingsEffect::Clarity(clarity));
             }
-            Action::OpenSpeed(speed) => {
-                self.state.open_speed = speed;
-                cx.emit(SettingsEffect::OpenSpeed(speed));
+            Action::OpenMillis(millis) => {
+                self.state.open_millis = Some(millis);
+                cx.emit(SettingsEffect::OpenMillis(millis));
             }
             Action::Currency => {
                 let c = self.value("currency").trim().to_uppercase();

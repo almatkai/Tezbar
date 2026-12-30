@@ -2710,31 +2710,49 @@ fn google_oauth_settings_live_in_dialog_and_compatible_extensions(cx: &mut TestA
     );
 }
 #[gpui::test]
-fn appearing_speed_slider_follows_the_pointer_and_the_keyboard(cx: &mut TestAppContext) {
+fn opening_time_slider_follows_the_pointer_and_the_keyboard(cx: &mut TestAppContext) {
     let rt = runtime(cx);
     let store = SettingsStore::new(fixture());
-    let (view, cx) =
-        cx.add_window_view(|w, cx| SettingsContent::new(store, &UiState::default(), w, cx));
-    cx.update(|w, cx| view.update(cx, |v, cx| v.activate_tab(Tab::General, w, cx)));
+    let state = UiState {
+        look: Look::Classic,
+        ..Default::default()
+    };
+    let (view, cx) = cx.add_window_view(|w, cx| SettingsContent::new(store, &state, w, cx));
+    let saved = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = saved.clone();
+    cx.update(|w, cx| {
+        view.update(cx, |v, cx| v.activate_tab(Tab::General, w, cx));
+        cx.subscribe(&view, move |_, effect: &SettingsEffect, _| {
+            if let SettingsEffect::OpenMillis(millis) = effect {
+                log.borrow_mut().push(*millis);
+            }
+        })
+        .detach();
+    });
     settle(&rt, cx);
-    let speed = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.state.open_speed);
-    assert_eq!(speed(cx), OpenSpeed::Fast);
-    let b = cx.debug_bounds("open-speed-slider").unwrap();
+    let shown = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.open_millis());
+    assert_eq!(shown(cx), 90, "what it was before anything was chosen");
+    let b = cx.debug_bounds("open-millis-slider").unwrap();
     let (none, left) = (Modifiers::default(), MouseButton::Left);
     cx.simulate_mouse_down(point(b.right() - px(4.), b.center().y), left, none);
-    assert_eq!(speed(cx), OpenSpeed::Slow);
+    assert_eq!(shown(cx), 1000);
     // The drag goes on below the slider and past its end.
-    cx.simulate_mouse_move(b.origin + point(b.size.width * 0.64, px(90.)), left, none);
-    assert_eq!(speed(cx), OpenSpeed::Normal);
+    cx.simulate_mouse_move(b.center() + point(px(0.), px(90.)), left, none);
+    assert_eq!(shown(cx), 500);
     cx.simulate_mouse_move(b.origin - point(px(60.), px(0.)), left, none);
-    assert_eq!(speed(cx), OpenSpeed::Off);
+    assert_eq!(shown(cx), 0);
+    cx.simulate_mouse_move(b.center() - point(px(66.6), px(0.)), left, none);
+    assert_eq!(shown(cx), 200);
+    assert!(saved.borrow().is_empty(), "nothing is saved during the drag");
     cx.simulate_mouse_up(b.origin, left, none);
     cx.simulate_mouse_move(b.center(), None, none);
-    assert_eq!(speed(cx), OpenSpeed::Off);
-    cx.simulate_keystrokes("right right");
-    assert_eq!(speed(cx), OpenSpeed::Normal);
+    assert_eq!(shown(cx), 200);
+    assert_eq!(*saved.borrow(), [200]);
+    cx.simulate_keystrokes("right right left pageup");
+    assert_eq!(shown(cx), 310);
     cx.simulate_keystrokes("end right");
-    assert_eq!(speed(cx), OpenSpeed::Slow);
+    assert_eq!(shown(cx), 1000);
     cx.simulate_keystrokes("home left");
-    assert_eq!(speed(cx), OpenSpeed::Off);
+    assert_eq!(shown(cx), 0);
+    assert_eq!(*saved.borrow(), [200, 210, 220, 210, 310, 1000, 0]);
 }
