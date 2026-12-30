@@ -1,21 +1,21 @@
 {
-  "version": "0.3.1-beta.4",
+  "version": "0.3.1-beta.5",
   "channel": "beta",
   "appIdentifier": "com.tezbar.app",
-  "notes": "# Tezbar 0.3.1-beta.4\n\nYou now set the opening time of the launcher yourself: a slider in Settings, General, from 0 to 1000 ms in steps of 10. It replaces Off, Fast, Normal and Slow. At 0 ms the launcher is there at once.\n\nThe number is the time the opening really takes, with Liquid Glass and without it. Until you move the slider the launcher opens as before: 400 ms with Liquid Glass, 90 ms without. If you had chosen Off, Normal or Slow, that becomes 0, 160 or 280 ms.\n",
-  "pub_date": "2026-12-30T03:47:14.308Z",
+  "notes": "# Tezbar 0.3.1-beta.5\n\nWith Liquid Glass, buttons that flow together are now one drop of one colour. The chosen tab and the one you point at join without a line between them, stretch towards the pointer like the buttons below, and stay joined for as long as the pointer rests there.\n\nOpen and Actions at the bottom also flow into each other, with a gradient from one colour to the other.\n\nPinned commands are glass drops now. With five or fewer pinned there is more room for each, so longer names fit.\n",
+  "pub_date": "2026-12-30T19:29:12.762Z",
   "platforms": {
     "darwin-aarch64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.4/Tezbar_0.3.1-beta.4_aarch64.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNENpWWYzWlNkbXVDNEpCajFXMVMrcUpLTyt2S1Y2UWhJT1BzYTNCdWo5ZkdXU01uRHZycURLVXZjOThoVFNiMWZOWUVNYVpudzlyVm1UeDBzNFRtYWc4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjAyMjg2CWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuNF9hYXJjaDY0LmFwcC50YXIuZ3oKL0pXeWsyaDRVV2RheStIWlpmOFV0UHhGbnZPaGFlb3EvODBLQm83a1ZKUEkwMFJXWGNjaW5hMUM0T3pidEFUV3VVNk1CRjBUeEdUbm1tWGF4dENiQ0E9PQo="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.5/Tezbar_0.3.1-beta.5_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEhFbXQydzNVTmcvTWV0dHZveUozRE1YOUdCL0lOaWdyaTNOYkcxVEZrNzZSaktEWnUzNjBoRTlCS0ZhRHhWL3BsK2JkTEV1VmltTnRjc3EyR2hBRVFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjU4MjE5CWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuNV9hYXJjaDY0LmFwcC50YXIuZ3oKci9BWkpQUVhsQUxRbDZKOTRRYURjWS9RY29vQkpTQ0xlMXJBWm95M0NXWmZsUlo1Z0JURHZHSUJLUHFhdmw2OUJpeXc0ajJXOC9zbTJkSEhzN2ljQmc9PQo="
     },
     "windows-x86_64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.4/Tezbar_0.3.1-beta.4_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEthNUp4Q1ZnS0tuWUQ2aGlaT01oMTZib29KZ296M2JRaFdGSFk3bFB4aC9nSWoyeUFKb0ZqMmIxOTAxSnlTb2VrR0VpenZvRW1ra2hVN2ppNXY2eVFVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjAxODc0CWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuNF94NjQtc2V0dXAuZXhlCnkyakwxU0lVMkRVS2d5RGFCR3ZLaGNFUWdtUFk5M3Q3b1BnTk9MV1N6ZTdqQ3FpMXBYa0RRYWo4L1B4R3JlQ0o4YU1iZ2hyWVlxNjhUV2tNcHJPdEJ3PT0K"
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.5/Tezbar_0.3.1-beta.5_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNE80dmJxYnpRaHJiVGZ3ODlhbmc0aCt5NGVwTFNKODlSTXEwYlJ6aXJCeTdyWlhIdTFOa0J6WmdPclhDNHVxUHJUNGorRm53cURiQmhFUU56V3o3Z0FRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjU4NzY1CWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuNV94NjQtc2V0dXAuZXhlCjFBZlBCTkFVa3BZem0vM05IZS81VFppT0tmN1FsVWp6NHRBN1EzVWhCbHhCRFZuYzBaRk93UlVOUmVnQU04S0lKT253Q0o5Z3hHTEQrQ3hPS1NqakNRPT0K"
     },
     "windows-x86_64-nsis": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.4/Tezbar_0.3.1-beta.4_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEthNUp4Q1ZnS0tuWUQ2aGlaT01oMTZib29KZ296M2JRaFdGSFk3bFB4aC9nSWoyeUFKb0ZqMmIxOTAxSnlTb2VrR0VpenZvRW1ra2hVN2ppNXY2eVFVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjAxODc0CWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuNF94NjQtc2V0dXAuZXhlCnkyakwxU0lVMkRVS2d5RGFCR3ZLaGNFUWdtUFk5M3Q3b1BnTk9MV1N6ZTdqQ3FpMXBYa0RRYWo4L1B4R3JlQ0o4YU1iZ2hyWVlxNjhUV2tNcHJPdEJ3PT0K"
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.5/Tezbar_0.3.1-beta.5_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNE80dmJxYnpRaHJiVGZ3ODlhbmc0aCt5NGVwTFNKODlSTXEwYlJ6aXJCeTdyWlhIdTFOa0J6WmdPclhDNHVxUHJUNGorRm53cURiQmhFUU56V3o3Z0FRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NjU4NzY1CWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuNV94NjQtc2V0dXAuZXhlCjFBZlBCTkFVa3BZem0vM05IZS81VFppT0tmN1FsVWp6NHRBN1EzVWhCbHhCRFZuYzBaRk93UlVOUmVnQU04S0lKT253Q0o5Z3hHTEQrQ3hPS1NqakNRPT0K"
     }
   }
 }
