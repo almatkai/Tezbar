@@ -1492,16 +1492,19 @@ impl Liquid {
         skins.first().copied().unwrap_or(self.skin)
     }
 }
-/// Paints only what lies between `from` and `to`.
+/// Paints only what lies between `from` and `to`, each on the border of two pixels: a pixel that
+/// two pieces share would be left out by both and show as a seam.
 fn within(from: f32, to: f32, zoom: f32, window: &mut Window, paint: impl FnOnce(&mut Window)) {
     if to <= from {
         return;
     }
+    let scale = window.scale_factor();
+    let edge = |x: f32| px((x * zoom * scale).round() / scale);
+    if edge(to) <= edge(from) {
+        return;
+    }
     let mask = ContentMask {
-        bounds: Bounds::from_corners(
-            point(px(from * zoom), px(-1e5)),
-            point(px(to * zoom), px(1e5)),
-        ),
+        bounds: Bounds::from_corners(point(edge(from), px(-1e5)), point(edge(to), px(1e5))),
     };
     window.with_content_mask(Some(mask), paint);
 }
