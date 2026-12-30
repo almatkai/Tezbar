@@ -1064,9 +1064,12 @@ fn blend(a: f32, b: f32, k: f32) -> f32 {
 impl Shape {
     /// The middle of the gap after button `n`, and how far to either side the colours may run
     /// into one another. Never past the middle of a button: from there on it is the next one's.
+    /// A swollen drop next to one that is not there reaches beyond the gap, and so does its colour.
     fn border(&self, n: usize, most: f32) -> (f32, f32) {
-        let (a, b) = (self.drops[n].0, self.drops[n + 1].0);
-        let cut = (a.x + a.w + b.x - b.w) / 2.;
+        let ((a, full), (b, next)) = (self.drops[n], self.drops[n + 1]);
+        let less = |c: &Capsule, size: f32| (1. - size) * (c.w.min(c.h) + 4.);
+        let cut = (a.x + a.w - less(&a, full) + b.x - b.w + less(&b, next)) / 2.;
+        let cut = cut.min(b.x).max(a.x);
         (cut, (cut - a.x).min(b.x - cut).clamp(0., most))
     }
     /// How much of the mark on the chosen tab spreads over each of the tabs: one that flows
@@ -2335,6 +2338,15 @@ mod tests {
         let stained = shape.stained(0);
         assert!(stained[0] > 0.98 && stained[1] == stained[0], "{stained:?}");
         assert_eq!(stained[2..], [0., 0.]);
+        // Swollen as it is, all of it has that colour: nothing is cut off at the next tab.
+        for swollen in [1., 1.05, 1.1] {
+            let mut shape = s.shape();
+            shape.drops[1].1 = swollen;
+            shape.drops[2].1 = 0.;
+            let (c, _) = shape.drops[1];
+            let edge = c.x + c.w + (swollen - 1.) * (c.h + 4.);
+            assert!(shape.border(1, 0.).0 > edge + 1., "{swollen}");
+        }
         // Drying up, it loses the colour first: nothing bright is left to vanish at once.
         s.pointer = None;
         let mut before = stained[1];
