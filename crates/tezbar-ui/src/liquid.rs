@@ -260,6 +260,29 @@ impl Skin {
         }
         self
     }
+    /// What lies `x` of the way from this one to the next.
+    fn towards(self, next: Self, x: f32) -> Self {
+        let pair = |a: (Hsla, Hsla), b: (Hsla, Hsla)| (mixed(a.0, b.0, x), mixed(a.1, b.1, x));
+        Self {
+            body: pair(self.body, next.body),
+            rim: pair(self.rim, next.rim),
+            lit: mixed(self.lit, next.lit, x),
+            ..self
+        }
+    }
+    /// The same with all that is painted inside its outline made fainter.
+    fn faded(mut self, by: f32) -> Self {
+        for color in [
+            &mut self.body.0,
+            &mut self.body.1,
+            &mut self.rim.0,
+            &mut self.rim.1,
+            &mut self.lit,
+        ] {
+            color.a *= by;
+        }
+        self
+    }
     pub fn solid(color: Hsla, lit: Hsla) -> Self {
         Self {
             body: (color, color),
@@ -271,16 +294,39 @@ impl Skin {
         }
     }
 }
+/// Mixes light, not hues: from blue to white glass there is no other colour on the way.
+fn mixed(a: Hsla, b: Hsla, x: f32) -> Hsla {
+    let (a, b) = (Rgba::from(a), Rgba::from(b));
+    let alpha = a.a + (b.a - a.a) * x;
+    if alpha <= 0. {
+        return transparent_black();
+    }
+    let part = |p: f32, q: f32| (p * a.a * (1. - x) + q * b.a * x) / alpha;
+    Rgba {
+        r: part(a.r, b.r),
+        g: part(a.g, b.g),
+        b: part(a.b, b.b),
+        a: alpha,
+    }
+    .into()
+}
 /// A button of the row; `live` is false while it is disabled.
 pub struct Drop {
     child: AnyElement,
     live: bool,
     full: f32,
+    skin: Option<Skin>,
 }
 impl Drop {
     /// How much liquid is in it: 0 is dried up, a little over 1 swollen.
     pub fn full(mut self, full: f32) -> Self {
         self.full = full;
+        self
+    }
+    /// Made of something else than the rest of the row. Where the two flow together, one colour
+    /// runs into the other.
+    pub fn of(mut self, skin: Skin) -> Self {
+        self.skin = Some(skin);
         self
     }
 }
@@ -289,6 +335,7 @@ pub fn drop(live: bool, child: impl IntoElement) -> Drop {
         child: child.into_any_element(),
         live,
         full: 1.,
+        skin: None,
     }
 }
 /// A row of buttons, left to right. Their own backgrounds must be left out: `skin` paints them.
@@ -856,15 +903,25 @@ impl State {
     }
     fn shape(&self) -> Shape {
         let drops = self.drops();
-        let necks = drops
+        let (necks, ties) = drops
             .windows(2)
             .enumerate()
             .map(|(i, pair)| {
-                let (k, _, touch) = self.neck_between(i, pair[0], pair[1]);
+                let (k, thick, touch) = self.neck_between(i, pair[0], pair[1]);
                 // Snapped, both ends are well apart at once and only their tips draw back slowly.
-                if self.fused[i] { k } else { k.min(touch * 0.5) }
+                if self.fused[i] {
+                    // A tab that dries up loses the colour before it is gone.
+                    let there = if self.ghost {
+                        ease((pair[0].1.min(pair[1].1) - 0.7) / 0.25)
+                    } else {
+                        1.
+                    };
+                    (k, ease((thick - THIN) / 5.) * there)
+                } else {
+                    (k.min(touch * 0.5), 0.)
+                }
             })
-            .collect();
+            .unzip();
         let pulls = self
             .pull
             .iter()
@@ -878,6 +935,7 @@ impl State {
             drops,
             pulls,
             necks,
+            ties,
             mark: self.mark(),
         }
     }
@@ -949,6 +1007,8 @@ struct Shape {
     drops: Vec<(Capsule, f32)>,
     pulls: Vec<Pull>,
     necks: Vec<f32>,
+    /// How far two neighbours are one: 0 apart and just before the neck snaps, 1 as one drop.
+    ties: Vec<f32>,
     mark: Option<Mark>,
 }
 #[derive(Clone, Copy)]
@@ -1002,6 +1062,26 @@ fn blend(a: f32, b: f32, k: f32) -> f32 {
     a.min(b) - if k > 0. { near * near / (4. * k) } else { 0. }
 }
 impl Shape {
+    /// The middle of the gap after button `n`, and how far to either side the colours may run
+    /// into one another. Never past the middle of a button: from there on it is the next one's.
+    fn border(&self, n: usize, most: f32) -> (f32, f32) {
+        let (a, b) = (self.drops[n].0, self.drops[n + 1].0);
+        let cut = (a.x + a.w + b.x - b.w) / 2.;
+        (cut, (cut - a.x).min(b.x - cut).clamp(0., most))
+    }
+    /// How much of the mark on the chosen tab spreads over each of the tabs: one that flows
+    /// together with it has its colour.
+    fn stained(&self, chosen: usize) -> Vec<f32> {
+        let calm = 1. - self.mark.map_or(0., |mark| (mark.blend / 8.).min(1.));
+        let mut out = vec![0f32; self.drops.len()];
+        for (n, tie) in self.ties.iter().enumerate() {
+            if n == chosen || n + 1 == chosen {
+                out[n] = out[n].max(tie * calm);
+                out[n + 1] = out[n + 1].max(tie * calm);
+            }
+        }
+        out
+    }
     /// Below zero inside the liquid.
     fn distance(&self, x: f32, y: f32) -> f32 {
         let mut all = f32::MAX;
@@ -1161,19 +1241,16 @@ fn sweep(angle: f32, (a, from): (Hsla, f32), (b, to): (Hsla, f32)) -> Background
 }
 impl Liquid {
     fn paint_body(&self, state: &State, window: &mut Window) {
-        let (mut skin, zoom) = (self.skin, self.zoom);
+        let zoom = self.zoom;
         let shape = state.shape();
         // The last drop of a row that shows nothing at rest fades as it dries up.
         let fullest = shape.drops.iter().fold(0f32, |most, d| most.max(d.1));
-        for color in [
-            &mut skin.body.0,
-            &mut skin.body.1,
-            &mut skin.rim.0,
-            &mut skin.rim.1,
-            &mut skin.lit,
-        ] {
-            color.a *= ease(fullest * 1.3);
-        }
+        let skin = self.skin.faded(ease(fullest * 1.3));
+        let skins: Vec<Skin> = self
+            .drops
+            .iter()
+            .map(|d| d.skin.map_or(skin, |own| own.faded(ease(fullest * 1.3))))
+            .collect();
         let Some(grid) = shape.trace() else {
             return;
         };
@@ -1181,7 +1258,7 @@ impl Liquid {
         let Some(body) = path(PathBuilder::fill(), &outlines, zoom) else {
             return;
         };
-        let clear = skin.body.0.a.min(skin.body.1.a) < 0.99;
+        let clear = skins.iter().any(|s| s.body.0.a.min(s.body.1.a) < 0.99);
         if clear {
             // A shadow under clear glass would be seen through it as a grey fill: this one only
             // follows the edge, along the necks too.
@@ -1230,64 +1307,84 @@ impl Liquid {
                 window.paint_path(edge, line);
             }
         }
-        window.paint_path(
-            body.clone(),
-            sweep(180., (skin.body.0, 0.), (skin.body.1, 1.)),
-        );
+        let spans = self.spans(&shape, &skins);
+        for (from, to, skin) in &spans {
+            within(*from, *to, zoom, window, |window| {
+                window.paint_path(
+                    body.clone(),
+                    sweep(180., (skin.body.0, 0.), (skin.body.1, 1.)),
+                )
+            });
+        }
         // The light flows through a neck along with the liquid. It is the same path once more,
         // cut from the middle of one button to the middle of the next.
         let (left, right) = outlines
             .iter()
             .flatten()
             .fold((f32::MAX, f32::MIN), |e, p| (e.0.min(p.0), e.1.max(p.0)));
+        let mut light: Vec<f32> = state
+            .glow
+            .iter()
+            .map(|glow| glow.position.clamp(0., 2.))
+            .collect();
+        let chosen = self.chosen.filter(|(i, _)| *i < shape.drops.len());
+        let stained = chosen.map(|(i, _)| shape.stained(i)).unwrap_or_default();
+        if chosen.is_some() {
+            // Tabs that are one drop are lit as one.
+            for (n, tie) in shape.ties.iter().enumerate() {
+                let most = light[n].max(light[n + 1]);
+                for i in [n, n + 1] {
+                    light[i] += (most - light[i]) * tie;
+                }
+            }
+        }
         let glow = |i: usize| Hsla {
-            a: skin.lit.a * state.glow[i].position.clamp(0., 2.),
-            ..skin.lit
+            a: skins[i].lit.a * light[i],
+            ..skins[i].lit
+        };
+        let stain = |i: usize| match chosen {
+            Some((_, color)) => color.opacity(stained[i]),
+            None => transparent_black(),
         };
         // The mark on its way joins the buttons it passes, so no light ends sharply there.
         let flow = shape.mark.map_or(0., |mark| mark.blend / 8.);
-        let mut from = left - 1.;
-        for (i, (c, _)) in shape.drops.iter().enumerate() {
-            let last = i + 1 == shape.drops.len();
-            let to = shape
-                .drops
-                .get(i + 1)
-                .map_or(right + 1., |(next, _)| (c.x + c.w + next.x - next.w) / 2.);
-            // Half of the way over a neck belongs to each side; apart, the light stops short.
-            let own = glow(i);
-            // Never past the middle of a button: from there on it is the next neck's.
-            let spread = |n: usize| {
-                let (a, b) = (shape.drops[n].0, shape.drops[n + 1].0);
-                let cut = (a.x + a.w + b.x - b.w) / 2.;
-                let most = (cut - a.x).min(b.x - cut).clamp(0., 20.);
-                most * ease((shape.necks[n] - 6.) / 10.).max(flow)
-            };
-            let mut fill = |a: f32, b: f32, color: Background| {
-                if b > a && right > left {
-                    let mask = ContentMask {
-                        bounds: Bounds::from_corners(
-                            point(px(a * zoom), px((c.y - c.h - 20.) * zoom)),
-                            point(px(b * zoom), px((c.y + c.h + 20.) * zoom)),
-                        ),
-                    };
-                    window.with_content_mask(Some(mask), |window| {
+        // Half of the way over a neck belongs to each side; apart, the light stops short.
+        let spread = |n: usize| {
+            let (_, most) = shape.border(n, 20.);
+            most * ease((shape.necks[n] - 6.) / 10.).max(flow)
+        };
+        for color in [&stain as &dyn Fn(usize) -> Hsla, &glow] {
+            let mut from = left - 1.;
+            for i in 0..shape.drops.len() {
+                let last = i + 1 == shape.drops.len();
+                let to = if last {
+                    right + 1.
+                } else {
+                    shape.border(i, 0.).0
+                };
+                let own = color(i);
+                let mut fill = |a: f32, b: f32, color: Background| {
+                    within(a, b, zoom, window, |window| {
                         window.paint_path(body.clone(), color)
                     });
+                };
+                let start = if i == 0 { from } else { from + spread(i - 1) };
+                let end = if last { to } else { to - spread(i) };
+                if own.a > 0.001 {
+                    fill(start, end, own.into());
                 }
-            };
-            let start = if i == 0 { from } else { from + spread(i - 1) };
-            let end = if last { to } else { to - spread(i) };
-            if own.a > 0.001 {
-                fill(start, end, own.into());
+                if !last && (own.a > 0.001 || color(i + 1).a > 0.001) {
+                    let far = to + spread(i);
+                    // The renderer measures a gradient on what the mask leaves of the path.
+                    fill(end, far, sweep(90., (own, 0.), (color(i + 1), 1.)));
+                }
+                from = to;
             }
-            if !last && (own.a > 0.001 || glow(i + 1).a > 0.001) {
-                let far = to + spread(i);
-                // The renderer measures a gradient on what the mask leaves of the path.
-                fill(end, far, sweep(90., (own, 0.), (glow(i + 1), 1.)));
-            }
-            from = to;
         }
-        if let Some((mark, (_, color))) = shape.mark.zip(self.chosen)
+        // As much of the mark as has not spread over the whole drop still lies on its own tab.
+        if let Some((mark, (i, color))) = shape.mark.zip(chosen)
+            && let color = color.opacity(1. - stained[i])
+            && color.a > 0.001
             && let ahead = mark.ahead
             && let Some(mark) = path(PathBuilder::fill(), &mark.trace().outlines(), zoom)
         {
@@ -1303,12 +1400,60 @@ impl Liquid {
             };
             window.paint_path(mark, sweep(90., (a, 0.), (b, 1.)));
         }
-        if skin.rim.0.a > 0.
+        if skins.iter().any(|skin| skin.rim.0.a > 0.)
             && let Some(rim) = path(PathBuilder::stroke(px(zoom)), &inset(&outlines, 0.5), zoom)
         {
-            window.paint_path(rim, sweep(180., (skin.rim.0, 0.), (skin.rim.1, 0.5)));
+            for (from, to, skin) in &spans {
+                within(*from, *to, zoom, window, |window| {
+                    window.paint_path(
+                        rim.clone(),
+                        sweep(180., (skin.rim.0, 0.), (skin.rim.1, 0.5)),
+                    )
+                });
+            }
         }
     }
+    /// What the row is made of from left to right. Between two buttons that flow together and are
+    /// not made of the same, one runs into the other in steps too small to be seen.
+    fn spans(&self, shape: &Shape, skins: &[Skin]) -> Vec<(f32, f32, Skin)> {
+        const FAR: f32 = 1e5;
+        const SLICE: f32 = 1.5;
+        if self.drops.iter().all(|d| d.skin.is_none()) {
+            return vec![(-FAR, FAR, self.skin_of(skins))];
+        }
+        let mut out = Vec::new();
+        let mut from = -FAR;
+        for (n, tie) in shape.ties.iter().enumerate() {
+            let (cut, most) = shape.border(n, 44.);
+            let far = most * tie;
+            out.push((from, cut - far, skins[n]));
+            let count = (2. * far / SLICE).ceil();
+            for i in 0..count as usize {
+                let at = |i: usize| cut - far + 2. * far * i as f32 / count;
+                let x = ease((i as f32 + 0.5) / count);
+                out.push((at(i), at(i + 1), skins[n].towards(skins[n + 1], x)));
+            }
+            from = cut + far;
+        }
+        out.push((from, FAR, skins[skins.len() - 1]));
+        out
+    }
+    fn skin_of(&self, skins: &[Skin]) -> Skin {
+        skins.first().copied().unwrap_or(self.skin)
+    }
+}
+/// Paints only what lies between `from` and `to`.
+fn within(from: f32, to: f32, zoom: f32, window: &mut Window, paint: impl FnOnce(&mut Window)) {
+    if to <= from {
+        return;
+    }
+    let mask = ContentMask {
+        bounds: Bounds::from_corners(
+            point(px(from * zoom), px(-1e5)),
+            point(px(to * zoom), px(1e5)),
+        ),
+    };
+    window.with_content_mask(Some(mask), paint);
 }
 impl IntoElement for Liquid {
     type Element = Self;
@@ -2094,6 +2239,7 @@ mod tests {
             drops: vec![s.shape().drops[2]],
             pulls: vec![s.shape().pulls[2]],
             necks: vec![],
+            ties: vec![],
             mark: None,
         };
         for x in 150..260 {
@@ -2161,6 +2307,83 @@ mod tests {
         s.chosen = Some(3);
         s.step(0., None);
         assert!(alone(&s, 3));
+    }
+    #[test]
+    fn a_tab_that_flows_together_with_the_chosen_one_has_its_colour() {
+        let tab = |x: f32| Capsule {
+            x,
+            y: 22.,
+            w: 22.,
+            h: 21.,
+            r: 21.,
+        };
+        let mut s = State {
+            row: vec![tab(22.), tab(66.), tab(110.), tab(154.)],
+            live: vec![true; 4],
+            ghost: true,
+            chosen: Some(0),
+            ..Default::default()
+        };
+        s.step(0., Some(1. / 60.));
+        assert_eq!(s.shape().stained(0), [0.; 4], "apart, only the mark is coloured");
+        for n in 0..90 {
+            s.pointer = Some((if n % 2 == 0 { 41. } else { 47. }, 22.));
+            s.step(0., Some(1. / 60.));
+        }
+        let shape = s.shape();
+        assert_eq!(pieces(&s), 1);
+        let stained = shape.stained(0);
+        assert!(stained[0] > 0.98 && stained[1] == stained[0], "{stained:?}");
+        assert_eq!(stained[2..], [0., 0.]);
+        // Drying up, it loses the colour first: nothing bright is left to vanish at once.
+        s.pointer = None;
+        let mut before = stained[1];
+        while !s.step(0., Some(1. / 120.)) {
+            let shape = s.shape();
+            let now = shape.stained(0)[1];
+            assert!(now <= before + 0.01, "{before} {now}");
+            if shape.drops[1].1 == 0. {
+                assert!(before < 0.35 && now == 0., "{before} {now}");
+            }
+            before = now;
+        }
+        assert_eq!(s.shape().stained(0), [0.; 4]);
+    }
+    #[test]
+    fn two_colours_run_into_one_another_only_where_the_buttons_do() {
+        let blue = Skin::solid(hsla(0.6, 1., 0.5, 0.8), transparent_black());
+        let grey = Skin::solid(white().opacity(0.1), transparent_black());
+        let drops = vec![drop(true, Empty).of(blue), drop(true, Empty)];
+        let row = liquid("row", grey, 21., 8., 1., drops);
+        let button = |x: f32, w: f32| Capsule {
+            x,
+            y: 22.,
+            w,
+            h: 21.,
+            r: 21.,
+        };
+        let mut s = State {
+            row: vec![button(34., 34.), button(140., 64.)],
+            live: vec![true; 2],
+            ..Default::default()
+        };
+        s.step(1., Some(1. / 60.));
+        let spans = |s: &State| row.spans(&s.shape(), &[blue, grey]);
+        let apart = spans(&s);
+        assert_eq!(apart.len(), 2);
+        assert_eq!((apart[0].1, apart[1].0), (72., 72.));
+        stir_at(&mut s, 72.);
+        assert_eq!(pieces(&s), 1);
+        let one = spans(&s);
+        assert!(one.len() > 20, "{}", one.len());
+        for pair in one.windows(2) {
+            assert!((pair[0].1 - pair[1].0).abs() < 0.001, "no gap and no overlap");
+            let step = pair[0].2.body.0.a - pair[1].2.body.0.a;
+            assert!((0. ..0.08).contains(&step), "{step}");
+        }
+        // Halfway it is still blue, only thinner.
+        let half = Rgba::from(mixed(blue.body.0, grey.body.0, 0.5));
+        assert!(half.b > 0.9 && half.r < 0.3 && (half.a - 0.45).abs() < 0.01, "{half:?}");
     }
     #[test]
     fn round_icons_flow_together_as_well() {
