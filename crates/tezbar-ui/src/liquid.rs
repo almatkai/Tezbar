@@ -56,7 +56,7 @@ pub struct Feel {
     pub pull: f32,
     /// How readily two buttons join, how thick their neck is and how long it holds. All of that
     /// takes a moving pointer: under a resting one they always part, but for the chosen tab and
-    /// the one next to it.
+    /// the one next to it, and for rows that are `holding`.
     pub stick: f32,
     /// How much `stick` still grows as the pointer gets faster.
     pub speed: f32,
@@ -139,7 +139,8 @@ const PARTED: f32 = 6.;
 /// How far a tab may reach beyond its place, or it would stick out of the bar it stands in.
 const BEYOND: f32 = 3.5;
 /// How much the liquid is stirred, at least, between the chosen tab and the one next to it for as
-/// long as the pointer is on that: two tabs side by side would show the edges between them.
+/// long as the pointer is on that: two tabs side by side would show the edges between them. The
+/// same goes for the button under the pointer and its neighbours in a row that is `holding`.
 const HELD: f32 = 0.75;
 /// Spacing of the grid on which the outline is traced; off by about 0.02 on a capsule's end.
 const STEP: f32 = 1.5;
@@ -365,6 +366,7 @@ pub fn liquid(
         drops,
         still: false,
         flowing: false,
+        holding: false,
         chosen: None,
     }
 }
@@ -407,6 +409,7 @@ pub struct Liquid {
     drops: Vec<Drop>,
     still: bool,
     flowing: bool,
+    holding: bool,
     /// The chosen tab and what is laid over the liquid there.
     chosen: Option<(usize, Hsla)>,
 }
@@ -420,6 +423,15 @@ impl Liquid {
     pub fn flowing(mut self, flowing: bool) -> Self {
         self.flowing = flowing;
         self
+    }
+    /// The button under the pointer holds on to its neighbours even while the pointer rests.
+    pub fn holding(mut self) -> Self {
+        self.holding = true;
+        self
+    }
+    /// How much of button `d` there is while nobody points at it.
+    fn idle(&self, d: &Drop) -> f32 {
+        d.skin.unwrap_or(self.skin).idle
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -635,8 +647,10 @@ pub struct State {
     /// The part of each button that is there, by its owner; missing ones are whole.
     full: Vec<f32>,
     flowing: bool,
-    /// At rest the buttons have no body.
+    /// At rest the buttons have no body, but for those that are `solid`.
     ghost: bool,
+    solid: Vec<bool>,
+    holding: bool,
     chosen: Option<usize>,
     /// Front and back of the mark, each with its middle, from the start of the row, and half width.
     mark: Option<[(SpringState, SpringState); 2]>,
@@ -695,6 +709,9 @@ impl State {
         if let Some(size) = self.chosen.and_then(|i| to.size.get_mut(i)) {
             *size = 1.;
         }
+        for (size, _) in to.size.iter_mut().zip(&self.solid).filter(|(_, s)| **s) {
+            *size = 1.;
+        }
         if self.hands_over() {
             // The one left behind stays until the neck snaps.
             for i in (0..self.joined.len()).filter(|i| self.joined[*i]) {
@@ -705,7 +722,9 @@ impl State {
         let fresh = self.size.len() != self.row.len();
         if fresh {
             self.lean = vec![(still(0.), still(0.)); self.row.len()];
-            self.size = to.size.iter().map(|_| still(idle)).collect();
+            self.size = (0..to.size.len())
+                .map(|i| still(if self.is_solid(i) { 1. } else { idle }))
+                .collect();
             if let Some(size) = self.chosen.and_then(|i| self.size.get_mut(i)) {
                 *size = still(1.);
             }
@@ -808,17 +827,30 @@ impl State {
         }
         c.pulled(at, hold, room)
     }
-    /// Whether the pointer is on the tab next to the chosen one, with neck `n` between the two.
+    fn is_solid(&self, i: usize) -> bool {
+        self.solid.get(i).is_some_and(|solid| *solid)
+    }
+    /// Whether neck `n` stays under a resting pointer: that is on the tab next to the chosen one,
+    /// or in a row that is `holding` on either of the two, or between them.
     fn holds(&self, n: usize) -> bool {
-        let (Some(chosen), Some(at)) = (self.chosen, self.pointer) else {
+        let (a, b) = (&self.row[n], &self.row[n + 1]);
+        let (Some(at), Some(middle)) = (self.pointer, gap(a, b)) else {
             return false;
         };
-        let other = if n == chosen { n + 1 } else { n };
-        (n == chosen || n + 1 == chosen)
-            && self.live[n]
-            && self.live[n + 1]
-            && self.row[other].outside(at) == 0.
-            && gap(&self.row[n], &self.row[n + 1]).is_some()
+        if !self.live[n] || !self.live[n + 1] {
+            return false;
+        }
+        if let Some(chosen) = self.chosen {
+            let other = if n == chosen { n + 1 } else { n };
+            return (n == chosen || n + 1 == chosen) && self.row[other].outside(at) == 0.;
+        }
+        // One that is not there at rest wells up under the pointer only, not for its neighbour.
+        let (own, other) = if at.0 < middle { (n, n + 1) } else { (n + 1, n) };
+        let across = a.x - a.w <= at.0 && at.0 <= b.x + b.w;
+        self.holding
+            && across
+            && (at.1 - self.row[own].y).abs() <= self.row[own].h
+            && (!self.ghost || self.is_solid(other))
     }
     /// How far the left and the right side of a tab draw back for the necks there.
     fn parted(&self, i: usize) -> (f32, f32) {
@@ -962,7 +994,7 @@ impl State {
     /// radius at which they would just touch.
     fn neck_between(&self, i: usize, a: (Capsule, f32), b: (Capsule, f32)) -> (f32, f32, f32) {
         let half = (b.0.x - b.0.w - a.0.x - a.0.w) / 2.;
-        let r = a.0.r;
+        let r = a.0.r.min(b.0.r);
         // A drop that has yet to grow lies that much deeper.
         let deep = (2. - a.1 - b.1).max(0.) / 2. * (r + 4.);
         // Never more than 0.86, or the liquid stands out above two buttons that touch.
@@ -1348,20 +1380,28 @@ impl Liquid {
                 .iter()
                 .map(|outline| outline.iter().map(|p| (p.0, p.1 + 0.8)).collect())
                 .collect();
-            for (wide, strong) in [(5., 0.18), (2.6, 0.34)] {
-                let color = skin.shadow.opacity(strong * ease(fullest * 1.3));
-                if color.a > 0.002
-                    && let Some(edge) = path(PathBuilder::stroke(px(wide * zoom)), &below, zoom)
-                {
-                    window.paint_path(edge, color);
+            let grounds = self.grounds(&shape, &skins);
+            let mut trace = |wide: f32, along: &[Vec<(f32, f32)>], color: &dyn Fn(&Skin) -> Hsla| {
+                if grounds.iter().all(|(_, _, skin)| color(skin).a <= 0.002) {
+                    return;
                 }
+                let Some(edge) = path(PathBuilder::stroke(px(wide * zoom)), along, zoom) else {
+                    return;
+                };
+                for (from, to, skin) in &grounds {
+                    let color = color(skin);
+                    if color.a > 0.002 {
+                        within(*from, *to, zoom, window, |window| {
+                            window.paint_path(edge.clone(), color)
+                        });
+                    }
+                }
+            };
+            let there = ease(fullest * 1.3);
+            for (wide, strong) in [(5., 0.18), (2.6, 0.34)] {
+                trace(wide, &below, &|skin| skin.shadow.opacity(strong * there));
             }
-            let line = skin.line.opacity(ease(fullest * 1.3));
-            if line.a > 0.002
-                && let Some(edge) = path(PathBuilder::stroke(px(1.6 * zoom)), &outlines, zoom)
-            {
-                window.paint_path(edge, line);
-            }
+            trace(1.6, &outlines, &|skin| skin.line.opacity(there));
         } else if skin.shadow.a > 0. || skin.line.a > 0. {
             for (c, full) in shape.drops.iter().filter(|d| d.0.w > 0. && d.1 > 0.) {
                 let full = full.min(1.);
@@ -1495,6 +1535,23 @@ impl Liquid {
             }
         }
     }
+    /// The buttons from left to right with what lies around each of them, all in one if that is the
+    /// same: it is too faint for a border to show.
+    fn grounds(&self, shape: &Shape, skins: &[Skin]) -> Vec<(f32, f32, Skin)> {
+        const FAR: f32 = 1e5;
+        let around = |skin: &Skin| (skin.shadow, skin.line);
+        if skins.iter().all(|skin| around(skin) == around(&skins[0])) {
+            return vec![(-FAR, FAR, self.skin_of(skins))];
+        }
+        let cut = |n: usize| shape.border(n, 0.).0;
+        (0..skins.len())
+            .map(|i| {
+                let from = i.checked_sub(1).map_or(-FAR, cut);
+                let to = if i + 1 == skins.len() { FAR } else { cut(i) };
+                (from, to, skins[i])
+            })
+            .collect()
+    }
     /// What the row is made of from left to right. Between two buttons that flow together and are
     /// not made of the same, one runs into the other in steps too small to be seen.
     fn spans(&self, shape: &Shape, skins: &[Skin]) -> Vec<(f32, f32, Skin)> {
@@ -1594,7 +1651,10 @@ impl Liquid {
         s.live = self.drops.iter().map(|d| d.live && !self.still).collect();
         s.full = self.drops.iter().map(|d| d.full).collect();
         s.flowing = self.flowing;
-        s.ghost = self.skin.idle == 0.;
+        let ghost = self.drops.iter().any(|d| self.idle(d) == 0.);
+        s.ghost = ghost;
+        s.solid = self.drops.iter().map(|d| self.idle(d) == 1.).collect();
+        s.holding = self.holding && !self.still;
         s.chosen = self.chosen.map(|(i, _)| i).filter(|_| !self.still);
         s.row = row
             .into_iter()
@@ -1615,7 +1675,8 @@ impl Liquid {
             .stepped
             .map_or(1. / 120., |last| now.duration_since(last).as_secs_f32())
             .min(1. / 30.);
-        let rest = s.step(self.skin.idle, (!cx.reduce_motion()).then_some(dt));
+        let idle = if ghost { 0. } else { 1. };
+        let rest = s.step(idle, (!cx.reduce_motion()).then_some(dt));
         s.stepped = (!rest).then_some(now);
         if !rest {
             window.request_animation_frame();
@@ -2532,6 +2593,58 @@ mod tests {
             s.step(0., None);
             assert_eq!(s.shape().ties, [0.; 3]);
         }
+    }
+    #[test]
+    fn buttons_that_hold_stay_one_drop_under_a_resting_pointer() {
+        // Two that are only there under the pointer, the main one and the menu, as in a footer.
+        let button = |from: f32, to: f32, h: f32| Capsule {
+            x: (from + to) / 2.,
+            y: 22.,
+            w: (to - from) / 2.,
+            h,
+            r: h,
+        };
+        let mut s = State {
+            row: vec![
+                button(0., 90., 17.),
+                button(90., 180., 17.),
+                button(186., 260., 21.),
+                button(266., 370., 21.),
+            ],
+            live: vec![true; 4],
+            ghost: true,
+            solid: vec![false, false, true, true],
+            holding: true,
+            ..Default::default()
+        };
+        let rest = |s: &mut State, x: Option<f32>| {
+            s.pointer = x.map(|x| (x, 22.));
+            assert!((0..240).any(|_| s.step(0., Some(1. / 60.))), "comes to rest");
+            s.shape()
+        };
+        let there = |shape: &Shape| shape.drops.iter().map(|d| d.1 > 0.5).collect::<Vec<_>>();
+        let shape = rest(&mut s, None);
+        assert_eq!(there(&shape), [false, false, true, true]);
+        assert_eq!(pieces(&s), 2);
+        for (x, ties, shown, count) in [
+            (45., [false, false, false], [true, false, true, true], 3),
+            (135., [false, true, false], [false, true, true, true], 2),
+            (220., [false, false, true], [false, false, true, true], 1),
+            (263., [false, false, true], [false, false, true, true], 1),
+            (320., [false, false, true], [false, false, true, true], 1),
+        ] {
+            let shape = rest(&mut s, Some(x));
+            let tied: Vec<_> = shape.ties.iter().map(|tie| *tie > 0.98).collect();
+            assert_eq!(tied, ties, "{x}: {:?}", shape.ties);
+            assert_eq!(there(&shape), shown, "{x}");
+            assert_eq!(pieces(&s), count, "{x}");
+            rest(&mut s, None);
+            assert_eq!(pieces(&s), 2, "{x}");
+        }
+        // With reduced motion none of it.
+        s.pointer = Some((135., 22.));
+        s.step(0., None);
+        assert_eq!(s.shape().ties, [0.; 3]);
     }
     #[test]
     fn two_colours_run_into_one_another_only_where_the_buttons_do() {

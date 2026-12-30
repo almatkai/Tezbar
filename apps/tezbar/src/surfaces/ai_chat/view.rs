@@ -1085,20 +1085,25 @@ impl ChatView {
                         )
                     })
                     .child(div().flex_1())
-                    .child(
-                        self.outline("deny", "Deny", Action::Decide(Decision::Deny), t, cx)
-                            .track_focus(&self.deny_focus),
-                    )
-                    .child(
-                        self.primary(
-                            "allow-once",
-                            "Allow once",
-                            Action::Decide(Decision::Once),
-                            t,
-                            cx,
-                        )
-                        .track_focus(&self.allow_focus),
-                    ),
+                    .child({
+                        let deny = self
+                            .outline("deny", "Deny", Action::Decide(Decision::Deny), t, cx)
+                            .track_focus(&self.deny_focus);
+                        let allow = self
+                            .primary(
+                                "allow-once",
+                                "Allow once",
+                                Action::Decide(Decision::Once),
+                                t,
+                                cx,
+                            )
+                            .track_focus(&self.allow_focus);
+                        let pieces = vec![
+                            controls::piece(ButtonTone::Quiet, false, deny, t),
+                            controls::piece(ButtonTone::Primary, false, allow, t),
+                        ];
+                        controls::joined("approval-ways", 6., t, pieces)
+                    }),
             )
     }
     /// The transcript scrolls under the composer, unless something without a ground of its own
@@ -1510,15 +1515,22 @@ impl ChatView {
                     div()
                         .flex()
                         .justify_end()
-                        .gap(px(6. * t.zoom))
-                        .child(self.ghost("cancel-prompt", "Cancel", Action::CancelPrompt, t, cx))
-                        .child(self.primary(
-                            "insert-prompt",
-                            "Insert in draft",
-                            Action::ResolvePrompt,
-                            t,
-                            cx,
-                        )),
+                        .child({
+                            let cancel =
+                                self.ghost("cancel-prompt", "Cancel", Action::CancelPrompt, t, cx);
+                            let insert = self.primary(
+                                "insert-prompt",
+                                "Insert in draft",
+                                Action::ResolvePrompt,
+                                t,
+                                cx,
+                            );
+                            let pieces = vec![
+                                controls::piece(ButtonTone::Ghost, false, cancel, t),
+                                controls::piece(ButtonTone::Primary, false, insert, t),
+                            ];
+                            controls::joined("prompt-ways", 6., t, pieces)
+                        }),
                 ),
             );
         }
@@ -2299,19 +2311,16 @@ impl Render for ChatView {
                                     .mt(px(10. * t.zoom))
                                     .flex()
                                     .justify_end()
-                                    .gap(px(8. * t.zoom))
-                                    .child(
-                                        self.outline(
+                                    .child({
+                                        let cancel = self.outline(
                                             "cancel-delete",
                                             "Cancel",
                                             Action::CancelDelete,
                                             t,
                                             cx,
                                         )
-                                        .track_focus(&self.cancel_focus),
-                                    )
-                                    .child(
-                                        if t.glass {
+                                        .track_focus(&self.cancel_focus);
+                                        let delete = if t.glass {
                                             self.toned(
                                                 "confirm-delete",
                                                 "Delete",
@@ -2331,8 +2340,13 @@ impl Render for ChatView {
                                             .bg(t.danger)
                                             .text_color(rgb(0xffffff))
                                         }
-                                        .track_focus(&self.confirm_focus),
-                                    ),
+                                        .track_focus(&self.confirm_focus);
+                                        let pieces = vec![
+                                            controls::piece(ButtonTone::Quiet, false, cancel, t),
+                                            controls::piece(ButtonTone::Danger, false, delete, t),
+                                        ];
+                                        controls::joined("delete-ways", 8., t, pieces)
+                                    }),
                             ),
                     ),
             );

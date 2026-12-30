@@ -756,25 +756,7 @@ impl Utilities {
         t: tokens::Tokens,
     ) -> Stateful<Div> {
         let label: SharedString = label.into();
-        let tone = if self.surface == Surface::Vault {
-            match a {
-                Action::Unlock | Action::New | Action::Save | Action::Copy => ButtonTone::Primary,
-                Action::Delete | Action::Confirm(true) => ButtonTone::Danger,
-                Action::Cancel => ButtonTone::Quiet,
-                Action::VaultKind(_) | Action::VaultDraftKind(_) => ButtonTone::Ghost,
-                _ => ButtonTone::Quiet,
-            }
-        } else if self.surface == Surface::Snippets && matches!(a, Action::Save) {
-            ButtonTone::Primary
-        } else if t.glass {
-            // Off glass the label alone has to do.
-            match a {
-                Action::Delete | Action::Confirm(true) => ButtonTone::Danger,
-                _ => ButtonTone::Quiet,
-            }
-        } else {
-            ButtonTone::Ghost
-        };
+        let tone = self.tone(&a, t);
         let button = if t.glass {
             controls::ringed_button(id, label.clone(), tone, disabled, t).flex_shrink_0()
         } else {
@@ -801,6 +783,42 @@ impl Utilities {
                             .focus(move |d| d.border_color(t.accent_strong))
                     })
             })
+    }
+    /// How much a button weighs that does this.
+    fn tone(&self, a: &Action, t: tokens::Tokens) -> ButtonTone {
+        if self.surface == Surface::Vault {
+            match a {
+                Action::Unlock | Action::New | Action::Save | Action::Copy => ButtonTone::Primary,
+                Action::Delete | Action::Confirm(true) => ButtonTone::Danger,
+                Action::Cancel => ButtonTone::Quiet,
+                Action::VaultKind(_) | Action::VaultDraftKind(_) => ButtonTone::Ghost,
+                _ => ButtonTone::Quiet,
+            }
+        } else if self.surface == Surface::Snippets && matches!(a, Action::Save) {
+            ButtonTone::Primary
+        } else if t.glass {
+            // Off glass the label alone has to do.
+            match a {
+                Action::Delete | Action::Confirm(true) => ButtonTone::Danger,
+                _ => ButtonTone::Quiet,
+            }
+        } else {
+            ButtonTone::Ghost
+        }
+    }
+    /// A button that goes into a row with others.
+    fn piece(
+        &self,
+        label: &'static str,
+        a: Action,
+        disabled: bool,
+        cx: &mut Context<Self>,
+        t: tokens::Tokens,
+        shape: impl FnOnce(Stateful<Div>) -> Stateful<Div>,
+    ) -> Drop {
+        let tone = self.tone(&a, t);
+        let button = shape(self.action_button(label, a, disabled, cx, t));
+        controls::piece(tone, disabled, button, t)
     }
     /// A cell or a tile that acts like a button and brings a look of its own.
     fn plain_action(
@@ -1135,8 +1153,8 @@ impl Utilities {
             .collect()
     }
     /// The hints as drops: each does what its key does, and the main one is coloured. The way back
-    /// has its own button in the header.
-    fn glass_hints(&self, t: tokens::Tokens) -> AnyElement {
+    /// has its own button in the header. Together with the menu, if there is one, they are one liquid.
+    fn glass_hints(&self, cx: &mut Context<Self>, t: tokens::Tokens) -> AnyElement {
         let button = |keys: &'static str, label: &'static str| {
             let press = pressed(keys);
             div()
@@ -1173,34 +1191,48 @@ impl Utilities {
             // Neither has the menu, which has a button next to them.
             .filter(|(keys, _)| !matches!(*keys, "Esc" | "⌘ K"))
             .partition(|(keys, _)| matches!(*keys, "↵" | "⌘ ↵"));
-        let rest: Vec<_> = rest
+        let mut pieces: Vec<_> = rest
             .into_iter()
             .map(|(keys, label)| {
                 let keycap = platform_keys(keys).replace(' ', "");
                 let keycap = div().text_size(px(11.5 * t.zoom)).text_color(t.text3).child(keycap);
-                tezbar_ui::liquid::drop(true, button(keys, label).child(keycap))
+                controls::piece(ButtonTone::Ghost, false, button(keys, label).child(keycap), t)
             })
             .collect();
+        // Those that show nothing at rest stand side by side, the others where a neck can reach.
+        let apart = |d: Stateful<Div>, first: bool| {
+            d.when(!first, |d| d.ml(px(controls::JOINED * t.zoom)))
+        };
+        for (keys, label) in main {
+            let main = button(keys, label)
+                .h(px(tokens::GLASS_FOOTER * t.zoom))
+                .px(px(20. * t.zoom))
+                .text_size(px(14. * t.zoom))
+                .text_color(white());
+            let main = apart(main, pieces.is_empty());
+            pieces.push(controls::piece(ButtonTone::Primary, false, main, t));
+        }
+        let more = match self.surface {
+            Surface::Timers => {
+                let (menu, empty) = (Action::TimerMenu, self.rows().is_empty());
+                let button = self.action_button("Actions", menu, empty, cx, t);
+                Some((self.menu_drop(button, t), empty))
+            }
+            Surface::Notes => Some((self.note_actions_hint(cx, t), false)),
+            _ => None,
+        };
+        if let Some((more, disabled)) = more {
+            let more = apart(more, pieces.is_empty());
+            pieces.push(controls::piece(ButtonTone::Quiet, disabled, more, t));
+        }
+        if pieces.is_empty() {
+            return div().into_any_element();
+        }
         div()
-            .flex()
-            .items_center()
-            .gap(px(8. * t.zoom))
-            .when(!rest.is_empty(), |d| {
-                d.child(liquid("hints", Skin::ghost(t), 999., 0., t.zoom, rest))
-            })
-            .children(main.into_iter().map(|(keys, label)| {
-                let main = button(keys, label)
-                    .h(px(tokens::GLASS_FOOTER * t.zoom))
-                    .px(px(20. * t.zoom))
-                    .text_size(px(14. * t.zoom))
-                    .text_color(white());
-                let skin = Skin::prominent(t, t.accent_strong);
-                liquid("main-hint", skin, 999., 0., t.zoom, vec![tezbar_ui::liquid::drop(true, main)])
-            }))
+            .flex_shrink_0()
             // The last one ends where the header does.
-            .when(!matches!(self.surface, Surface::Timers | Surface::Notes), |d| {
-                d.mr(controls::footer_end(t))
-            })
+            .mr(controls::footer_end(t))
+            .child(liquid("hints", Skin::glass(t), 999., 0., t.zoom, pieces).holding())
             .into_any_element()
     }
     fn hints(&self) -> Vec<(&'static str, &'static str)> {
@@ -1362,6 +1394,13 @@ impl Utilities {
             ],
             _ => vec![],
         };
+        if t.glass {
+            let pieces: Vec<_> = buttons
+                .into_iter()
+                .map(|(label, a, disabled)| self.piece(label, a, disabled, cx, t, |d| d))
+                .collect();
+            return bar.child(controls::joined_wrapping("toolbar", 4, t, pieces));
+        }
         for (label, a, disabled) in buttons {
             bar = bar.child(self.action_button(label, a, disabled, cx, t));
         }
@@ -1475,38 +1514,18 @@ impl Utilities {
                         if let Some(image) = &self.qr_image {
                             panel = panel.child(img(image.clone()).size(px(120. * t.zoom)));
                         }
-                        panel = panel.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(px(6. * t.zoom))
-                                .child(
-                                    self.action_button(
-                                        "Copy Image",
-                                        Action::CopyQr,
-                                        self.qr_image.is_none(),
-                                        cx,
-                                        t,
-                                    )
-                                    .text_size(px(11. * t.zoom))
-                                    .when(!t.glass, |d| {
-                                        d.px(px(8. * t.zoom)).py(px(4. * t.zoom))
-                                    }),
-                                )
-                                .child(
-                                    self.action_button(
-                                        "Download Image",
-                                        Action::SaveQr,
-                                        self.qr_image.is_none(),
-                                        cx,
-                                        t,
-                                    )
-                                    .text_size(px(11. * t.zoom))
-                                    .when(!t.glass, |d| {
-                                        d.px(px(8. * t.zoom)).py(px(4. * t.zoom))
-                                    }),
-                                ),
-                        );
+                        let small = |d: Stateful<Div>| {
+                            d.text_size(px(11. * t.zoom)).when(!t.glass, |d| {
+                                d.px(px(8. * t.zoom)).py(px(4. * t.zoom))
+                            })
+                        };
+                        let none = self.qr_image.is_none();
+                        let pieces = vec![
+                            self.piece("Copy Image", Action::CopyQr, none, cx, t, small),
+                            self.piece("Download Image", Action::SaveQr, none, cx, t, small),
+                        ];
+                        panel = panel
+                            .child(div().flex().child(controls::joined("qr-ways", 6., t, pieces)));
                     } else {
                         panel = panel.child(
                             div()
@@ -1892,31 +1911,25 @@ impl Utilities {
                                                 }))
                                         }),
                                 )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_shrink_0()
-                                        .self_start()
-                                        .gap(px(4. * t.zoom))
-                                        .child(self.action_button(
-                                            if self.vault.revealed {
-                                                "Hide"
-                                            } else {
-                                                "Reveal"
-                                            },
+                                .child(div().flex().flex_shrink_0().self_start().child({
+                                    let reveal = match self.vault.revealed {
+                                        true => "Hide",
+                                        false => "Reveal",
+                                    };
+                                    let busy = self.vault.busy;
+                                    let pieces = vec![
+                                        self.piece(
+                                            reveal,
                                             Action::RevealSecret,
                                             false,
                                             cx,
                                             t,
-                                        ))
-                                        .child(self.action_button(
-                                            "Copy",
-                                            Action::Copy,
-                                            self.vault.busy,
-                                            cx,
-                                            t,
-                                        )),
-                                ),
+                                            |d| d,
+                                        ),
+                                        self.piece("Copy", Action::Copy, busy, cx, t, |d| d),
+                                    ];
+                                    controls::joined("secret-ways", 4., t, pieces)
+                                })),
                         )
                         .when_some(
                             d.note.as_ref().filter(|n| !n.trim().is_empty()),
@@ -3129,10 +3142,10 @@ impl Render for Utilities {
                         )
                         .child(div().flex_1())
                         .map(|d| match t.glass {
-                            true => d.child(self.glass_hints(t)),
+                            true => d.child(self.glass_hints(cx, t)),
                             false => d.children(self.footer_hints(t)),
                         })
-                        .when(self.surface == Surface::Timers, |d| {
+                        .when(self.surface == Surface::Timers && !t.glass, |d| {
                             d.child(
                                 self.action_button(
                                     "Actions",
@@ -3140,12 +3153,10 @@ impl Render for Utilities {
                                     self.rows().is_empty(),
                                     cx,
                                     t,
-                                )
-                                .map(|d| self.menu_drop(d, t))
-                                .mr(controls::footer_end(t)),
+                                ),
                             )
                         })
-                        .when(self.surface == Surface::Notes, |d| {
+                        .when(self.surface == Surface::Notes && !t.glass, |d| {
                             d.child(self.note_actions_hint(cx, t))
                         })
                 }
@@ -3194,7 +3205,6 @@ impl Utilities {
                     false => d.child(controls::keycap(platform_keys("⌘ K"), t)).child("Actions"),
                 })
             })
-            .mr(controls::footer_end(t))
             .when(open, |d| d.text_color(t.text1))
             .when(open && !t.glass, |d| d.bg(t.selected))
             .hover(move |d| {
@@ -3335,8 +3345,10 @@ impl Utilities {
                 .child(controls::keycap(key, t))
         };
         let cancel = hint("utility-confirm-cancel", "Cancel", "esc", Action::Confirm(false));
-        let delete = hint("utility-confirm-accept", accept, "↵", Action::Confirm(true))
-            .mr(controls::footer_end(t));
+        let delete = hint("utility-confirm-accept", accept, "↵", Action::Confirm(true));
+        let pieces = [(Action::Confirm(false), cancel), (Action::Confirm(true), delete)]
+            .map(|(a, button)| controls::piece(self.tone(&a, t), false, button, t));
+        let ways = controls::joined("utility-confirm-ways", 6., t, pieces.into());
         div()
             .id("utility-confirmation")
             .debug_selector(|| "utility-confirmation".into())
@@ -3370,8 +3382,7 @@ impl Utilities {
                     }),
             )
             .child(div().flex_1())
-            .child(cancel)
-            .child(delete)
+            .child(div().flex_shrink_0().mr(controls::footer_end(t)).child(ways))
             .into_any_element()
     }
 }

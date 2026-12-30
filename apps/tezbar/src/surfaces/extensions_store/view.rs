@@ -568,7 +568,15 @@ impl StoreView {
                 .child(remove)
                 .into_any_element();
         }
-        let buttons = div().flex().justify_end().gap(px(8. * t.zoom));
+        let buttons = controls::joined(
+            "store-remove-ways",
+            8.,
+            t,
+            vec![
+                controls::piece(ButtonTone::Quiet, false, cancel, t),
+                controls::piece(ButtonTone::Danger, false, remove, t),
+            ],
+        );
         div()
             .id("store-remove-scrim")
             .occlude()
@@ -586,7 +594,7 @@ impl StoreView {
                     .gap(px(16. * t.zoom))
                     .text_size(px(13. * t.zoom))
                     .child(question)
-                    .child(buttons.child(cancel).child(remove)),
+                    .child(div().flex().justify_end().child(buttons)),
             )
             .into_any_element()
     }
@@ -615,12 +623,13 @@ impl StoreView {
                     .text_color(t.text4)
                     .child(e.version.clone()),
             );
+        let mut ways = Vec::new();
         // A Rust port replaces its Raycast original in the store; if it misbehaves the
         // user can file a report with the extension id already filled in.
         if e.id.starts_with("com.tezbar.native.")
             && e.id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
         {
-            d = d.child(self.button(
+            ways.push((ButtonTone::Quiet, self.button(
                 "store-report".into(),
                 "Report a problem".into(),
                 Action::Open(format!(
@@ -629,7 +638,7 @@ impl StoreView {
                 )),
                 t,
                 cx,
-            ));
+            )));
         }
         if let Some(progress) = self.catalog.installing.get(&e.id) {
             d = d.child(
@@ -644,33 +653,41 @@ impl StoreView {
             );
         } else if installed {
             if self.update_for(&e.id).is_some() {
-                d = d.child(self.button(
+                ways.push((ButtonTone::Quiet, self.button(
                     "store-update".into(),
                     "Update extension".into(),
                     Action::Install(e.id.clone()),
                     t,
                     cx,
-                ));
+                )));
             }
-            d = d.child(self.toned(
+            ways.push((ButtonTone::Danger, self.toned(
                 "store-uninstall".into(),
                 "Remove extension".into(),
                 ButtonTone::Danger,
                 Action::Remove(e.id.clone()),
                 t,
                 cx,
-            ));
+            )));
         } else if e.can_install(platform()) {
-            d = d.child(self.toned(
+            ways.push((ButtonTone::Primary, self.toned(
                 "store-install".into(),
                 "Install extension".into(),
                 ButtonTone::Primary,
                 Action::Install(e.id.clone()),
                 t,
                 cx,
-            ));
+            )));
         }
-        d.into_any_element()
+        if !t.glass {
+            return d.children(ways.into_iter().map(|(_, way)| way)).into_any_element();
+        }
+        let ways: Vec<_> = ways
+            .into_iter()
+            .map(|(tone, way)| controls::piece(tone, false, way, t))
+            .collect();
+        d.when(!ways.is_empty(), |d| d.child(controls::joined("store-ways", 8., t, ways)))
+            .into_any_element()
     }
     fn bound_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) {
         cx.propagate();

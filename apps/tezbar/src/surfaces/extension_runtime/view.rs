@@ -1677,7 +1677,13 @@ impl RuntimeView {
                     let key = key.clone();
                     let next = option.clone();
                     let chosen = value.as_str() == Some(option.as_str());
-                    options.push(
+                    let tone = if chosen && t.glass {
+                        ButtonTone::Primary
+                    } else {
+                        ButtonTone::Quiet
+                    };
+                    options.push((
+                        tone,
                         controls::action_button(
                             format!("preference-{key}-{option}"),
                             schema
@@ -1686,11 +1692,7 @@ impl RuntimeView {
                                 .and_then(|x| x["title"].as_str())
                                 .unwrap_or(option)
                                 .to_owned(),
-                            if chosen && t.glass {
-                                ButtonTone::Primary
-                            } else {
-                                ButtonTone::Quiet
-                            },
+                            tone,
                             self.preference.saving,
                             t,
                             move |_, cx| {
@@ -1701,12 +1703,21 @@ impl RuntimeView {
                         )
                         .aria_selected(chosen)
                         .when(chosen && !t.glass, |d| d.bg(t.selected)),
-                    );
+                    ));
                 }
                 row = if t.glass {
-                    row.child(div().flex().flex_wrap().gap(px(6. * t.zoom)).children(options))
+                    let saving = self.preference.saving;
+                    let pieces = options
+                        .into_iter()
+                        .map(|(tone, option)| controls::piece(tone, saving, option, t));
+                    // One after the other, each of these rows has a name of its own.
+                    row.child(
+                        div()
+                            .id(format!("preference-options-{key}"))
+                            .child(controls::joined_wrapping("options", 4, t, pieces.collect())),
+                    )
                 } else {
-                    row.children(options)
+                    row.children(options.into_iter().map(|(_, option)| option))
                 };
             } else if let Some(field) = self.preference.fields.get(&key) {
                 row = row.child(field.input.clone());
@@ -2690,8 +2701,19 @@ impl Render for RuntimeView {
                         );
                         if t.glass {
                             // As in the footer of the main screen.
-                            d.child(controls::footer_button(primary, t)).child(
-                                controls::footer_button(actions, t).mr(controls::footer_end(t)),
+                            let [primary, actions] = [
+                                (ButtonTone::Primary, primary),
+                                (ButtonTone::Quiet, actions),
+                            ]
+                            .map(|(tone, button)| {
+                                controls::piece(tone, false, controls::footer_button(button, t), t)
+                            });
+                            let pieces = vec![primary, actions];
+                            d.child(
+                                div()
+                                    .flex_shrink_0()
+                                    .mr(controls::footer_end(t))
+                                    .child(controls::joined("extension-ways", 8., t, pieces)),
                             )
                         } else {
                             d.child(primary).child(actions)

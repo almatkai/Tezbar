@@ -298,6 +298,7 @@ impl TerminalView {
                 drop(true, Self::on_liquid(new, t)),
             ],
         )
+        .holding()
         .still(!t.glass);
         div()
             .flex_shrink_0()
@@ -577,8 +578,15 @@ impl Render for TerminalView {
                 div()
                     .flex()
                     .gap(px(8.))
-                    .child(cancel)
-                    .child(stop)
+                    .child(controls::joined(
+                        "term-config-ways",
+                        8. / t.zoom,
+                        t,
+                        vec![
+                            controls::piece(tone, false, cancel, t),
+                            controls::piece(ButtonTone::Danger, !self.state.running, stop, t),
+                        ],
+                    ))
                     .when(t.glass, |d| d.child(div().flex_1()))
                     .child(save),
             );

@@ -1,7 +1,7 @@
 //! Small native control constructors share visual and semantic state.
 use crate::{
     glass,
-    liquid::{self, Liquid, Skin},
+    liquid::{self, Drop, Liquid, Skin},
     tokens::{self, Tokens},
 };
 use gpui::{prelude::*, *};
@@ -39,6 +39,15 @@ pub fn button(
 ) -> Stateful<Div> {
     build(id.into(), label.into(), tone, disabled, 0., true, t)
 }
+fn skin(tone: ButtonTone, disabled: bool, t: Tokens) -> Skin {
+    let skin = match tone {
+        ButtonTone::Primary => Skin::prominent(t, t.accent_strong),
+        ButtonTone::Quiet => Skin::glass(t),
+        ButtonTone::Ghost => Skin::ghost(t),
+        ButtonTone::Danger => Skin::tinted(t, t.danger),
+    };
+    if disabled { skin.dimmed() } else { skin }
+}
 /// Behaves like a button but looks like nothing: rows, cells and tiles bring a look of their own.
 pub fn plain_button(
     id: impl Into<ElementId>,
@@ -65,16 +74,8 @@ fn build(
     body: bool,
     t: Tokens,
 ) -> Stateful<Div> {
-    let skin = match tone {
-        ButtonTone::Primary => Skin::prominent(t, t.accent_strong),
-        ButtonTone::Quiet => Skin::glass(t),
-        ButtonTone::Ghost => Skin::ghost(t),
-        ButtonTone::Danger => Skin::tinted(t, t.danger),
-    };
-    let mut glass = (t.glass && body).then(|| {
-        let skin = if disabled { skin.dimmed() } else { skin };
-        liquid::body(skin, !disabled, edge, t.zoom)
-    });
+    let mut glass = (t.glass && body)
+        .then(|| liquid::body(skin(tone, disabled, t), !disabled, edge, t.zoom));
     let end = glass.as_mut().map(|glass| glass.end());
     div()
         .id(id)
@@ -462,8 +463,42 @@ pub fn group(
         _ => Skin::glass(t),
     };
     let buttons = buttons.into_iter().map(|b| liquid::drop(true, b)).collect();
-    liquid::liquid(id, skin, t.capsule(8.), gap, t.zoom, buttons).still(!t.glass)
+    let row = liquid::liquid(id, skin, t.capsule(8.), gap, t.zoom, buttons).still(!t.glass);
+    match tone {
+        ButtonTone::Ghost => row,
+        _ => row.holding(),
+    }
 }
+/// A button on its way into `joined`, with the tone it was made in.
+pub fn piece(tone: ButtonTone, disabled: bool, button: Stateful<Div>, t: Tokens) -> Drop {
+    liquid::drop(!disabled, button).of(skin(tone, disabled, t))
+}
+/// Buttons side by side that are not of the same tone. On glass they are one liquid as well, and
+/// where they join one colour runs into the other; elsewhere they stand `gap` apart.
+pub fn joined(id: impl Into<ElementId>, gap: f32, t: Tokens, pieces: Vec<Drop>) -> Liquid {
+    let gap = if t.glass { JOINED } else { gap };
+    liquid::liquid(id, Skin::glass(t), t.capsule(8.), gap, t.zoom, pieces)
+        .holding()
+        .still(!t.glass)
+}
+/// The same for more of them than may fit side by side, see `wrapping`.
+pub fn joined_wrapping(id: &'static str, by: usize, t: Tokens, pieces: Vec<Drop>) -> Div {
+    let mut rows: Vec<Vec<Drop>> = Vec::new();
+    for piece in pieces {
+        match rows.last_mut().filter(|row| row.len() < by) {
+            Some(row) => row.push(piece),
+            None => rows.push(vec![piece]),
+        }
+    }
+    div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap(px(JOINED * t.zoom))
+        .children(rows.into_iter().enumerate().map(|(n, row)| joined((id, n), JOINED, t, row)))
+}
+/// The gap that a neck spans best.
+pub const JOINED: f32 = 6.;
 pub fn segment(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,

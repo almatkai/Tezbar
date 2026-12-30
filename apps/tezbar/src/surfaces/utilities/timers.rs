@@ -690,8 +690,9 @@ impl Utilities {
                                     .child(format!("{} · Time is up", kind(e))),
                             ),
                     )
-                    .child(
-                        controls::button(
+                    .child({
+                        let busy = self.timers.busy;
+                        let snooze = controls::button(
                             "timer-snooze",
                             "Snooze 9 min",
                             controls::ButtonTone::Quiet,
@@ -707,10 +708,8 @@ impl Utilities {
                                     cx,
                                 )
                             }
-                        })),
-                    )
-                    .child(
-                        controls::button(
+                        }));
+                        let stop = controls::button(
                             "timer-stop",
                             "Stop",
                             controls::ButtonTone::Primary,
@@ -720,8 +719,13 @@ impl Utilities {
                         .debug_selector(|| "timer-stop".into())
                         .on_click(cx.listener(|this, _, w, cx| {
                             this.act(Action::TimerRequest(UtilityRequest::StopTimer(None)), w, cx)
-                        })),
-                    ),
+                        }));
+                        let pieces = vec![
+                            controls::piece(controls::ButtonTone::Quiet, busy, snooze, t),
+                            controls::piece(controls::ButtonTone::Primary, busy, stop, t),
+                        ];
+                        controls::joined("timer-ringing-ways", 10., t, pieces)
+                    }),
             );
         }
         let presets: &[(&'static str, &'static str)] = match self.timers.tab {
@@ -796,7 +800,8 @@ impl Utilities {
         let running = sw.started_ms.is_some();
         let fresh = total == 0 && !running;
         let button = |id: &'static str, label: &'static str, tone, disabled: bool, request| {
-            controls::button(id, label, tone, disabled || self.timers.busy, t)
+            let off = disabled || self.timers.busy;
+            let button = controls::button(id, label, tone, off, t)
                 .min_w(px(96. * t.zoom))
                 .when(!t.glass, |d| d.py(px(9. * t.zoom)))
                 .debug_selector(move || id.into())
@@ -804,7 +809,8 @@ impl Utilities {
                     if !disabled {
                         this.act(Action::TimerRequest(UtilityRequest::Stopwatch(request)), w, cx)
                     }
-                }))
+                }));
+            controls::piece(tone, off, button, t)
         };
         let frame = div()
             .id("stopwatch-laps")
@@ -879,32 +885,16 @@ impl Utilities {
                     .text_color(t.text1)
                     .child(stopwatch_label(total)),
             )
-            .child(
-                div()
-                    .flex()
-                    .gap(px(10. * t.zoom))
-                    .child(button(
-                        "stopwatch-reset",
-                        "Reset",
-                        controls::ButtonTone::Quiet,
-                        fresh,
-                        "reset",
-                    ))
-                    .child(button(
-                        "stopwatch-lap",
-                        "Lap",
-                        controls::ButtonTone::Quiet,
-                        !running,
-                        "lap",
-                    ))
-                    .child(button(
-                        "stopwatch-toggle",
-                        if running { "Pause" } else if fresh { "Start" } else { "Resume" },
-                        controls::ButtonTone::Primary,
-                        false,
-                        "toggle",
-                    )),
-            )
+            .child({
+                let toggle = if running { "Pause" } else if fresh { "Start" } else { "Resume" };
+                let (quiet, main) = (controls::ButtonTone::Quiet, controls::ButtonTone::Primary);
+                let pieces = vec![
+                    button("stopwatch-reset", "Reset", quiet, fresh, "reset"),
+                    button("stopwatch-lap", "Lap", quiet, !running, "lap"),
+                    button("stopwatch-toggle", toggle, main, false, "toggle"),
+                ];
+                controls::joined("stopwatch-ways", 10., t, pieces)
+            })
             .child(tezbar_ui::roll::scrolling(frame, laps, t))
             .into_any_element()
     }

@@ -953,7 +953,7 @@ impl Launcher {
                 )
             })
             .child(div().flex_1())
-            .child(liquid("ways-liquid", Skin::glass(t), 999., 6., t.zoom, ways))
+            .child(liquid("ways-liquid", Skin::glass(t), 999., 6., t.zoom, ways).holding())
     }
     /// The menu flows out of its button and back into it.
     pub(super) fn menu_drop(&self, t: Tokens, cx: &mut Context<Self>) -> Option<AnyElement> {
