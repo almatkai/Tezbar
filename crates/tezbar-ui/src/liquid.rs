@@ -55,7 +55,8 @@ pub struct Feel {
     /// How far a button leans towards the pointer.
     pub pull: f32,
     /// How readily two buttons join, how thick their neck is and how long it holds. All of that
-    /// takes a moving pointer: under a resting one they always part.
+    /// takes a moving pointer: under a resting one they always part, but for the chosen tab and
+    /// the one next to it.
     pub stick: f32,
     /// How much `stick` still grows as the pointer gets faster.
     pub speed: f32,
@@ -137,6 +138,9 @@ const FORMED: f32 = 3.5;
 const PARTED: f32 = 6.;
 /// How far a tab may reach beyond its place, or it would stick out of the bar it stands in.
 const BEYOND: f32 = 3.5;
+/// How much the liquid is stirred, at least, between the chosen tab and the one next to it for as
+/// long as the pointer is on that: two tabs side by side would show the edges between them.
+const HELD: f32 = 0.75;
 /// Spacing of the grid on which the outline is traced; off by about 0.02 on a capsule's end.
 const STEP: f32 = 1.5;
 const LEAN: SpringConfig = SpringConfig {
@@ -647,6 +651,8 @@ pub struct State {
     others: Vec<Capsule>,
     clip: Option<[f32; 4]>,
     neck: Vec<SpringState>,
+    /// What `HELD` comes to for each neck.
+    held: Vec<SpringState>,
     /// Whether the neck is there to be seen, that is thick enough.
     fused: Vec<bool>,
     /// The pointer one step ago, its recent speed, and what the liquid makes of that: 0 to 1.
@@ -675,6 +681,12 @@ impl State {
         if self.flowing {
             to.neck.fill(1.);
         }
+        let hold: Vec<_> = (0..to.neck.len())
+            .map(|n| dt.is_some() && self.holds(n))
+            .collect();
+        for (neck, _) in to.neck.iter_mut().zip(&hold).filter(|(_, hold)| **hold) {
+            *neck = 1.;
+        }
         if self.pressed {
             for glow in to.glow.iter_mut().filter(|glow| **glow == 1.) {
                 *glow = PRESSED;
@@ -701,6 +713,7 @@ impl State {
             self.glow = vec![still(0.); self.row.len()];
             self.pull = vec![(still(0.), still(0.)); self.row.len()];
             self.neck = vec![still(0.); to.neck.len()];
+            self.held = self.neck.clone();
             self.fused = vec![false; to.neck.len()];
         }
         if let Some(at) = self.pointer {
@@ -738,6 +751,9 @@ impl State {
                 *state = still(*to);
             }
             go(FLOW, state, *to, 0.003);
+        }
+        for (state, hold) in self.held.iter_mut().zip(&hold) {
+            go(STIR, state, if *hold { HELD } else { 0. }, 0.003);
         }
         self.mark = self.chosen.and_then(|i| self.row.get(i)).map(|c| {
             let to = (c.x - self.start(), c.w);
@@ -791,6 +807,18 @@ impl State {
             room = room.map(|room| room.min((BEYOND - swollen).max(0.)));
         }
         c.pulled(at, hold, room)
+    }
+    /// Whether the pointer is on the tab next to the chosen one, with neck `n` between the two.
+    fn holds(&self, n: usize) -> bool {
+        let (Some(chosen), Some(at)) = (self.chosen, self.pointer) else {
+            return false;
+        };
+        let other = if n == chosen { n + 1 } else { n };
+        (n == chosen || n + 1 == chosen)
+            && self.live[n]
+            && self.live[n + 1]
+            && self.row[other].outside(at) == 0.
+            && gap(&self.row[n], &self.row[n + 1]).is_some()
     }
     /// How far the left and the right side of a tab draw back for the necks there.
     fn parted(&self, i: usize) -> (f32, f32) {
@@ -938,7 +966,11 @@ impl State {
         // A drop that has yet to grow lies that much deeper.
         let deep = (2. - a.1 - b.1).max(0.) / 2. * (r + 4.);
         // Never more than 0.86, or the liquid stands out above two buttons that touch.
-        let stir = if self.flowing { 1. } else { self.stir.position };
+        let stir = if self.flowing {
+            1.
+        } else {
+            self.stir.position.max(self.held[i].position)
+        };
         let waist = self.feel.waist(stir);
         let most = (r + half).hypot(r * waist) - r + deep;
         // Nothing is left to hold on to a drop that has all but dried up.
@@ -2456,6 +2488,49 @@ mod tests {
         assert_eq!(s.parted(0), (0., 0.));
         for p in &outline(&s)[0] {
             assert!(s.row[0].distance(p.0, p.1).abs() < 0.05, "{p:?}");
+        }
+    }
+    #[test]
+    fn the_chosen_tab_holds_on_to_the_next_one_while_the_pointer_rests_there() {
+        let tab = |x: f32| Capsule {
+            x,
+            y: 22.,
+            w: 22.,
+            h: 21.,
+            r: 21.,
+        };
+        for (chosen, at, neck) in [(0, 66., 0), (2, 66., 1), (1, 22., 0)] {
+            let mut s = State {
+                row: vec![tab(22.), tab(66.), tab(110.), tab(154.)],
+                live: vec![true; 4],
+                ghost: true,
+                chosen: Some(chosen),
+                ..Default::default()
+            };
+            let rest = |s: &mut State, x: Option<f32>| {
+                s.pointer = x.map(|x| (x, 22.));
+                assert!((0..240).any(|_| s.step(0., Some(1. / 60.))), "comes to rest");
+            };
+            rest(&mut s, Some(at));
+            let shape = s.shape();
+            assert_eq!(pieces(&s), 1, "{chosen}");
+            assert!(shape.ties[neck] > 0.98, "{chosen}: {:?}", shape.ties);
+            let stained = shape.stained(chosen);
+            assert!(stained[neck] > 0.98 && stained[neck + 1] > 0.98, "one colour");
+            // On the chosen one itself, or away, nothing is held.
+            let own = s.row[chosen].x;
+            rest(&mut s, Some(own));
+            assert_eq!(s.shape().ties, [0.; 3]);
+            rest(&mut s, Some(at));
+            rest(&mut s, None);
+            assert_eq!(s.shape().ties, [0.; 3]);
+            // The other tabs do not join by themselves.
+            rest(&mut s, Some(154.));
+            assert_eq!(s.shape().ties[2] > 0., chosen == 2);
+            // With reduced motion none of it.
+            s.pointer = Some((at, 22.));
+            s.step(0., None);
+            assert_eq!(s.shape().ties, [0.; 3]);
         }
     }
     #[test]

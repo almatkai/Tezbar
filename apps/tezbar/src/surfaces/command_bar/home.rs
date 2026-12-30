@@ -83,9 +83,11 @@ fn part(x: f32, from: f32, to: f32) -> f32 {
     ((x - from) / (to - from)).clamp(0., 1.)
 }
 
-/// The pinned ones share one line: the more there are, the smaller they get.
+/// The pinned ones share one line: the more there are, the smaller they get. Up to five of them
+/// have room for a name like "Convert Color".
+const ROOMY: usize = 5;
 fn cell(width: f32, count: usize) -> f32 {
-    width / count.max(6) as f32
+    width / count.max(ROOMY) as f32
 }
 fn tile(cell: f32) -> f32 {
     (cell * 0.47).clamp(26., 32.)
@@ -659,9 +661,10 @@ impl Launcher {
             let key = index.map(|index| ui_state::slot_key(index + 1));
             let mut glass = side.then(|| liquid::body(Skin::glass(t), index.is_some(), 0., t.zoom));
             let end = glass.as_mut().map(|glass| glass.end());
-            // Six of them fill the line from end to end.
+            // Five or six of them fill the line from end to end.
             let (step, wide) = if side {
-                (cell + APART / 6., cell - APART * 5. / 6.)
+                let step = cell + APART / self.state.pins.len().max(ROOMY) as f32;
+                (step, step - APART)
             } else {
                 (cell, cell)
             };
