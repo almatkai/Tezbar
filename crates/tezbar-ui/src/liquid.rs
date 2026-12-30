@@ -132,6 +132,11 @@ const NECK: f32 = 22.;
 /// thinner is a thread and not a liquid.
 const THIN: f32 = 2.5;
 const FORMED: f32 = 3.5;
+/// Two tabs that touch draw back this far from one another as they flow together: right next to
+/// each other they would leave a neck no room to curve in.
+const PARTED: f32 = 6.;
+/// How far a tab may reach beyond its place, or it would stick out of the bar it stands in.
+const BEYOND: f32 = 3.5;
 /// Spacing of the grid on which the outline is traced; off by about 0.02 on a capsule's end.
 const STEP: f32 = 1.5;
 const LEAN: SpringConfig = SpringConfig {
@@ -749,12 +754,12 @@ impl State {
         }
         rest
     }
-    /// How far the pointer draws out a button. Tabs keep their shape, as the mark on them does.
+    /// How far the pointer draws out a button, or a tab and the mark on it.
     fn pulled(&self, i: usize) -> (f32, f32) {
         let c = &self.row[i];
         let Some(at) = self
             .pointer
-            .filter(|_| self.live[i] && c.w > 0. && self.chosen.is_none() && !self.flowing)
+            .filter(|_| self.live[i] && c.w > 0. && !self.flowing)
         else {
             return (0., 0.);
         };
@@ -781,7 +786,37 @@ impl State {
                 *room = room.min((free - 1.).max(0.));
             }
         }
+        if self.chosen.is_some() {
+            let swollen = (self.size[i].position - 1.).max(0.) * (c.w.min(c.h) + 4.);
+            room = room.map(|room| room.min((BEYOND - swollen).max(0.)));
+        }
         c.pulled(at, hold, room)
+    }
+    /// How far the left and the right side of a tab draw back for the necks there.
+    fn parted(&self, i: usize) -> (f32, f32) {
+        if self.chosen.is_none() || self.flowing {
+            return (0., 0.);
+        }
+        let side = |n: usize| {
+            let Some(b) = self.row.get(n + 1) else {
+                return 0.;
+            };
+            let a = &self.row[n];
+            let free = b.x - b.w - a.x - a.w;
+            let there = self.there(self.size[n].position.min(self.size[n + 1].position));
+            ((PARTED - free) / 2.).clamp(0., PARTED / 2.)
+                * self.neck[n].position.clamp(0., 1.)
+                * there
+        };
+        (i.checked_sub(1).map_or(0., side), side(i))
+    }
+    /// A tab that dries up lets go of the next one before it is gone.
+    fn there(&self, size: f32) -> f32 {
+        if self.ghost {
+            ease((size - 0.7) / 0.25)
+        } else {
+            1.
+        }
     }
     /// Follows the speed of the pointer; returns whether that has died down.
     fn stir(&mut self, dt: Option<f32>) -> bool {
@@ -837,24 +872,34 @@ impl State {
     fn mark(&self) -> Option<Mark> {
         let ([front, back], i) = self.mark.zip(self.chosen)?;
         let (c, lean) = (self.row.get(i)?, self.lean.get(i)?);
+        let way = front.0.position - back.0.position;
+        // At rest it has the shape of its tab, however that is drawn out.
+        let calm = 1. - (way.abs() / 24.).min(1.);
+        let (left, right) = self.parted(i);
         let end = |(x, w): (SpringState, SpringState), h: f32| {
-            let w = w.position.max(1.);
+            let w = (w.position - (left + right) / 2. * calm).max(1.);
             Capsule {
-                x: self.start() + x.position + lean.0.position,
+                x: self.start() + x.position + lean.0.position + (left - right) / 2. * calm,
                 y: c.y + lean.1.position,
                 w,
                 h,
                 r: c.r.min(w).min(h),
             }
         };
-        let way = front.0.position - back.0.position;
         // The further it is drawn out, the thinner the tail, though never a thread.
         let tail = (c.h * (1. - 0.62 * ease(way.abs() / 110.))).max(FORMED);
         Some(Mark {
             front: end(front, c.h),
             back: end(back, tail),
             ahead: way.signum(),
-            blend: 8. * (way.abs() / 24.).min(1.),
+            blend: 8. * (1. - calm),
+            tab: self.drops().get(i)?.0,
+            pull: Pull {
+                way: self.pull.get(i).map_or((0., 0.), |pull| {
+                    (pull.0.position * calm, pull.1.position * calm)
+                }),
+                from: self.drops().get(i)?.0.heart(self.last),
+            },
         })
     }
     /// Every button where it is right now, with its size.
@@ -865,13 +910,16 @@ impl State {
             .zip(&self.size)
             .enumerate()
             .map(|(i, ((c, lean), size))| {
+                let (left, right) = self.parted(i);
+                let w = c.w - (left + right) / 2.;
                 (
                     Capsule {
-                        x: c.x + lean.0.position,
+                        x: c.x + lean.0.position + (left - right) / 2.,
                         y: c.y + lean.1.position,
                         // One that gets narrower on its way into the next stays round.
                         h: if self.flowing { c.h.min(c.w) } else { c.h },
-                        ..*c
+                        w,
+                        r: c.r.min(w),
                     },
                     match size.position.clamp(0., 1.1) * self.full.get(i).unwrap_or(&1.) {
                         // What is left of a wide button would be a line through its label.
@@ -910,12 +958,7 @@ impl State {
                 let (k, thick, touch) = self.neck_between(i, pair[0], pair[1]);
                 // Snapped, both ends are well apart at once and only their tips draw back slowly.
                 if self.fused[i] {
-                    // A tab that dries up loses the colour before it is gone.
-                    let there = if self.ghost {
-                        ease((pair[0].1.min(pair[1].1) - 0.7) / 0.25)
-                    } else {
-                        1.
-                    };
+                    let there = self.there(pair[0].1.min(pair[1].1));
                     (k, ease((thick - THIN) / 5.) * there)
                 } else {
                     (k.min(touch * 0.5), 0.)
@@ -1020,9 +1063,13 @@ struct Mark {
     /// How far it reaches out to the buttons on its way. At rest it lies on one of them, and
     /// blending would only swell that.
     blend: f32,
+    /// The tab it belongs to, and how that is drawn out.
+    tab: Capsule,
+    pull: Pull,
 }
 impl Mark {
     fn distance(&self, x: f32, y: f32) -> f32 {
+        let (x, y) = self.tab.origin(&self.pull, x, y);
         let (front, back) = (&self.front, &self.back);
         let ends = front.distance(x, y).min(back.distance(x, y));
         // From the far end of the back to the near end of the front, evenly wider all the way.
@@ -2360,6 +2407,53 @@ mod tests {
             before = now;
         }
         assert_eq!(s.shape().stained(0), [0.; 4]);
+    }
+    #[test]
+    fn tabs_are_drawn_out_like_buttons_and_the_mark_with_them() {
+        let tab = |x: f32| Capsule {
+            x,
+            y: 22.,
+            w: 22.,
+            h: 21.,
+            r: 21.,
+        };
+        let mut s = State {
+            row: vec![tab(22.), tab(66.), tab(110.)],
+            live: vec![true; 3],
+            ghost: true,
+            chosen: Some(0),
+            ..Default::default()
+        };
+        let outline = |s: &State| s.shape().trace().unwrap().outlines();
+        // Up to the edge of the chosen tab: it follows, yet stays within the bar.
+        s.pointer = Some((22., 2.));
+        while !s.step(0., Some(1. / 60.)) {}
+        let up = s.pull[0].1.position;
+        assert!((-BEYOND..-1.).contains(&up), "{up}");
+        assert!(s.bend(0).is_some(), "and so does its icon");
+        // The mark is exactly the tab, or its edge would show within it.
+        let mark = s.shape().mark.unwrap();
+        for p in &outline(&s)[0] {
+            assert!(mark.distance(p.0, p.1).abs() < 0.3, "{p:?}");
+        }
+        // As they flow together all the way the neck is a long curve and no notch.
+        for n in 0..90 {
+            s.pointer = Some((if n % 2 == 0 { 41. } else { 47. }, 22.));
+            s.step(0., Some(1. / 60.));
+            let top = outline(&s).iter().flatten().fold(f32::MAX, |m, p| m.min(p.1));
+            assert!(top > 1. - BEYOND - 0.5, "{n}: {top}");
+        }
+        assert_eq!(pieces(&s), 1);
+        let (left, right) = (s.parted(0).1, s.parted(1).0);
+        assert!(left == right && left > 2., "{left}");
+        assert!(s.shape().necks[0] > 14., "{}", s.shape().necks[0]);
+        // And at rest each is whole again.
+        s.pointer = None;
+        while !s.step(0., Some(1. / 60.)) {}
+        assert_eq!(s.parted(0), (0., 0.));
+        for p in &outline(&s)[0] {
+            assert!(s.row[0].distance(p.0, p.1).abs() < 0.05, "{p:?}");
+        }
     }
     #[test]
     fn two_colours_run_into_one_another_only_where_the_buttons_do() {
