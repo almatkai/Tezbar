@@ -2972,6 +2972,31 @@ fn typing_update_starts_a_check_once_per_cooldown(cx: &mut TestAppContext) {
 }
 
 #[test]
+fn the_update_row_leads_when_named_and_otherwise_stays_where_the_search_put_it() {
+    let status = tezbar_update::AppUpdateStatus::UpToDate { version: "0.3.1-beta.6".into() };
+    let found = || {
+        let mut found = Row::command("check-for-updates", "Check for Updates");
+        found.score = 700.;
+        vec![Arc::new(Row::command("first", "First")), Arc::new(found), Arc::new(Row::command("last", "Last"))]
+    };
+    let place = |query: &str| {
+        let mut rows = found();
+        let named = presentation::place_update(&mut rows, &status, false, query);
+        (named, rows.iter().map(|r| r.title.clone()).collect::<Vec<_>>())
+    };
+    let own = "Tezbar is up to date";
+    for query in ["апдейт", "обновить", "update"] {
+        assert_eq!(place(query), (true, [own, "First", "Last"].map(String::from).to_vec()), "{query}");
+    }
+    assert_eq!(place("version check"), (false, ["First", own, "Last"].map(String::from).to_vec()));
+    // Not on the home list, and never made up.
+    assert_eq!(place(""), (false, ["First", "Last"].map(String::from).to_vec()));
+    let mut rows = vec![Arc::new(Row::command("first", "First"))];
+    assert!(!presentation::place_update(&mut rows, &status, false, "safari"));
+    assert_eq!(rows.len(), 1);
+}
+
+#[test]
 fn timer_rows_are_typed_ephemeral_and_never_pinnable() {
     let rows=presentation::instant_rows("timer 10 minutes");
     let row=rows.first().unwrap();

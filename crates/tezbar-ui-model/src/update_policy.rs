@@ -79,7 +79,43 @@ pub fn matches(query: &str, s: &Status, checked: bool) -> bool {
         ]
         .iter()
         .any(|v| v.contains(&q))
+            || named(&q)
     }
+}
+/// Every word of the query is one of these, or the beginning of one: "апдейт", "обновить тезбар",
+/// "update app". Single letters are left to the phrases above.
+fn named(q: &str) -> bool {
+    const ASK: [&str; 13] = [
+        "update",
+        "updates",
+        "upgrade",
+        "апдейт",
+        "апдейты",
+        "апдейтить",
+        "апгрейд",
+        "обнова",
+        "обновы",
+        "обновить",
+        "обновиться",
+        "обновления",
+        "обновление",
+    ];
+    const REST: [&str; 9] = [
+        "tezbar",
+        "тезбар",
+        "app",
+        "приложение",
+        "приложения",
+        "check",
+        "проверить",
+        "проверка",
+        "version",
+    ];
+    let begins = |words: &[&str], w: &str| {
+        w.chars().count() >= 3 && words.iter().any(|known| known.starts_with(w))
+    };
+    q.split_whitespace().any(|w| begins(&ASK, w))
+        && q.split_whitespace().all(|w| begins(&ASK, w) || begins(&REST, w))
 }
 pub fn promote(s: &Status, checked: bool) -> bool {
     urgent(s) || (checked && matches!(s, Status::Checking | Status::UpToDate { .. }))

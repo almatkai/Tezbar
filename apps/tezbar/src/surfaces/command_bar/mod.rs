@@ -1241,12 +1241,12 @@ impl Launcher {
                     }
                 }
                 if kind==0 && !q.starts_with('!') {
-                    rows.retain(|r| !matches!(&r.action,Action::InvokeCommand{command_id,..} if command_id=="check-for-updates"));
-                    if let Some(update)=presentation::update_row(&status,checked,&q){rows.insert(0,update);}
                     let mut refs=rows.into_iter().map(Arc::new).collect::<Vec<_>>();
+                    let update=presentation::place_update(&mut refs,&status,checked,&q);
                     if !refs.iter().any(|row| row.ephemeral) {
                         refs.retain(|row| !row.id.starts_with("deep-search:"));
-                        if let Some(recommendation)=launcher::deep_recommendation(&q,&refs) {
+                        // Its title need not hold the word that was typed: "апдейт".
+                        if let Some(recommendation)=launcher::deep_recommendation(&q,&refs).filter(|_|!update) {
                             refs.insert(0,Arc::new(recommendation));
                         }
                     }
@@ -2065,16 +2065,17 @@ impl Launcher {
             .rows
             .get(self.model.session.selected)
             .map(|r| r.id.clone());
-        self.model.session.rows.retain(|row|!matches!(&row.action,Action::InvokeCommand{command_id,..}if command_id=="check-for-updates"));
         let status = tezbar_ui_model::update_policy::effective(
             self.update_status.clone(),
             self.state.last_update_check,
             epoch_ms() as f64,
         );
-        if let Some(row) = presentation::update_row(&status, self.checked_update, &self.model.input)
-        {
-            self.model.session.rows.insert(0, Arc::new(row));
-        }
+        presentation::place_update(
+            &mut self.model.session.rows,
+            &status,
+            self.checked_update,
+            &self.model.input,
+        );
         if let Some(id) = selected {
             if let Some(index) = self.model.session.rows.iter().position(|r| r.id == id) {
                 self.model.session.selected = index;

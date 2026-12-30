@@ -56,7 +56,7 @@ pub struct Feel {
     pub pull: f32,
     /// How readily two buttons join, how thick their neck is and how long it holds. All of that
     /// takes a moving pointer: under a resting one they always part, but for the chosen tab and
-    /// the one next to it, and for rows that are `holding`.
+    /// the one next to it, and for a pointer between two buttons of a row that is `holding`.
     pub stick: f32,
     /// How much `stick` still grows as the pointer gets faster.
     pub speed: f32,
@@ -140,8 +140,15 @@ const PARTED: f32 = 6.;
 const BEYOND: f32 = 3.5;
 /// How much the liquid is stirred, at least, between the chosen tab and the one next to it for as
 /// long as the pointer is on that: two tabs side by side would show the edges between them. The
-/// same goes for the button under the pointer and its neighbours in a row that is `holding`.
+/// same goes for two buttons of a row that is `holding` while the pointer is between them.
 const HELD: f32 = 0.75;
+/// In such a row two buttons begin to reach for one another when the pointer is this close to the
+/// middle of the gap between them, and are one as it comes as near as the second. A pointer that
+/// is simply on a button, in its middle, leaves the next one alone.
+const REACHING: f32 = 16.;
+const MET: f32 = 6.;
+/// A moving pointer draws the neck out no further than over this share of half a button.
+const LEFT: f32 = 0.7;
 /// Spacing of the grid on which the outline is traced; off by about 0.02 on a capsule's end.
 const STEP: f32 = 1.5;
 const LEAN: SpringConfig = SpringConfig {
@@ -424,7 +431,8 @@ impl Liquid {
         self.flowing = flowing;
         self
     }
-    /// The button under the pointer holds on to its neighbours even while the pointer rests.
+    /// Two buttons with the pointer between them reach for one another and stay joined even while
+    /// it rests there.
     pub fn holding(mut self) -> Self {
         self.holding = true;
         self
@@ -692,14 +700,19 @@ impl State {
             &mut self.joined,
             self.pointer,
         );
+        for n in 0..to.neck.len() {
+            if self.joined[n] && self.left(n) {
+                (self.joined[n], to.neck[n]) = (false, 0.);
+            }
+        }
         if self.flowing {
             to.neck.fill(1.);
         }
         let hold: Vec<_> = (0..to.neck.len())
-            .map(|n| dt.is_some() && self.holds(n))
+            .map(|n| dt.map_or(0., |_| self.holds(n)))
             .collect();
-        for (neck, _) in to.neck.iter_mut().zip(&hold).filter(|(_, hold)| **hold) {
-            *neck = 1.;
+        for (neck, hold) in to.neck.iter_mut().zip(&hold) {
+            *neck = neck.max(*hold);
         }
         if self.pressed {
             for glow in to.glow.iter_mut().filter(|glow| **glow == 1.) {
@@ -772,7 +785,7 @@ impl State {
             go(FLOW, state, *to, 0.003);
         }
         for (state, hold) in self.held.iter_mut().zip(&hold) {
-            go(STIR, state, if *hold { HELD } else { 0. }, 0.003);
+            go(STIR, state, HELD * hold, 0.003);
         }
         self.mark = self.chosen.and_then(|i| self.row.get(i)).map(|c| {
             let to = (c.x - self.start(), c.w);
@@ -830,27 +843,41 @@ impl State {
     fn is_solid(&self, i: usize) -> bool {
         self.solid.get(i).is_some_and(|solid| *solid)
     }
-    /// Whether neck `n` stays under a resting pointer: that is on the tab next to the chosen one,
-    /// or in a row that is `holding` on either of the two, or between them.
-    fn holds(&self, n: usize) -> bool {
+    /// How much of neck `n` stays under a resting pointer, 0 to 1: all of it on the tab next to the
+    /// chosen one; in a row that is `holding` the more the closer the pointer is to the gap.
+    fn holds(&self, n: usize) -> f32 {
         let (a, b) = (&self.row[n], &self.row[n + 1]);
         let (Some(at), Some(middle)) = (self.pointer, gap(a, b)) else {
-            return false;
+            return 0.;
         };
         if !self.live[n] || !self.live[n + 1] {
-            return false;
+            return 0.;
         }
         if let Some(chosen) = self.chosen {
             let other = if n == chosen { n + 1 } else { n };
-            return (n == chosen || n + 1 == chosen) && self.row[other].outside(at) == 0.;
+            let next = n == chosen || n + 1 == chosen;
+            return f32::from(next && self.row[other].outside(at) == 0.);
         }
         // One that is not there at rest wells up under the pointer only, not for its neighbour.
         let (own, other) = if at.0 < middle { (n, n + 1) } else { (n + 1, n) };
-        let across = a.x - a.w <= at.0 && at.0 <= b.x + b.w;
-        self.holding
-            && across
-            && (at.1 - self.row[own].y).abs() <= self.row[own].h
-            && (!self.ghost || self.is_solid(other))
+        let level = (at.1 - self.row[own].y).abs() <= self.row[own].h;
+        if self.holding && level && (!self.ghost || self.is_solid(other)) {
+            ease((REACHING - (at.0 - middle).abs()) / (REACHING - MET))
+        } else {
+            0.
+        }
+    }
+    /// Whether the pointer has left the gap after button `n` behind and is on one of the two for
+    /// good. Bare icons and tabs have ways of their own.
+    fn left(&self, n: usize) -> bool {
+        let (Some(at), Some(middle)) = (self.pointer, gap(&self.row[n], &self.row[n + 1])) else {
+            return false;
+        };
+        let own = if at.0 < middle { n } else { n + 1 };
+        let c = &self.row[own];
+        self.chosen.is_none()
+            && (!self.ghost || self.is_solid(own))
+            && (at.0 - middle).abs() > (c.x - middle).abs() - c.w * (1. - LEFT)
     }
     /// How far the left and the right side of a tab draw back for the necks there.
     fn parted(&self, i: usize) -> (f32, f32) {
@@ -2025,9 +2052,10 @@ mod tests {
         assert_eq!(pieces(&s), 3);
         stir_at(&mut s, 56.);
         assert_eq!(pieces(&s), 2);
-        stir_at(&mut s, 38.);
+        stir_at(&mut s, 50.);
         assert_eq!(pieces(&s), 2);
-        stir_at(&mut s, 10.);
+        // In the middle of a button nothing is left of it, however the pointer moves.
+        stir_at(&mut s, 35.);
         assert_eq!(pieces(&s), 3);
     }
     fn alone(w: f32, h: f32) -> State {
@@ -2595,7 +2623,7 @@ mod tests {
         }
     }
     #[test]
-    fn buttons_that_hold_stay_one_drop_under_a_resting_pointer() {
+    fn buttons_that_hold_are_one_drop_only_while_the_pointer_is_between_them() {
         // Two that are only there under the pointer, the main one and the menu, as in a footer.
         let button = |from: f32, to: f32, h: f32| Capsule {
             x: (from + to) / 2.,
@@ -2628,10 +2656,15 @@ mod tests {
         assert_eq!(pieces(&s), 2);
         for (x, ties, shown, count) in [
             (45., [false, false, false], [true, false, true, true], 3),
-            (135., [false, true, false], [false, true, true, true], 2),
-            (220., [false, false, true], [false, false, true, true], 1),
+            (135., [false, false, false], [false, true, true, true], 3),
+            (178., [false, true, false], [false, true, true, true], 2),
+            // In the middle of the main one, between the two, and in the middle of the menu.
+            (223., [false, false, false], [false, false, true, true], 2),
+            (258., [false, false, true], [false, false, true, true], 1),
             (263., [false, false, true], [false, false, true, true], 1),
-            (320., [false, false, true], [false, false, true, true], 1),
+            (268., [false, false, true], [false, false, true, true], 1),
+            (290., [false, false, false], [false, false, true, true], 2),
+            (318., [false, false, false], [false, false, true, true], 2),
         ] {
             let shape = rest(&mut s, Some(x));
             let tied: Vec<_> = shape.ties.iter().map(|tie| *tie > 0.98).collect();
@@ -2641,8 +2674,16 @@ mod tests {
             rest(&mut s, None);
             assert_eq!(pieces(&s), 2, "{x}");
         }
+        // The closer the pointer comes, the further they reach for one another before they meet.
+        let mut before = 0.;
+        for x in [283., 281., 279., 277.] {
+            let shape = rest(&mut s, Some(x));
+            assert!(shape.necks[2] >= before, "{x}: {:?}", shape.necks);
+            before = shape.necks[2];
+        }
+        assert!(before > 0. && pieces(&s) == 2, "{before}");
         // With reduced motion none of it.
-        s.pointer = Some((135., 22.));
+        s.pointer = Some((178., 22.));
         s.step(0., None);
         assert_eq!(s.shape().ties, [0.; 3]);
     }

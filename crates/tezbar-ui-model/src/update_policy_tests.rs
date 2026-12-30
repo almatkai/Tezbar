@@ -191,6 +191,15 @@ fn matches_when_user_types_update_keywords_for_uptodate() {
         assert!(matches(q, &current(), false));
     }
 }
+#[test]
+fn matches_update_words_typed_by_ear_and_together_with_the_app() {
+    for q in ["апдейт", "Апд", "апгрейд", "обновить", "обновы", "обновить тезбар", "update tezbar", "проверить обновления"] {
+        assert!(matches(q, &current(), false), "{q}");
+    }
+    for q in ["update homebrew", "проверить почту", "апельсин", "обновить brew", "app"] {
+        assert!(!matches(q, &current(), false), "{q}");
+    }
+}
 // src/shared/updater.test.ts: does not match unrelated queries
 #[test]
 fn does_not_match_unrelated_queries() {

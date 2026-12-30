@@ -435,11 +435,35 @@ pub fn update_row(
     checked: bool,
     query: &str,
 ) -> Option<Row> {
+    tezbar_ui_model::update_policy::matches(query, status, checked).then(|| update_state(status))
+}
+fn is_update(row: &Row) -> bool {
+    matches!(&row.action, Action::InvokeCommand { command_id, .. } if command_id == "check-for-updates")
+}
+/// Puts the update row in place of the plain command the search found: first when the query asks
+/// for it by name, otherwise right where it was found. Returns whether it was asked for.
+pub fn place_update<R: std::ops::Deref<Target = Row> + From<Row>>(
+    rows: &mut Vec<R>,
+    status: &tezbar_update::AppUpdateStatus,
+    checked: bool,
+    query: &str,
+) -> bool {
+    let found = rows.iter().position(|row| is_update(row));
+    let score = found.map(|at| rows[at].score);
+    rows.retain(|row| !is_update(row));
+    if let Some(row) = update_row(status, checked, query) {
+        rows.insert(0, row.into());
+        return !query.trim().is_empty();
+    }
+    if let Some((at, score)) = found.zip(score).filter(|_| !query.trim().is_empty()) {
+        let row = Row { score, ..update_state(status) };
+        rows.insert(at, row.into());
+    }
+    false
+}
+fn update_state(status: &tezbar_update::AppUpdateStatus) -> Row {
     use tezbar_ui_model::update_policy as p;
     use tezbar_update::AppUpdateStatus as S;
-    if !p::matches(query, status, checked) {
-        return None;
-    }
     let mut row = Row::command("check-for-updates", "Check for updates");
     row.title = match status {
         S::Idle => "Check for updates".into(),
@@ -461,7 +485,7 @@ pub fn update_row(
         _ => String::new(),
     };
     row.score = p::score(status, None, false);
-    Some(row)
+    row
 }
 
 /// Display labels/order are ported from aiProviders.ts. Model defaults/configuration stay M3-owned.
