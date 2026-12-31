@@ -18,11 +18,12 @@ const LINE: f32 = 36.;
 const MORE: f32 = 128.;
 /// Above the pinned ones; the header has left some room of its own.
 const ABOVE: f32 = 2.;
-/// The height of their names.
-const NAME: f32 = 15.;
-/// Of a pinned one with its name beside it, and between two of them.
+/// Of a pinned one, and between two of them.
 const PILL: f32 = 36.;
 const APART: f32 = 8.;
+/// All of their line. The list below begins a `GLASS_GAP` early, to touch the field when nothing is
+/// pinned. That much is left free, or its rows would roll away over the pinned ones.
+const RAIL: f32 = ABOVE + PILL + 6. + tokens::GLASS_GAP;
 
 /// A value on a spring. It can be sent elsewhere at any moment and keeps its speed.
 #[derive(Clone, Copy)]
@@ -90,25 +91,12 @@ const ROOMY: usize = 5;
 fn cell(width: f32, count: usize) -> f32 {
     width / count.max(ROOMY) as f32
 }
-fn tile(cell: f32) -> f32 {
-    (cell * 0.47).clamp(26., 32.)
-}
-/// How much of their names there is room for.
-fn named(cell: f32) -> f32 {
-    part(cell, 62., 72.)
-}
-/// Whether each is a drop of glass with its name beside the icon. More of them than that stand
-/// closer, with the names below.
-fn beside(cell: f32) -> bool {
+/// Whether there is room for a name beside the icon. More of them than that are icons only, and
+/// tell their names when pointed at.
+fn named(cell: f32) -> bool {
     cell >= 110.
 }
-/// The list below begins a `GLASS_GAP` early, to touch the field when nothing is pinned. That much
-/// is left free, or its rows would roll away over the names.
-fn rail(cell: f32, pill: f32) -> f32 {
-    let below = tile(cell) + mix(4., 3. + NAME, named(cell));
-    ABOVE + mix(below, PILL + 6., pill) + tokens::GLASS_GAP
-}
-/// Under an icon there is room for a word or two.
+/// Beside an icon there is room for a word or two.
 fn short(title: &str) -> &str {
     match title {
         "Release Notes" => "Releases",
@@ -145,8 +133,8 @@ pub(super) struct Home {
     typed: Moved,
     pins: Moved,
     cell: Moved,
-    /// How far they are drops of glass: 1 with the names beside the icons, 0 with them below.
-    pill: Moved,
+    /// How much of their names is to be seen.
+    named: Moved,
     menu: Moved,
     /// What the menu said, while it flows back into its button.
     said: Option<(Row, usize)>,
@@ -162,7 +150,7 @@ impl Default for Home {
             typed: Moved::at(0.),
             pins: Moved::at(0.),
             cell: Moved::at(0.),
-            pill: Moved::at(1.),
+            named: Moved::at(1.),
             menu: Moved::at(0.),
             said: None,
             line: Vec::new(),
@@ -221,10 +209,10 @@ impl Home {
         if self.cell.to != to && self.line.len() == order.len() && self.line.iter().all(|p| p.there.to == p.there.x()) {
             // The window is being resized: they keep to its edges.
             self.cell = Moved::at(to);
-            self.pill = Moved::at(flag(beside(to)));
+            self.named = Moved::at(flag(named(to)));
         }
         self.cell.go(to, spring(0.42, 0.78));
-        self.pill.go(flag(beside(to)), spring(0.42, 1.));
+        self.named.go(flag(named(to)), spring(0.42, 1.));
         if menu.is_some() {
             self.said = menu.cloned();
         }
@@ -246,7 +234,7 @@ impl Home {
             &mut self.typed,
             &mut self.pins,
             &mut self.cell,
-            &mut self.pill,
+            &mut self.named,
             &mut self.menu,
         ] {
             moving |= value.step(dt);
@@ -610,10 +598,13 @@ impl Launcher {
             return None;
         }
         let (cell, seen) = (home.cell.x(), part(there, 0.3, 1.));
-        // The one look goes before the other comes.
-        let pill = home.pill.x();
-        let (side, shown) = (pill > 0.5, (2. * pill - 1.).abs());
-        let (edge, names) = (if side { 22. } else { tile(cell) }, named(cell));
+        let named = home.named.x().clamp(0., 1.);
+        // Alone in its drop an icon may be a little larger.
+        let edge = mix(24., 22., named);
+        // They fill the line from end to end.
+        let step = cell + APART / self.state.pins.len().max(ROOMY) as f32;
+        let wide = step - APART;
+        let (left, right, gap) = (7. * named, 11. * named, 7. * named);
         let held = self.drag.as_ref().filter(|drag| drag.active).map(|d| &d.id);
         let bounds = self.pin_bounds.clone();
         let mut line = div()
@@ -623,7 +614,7 @@ impl Launcher {
             .relative()
             .flex_shrink_0()
             .mx(px(EDGE * t.zoom))
-            .h(px((rail(cell, pill) * there).max(0.) * t.zoom))
+            .h(px((RAIL * there).max(0.) * t.zoom))
             .child(
                 canvas(|_, _, _| (), move |b, _, _, _| bounds.set(Some(b)))
                     .absolute()
@@ -650,7 +641,7 @@ impl Launcher {
         for pin in &home.line {
             let index = self.state.pins.iter().position(|p| p.id == pin.row.id);
             let here = pin.there.x().max(0.);
-            let alpha = seen * shown * here.min(1.) * if held == Some(&pin.row.id) { 0.25 } else { 1. };
+            let alpha = seen * here.min(1.) * if held == Some(&pin.row.id) { 0.25 } else { 1. };
             let size = edge * mix(0.4, 1., here) * mix(0.6, 1., seen);
             let icon = match self.icons.get(&pin.row.id) {
                 // Icons of applications bring an empty margin along.
@@ -660,15 +651,8 @@ impl Launcher {
                 None => icons::tile(&pin.row, size * t.zoom, t).into_any_element(),
             };
             let key = index.map(|index| ui_state::slot_key(index + 1));
-            let mut glass = side.then(|| liquid::body(Skin::glass(t), index.is_some(), 0., t.zoom));
-            let end = glass.as_mut().map(|glass| glass.end());
-            // Five or six of them fill the line from end to end.
-            let (step, wide) = if side {
-                let step = cell + APART / self.state.pins.len().max(ROOMY) as f32;
-                (step, step - APART)
-            } else {
-                (cell, cell)
-            };
+            let mut glass = liquid::body(Skin::glass(t), index.is_some(), 0., t.zoom);
+            let end = glass.end();
             let body = div()
                 .id(SharedString::from(format!("pin-{}", pin.row.id)))
                 .absolute()
@@ -677,19 +661,13 @@ impl Launcher {
                 .w(px(wide * t.zoom))
                 .flex()
                 .items_center()
-                .map(|d| {
-                    if side {
-                        d.h(px(PILL * t.zoom))
-                            .justify_center()
-                            .gap(px(7. * t.zoom))
-                            .pl(px(7. * t.zoom))
-                            .pr(px(11. * t.zoom))
-                    } else {
-                        d.flex_col()
-                    }
-                })
+                .justify_center()
+                .h(px(PILL * t.zoom))
+                .gap(px(gap * t.zoom))
+                .pl(px(left * t.zoom))
+                .pr(px(right * t.zoom))
                 .opacity(alpha)
-                .children(glass)
+                .child(glass)
                 .child(
                     div()
                         .relative()
@@ -718,10 +696,14 @@ impl Launcher {
                             )
                         }),
                 )
-                .when(side, |d| {
+                .when(named > 0., |d| {
+                    // The name is drawn in under the icon, which comes to the middle.
+                    let room = (wide - left - edge - gap - right).max(0.) * named;
                     d.child(
                         div()
                             .min_w_0()
+                            .max_w(px(room * t.zoom))
+                            .opacity(part(named, 0.4, 1.))
                             .truncate()
                             .text_size(px(13. * t.zoom))
                             .line_height(px(18. * t.zoom))
@@ -730,23 +712,7 @@ impl Launcher {
                             .child(short(&pin.row.title).to_owned()),
                     )
                 })
-                .when(!side && names > 0., |d| {
-                    d.child(
-                        div()
-                            .mt(px(3. * t.zoom))
-                            .w_full()
-                            .px(px(3. * t.zoom))
-                            .text_center()
-                            .truncate()
-                            .text_size(px(11. * t.zoom))
-                            .line_height(px(NAME * t.zoom))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(t.text2)
-                            .opacity(names)
-                            .child(short(&pin.row.title).to_owned()),
-                    )
-                })
-                .children(end);
+                .child(end);
             // One on its way out or in is only a picture.
             line = match index {
                 Some(index) => line.child(self.pin_button(body, index, t, cx).cursor_pointer()),
@@ -760,7 +726,7 @@ impl Launcher {
         let line = self.pin_bounds.get()?;
         let zoom = px(self.zoom);
         // A line that is only just opening is felt as a whole.
-        let low = line.bottom().max(line.top() + rail(self.home_view.cell.x(), self.home_view.pill.x()) * zoom);
+        let low = line.bottom().max(line.top() + RAIL * zoom);
         if at.y < line.top() - 12. * zoom || at.y > low || at.x < line.left() || at.x > line.right() {
             return None;
         }
@@ -1125,24 +1091,21 @@ mod tests {
         }
     }
     #[test]
-    fn the_more_is_pinned_the_smaller_it_gets_and_all_of_it_stays_in_sight() {
-        let mut last = f32::MAX;
+    fn however_many_are_pinned_all_of_them_are_drops_of_glass_in_one_line() {
         for count in 1..=ui_state::MAX_PINS {
             let cell = cell(WIDTH, count);
             assert!(cell * count as f32 <= WIDTH + 0.01, "{count} fit");
-            assert!(tile(cell) <= last && tile(cell) + 4. <= cell);
-            last = tile(cell);
+            assert_eq!(named(cell), count <= 6, "{count}");
+            assert!(cell - APART > PILL + 8., "{count}: a capsule, wider than it is high");
         }
-        for count in 1..=ui_state::MAX_PINS {
-            let cell = cell(WIDTH, count);
-            assert_eq!(beside(cell), count <= 6, "{count}");
-            for pill in [0., 1.] {
-                assert!(rail(cell, pill) < 62., "a line, not a second list");
-            }
+        // The seventh takes the names away, and they come back with the sixth.
+        let (mut home, now) = (Home::default(), Instant::now());
+        let names: Vec<_> = (0..7).map(|n| n.to_string()).collect();
+        let names: Vec<_> = names.iter().map(String::as_str).collect();
+        for (count, there) in [(6, 1.), (7, 0.), (6, 1.)] {
+            home.step(aim(true), &rows(&names[..count]), None, true, now);
+            assert_eq!(home.named.x(), there, "{count}");
         }
-        assert_eq!(named(cell(WIDTH, 9)), 1., "nine still have names");
-        assert_eq!(named(cell(WIDTH, 12)), 0., "twelve are icons only");
-        assert!(rail(cell(WIDTH, 12), 0.) < rail(cell(WIDTH, 9), 0.) - 16.);
     }
     #[test]
     fn a_new_pin_pops_in_and_a_removed_one_closes_the_gap() {
