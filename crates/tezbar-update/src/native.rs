@@ -1285,6 +1285,8 @@ mod m11_tests {
             loop {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
+                        // On macOS it takes this over from the listener.
+                        stream.set_nonblocking(false).unwrap();
                         stream
                             .set_read_timeout(Some(Duration::from_secs(2)))
                             .unwrap();
