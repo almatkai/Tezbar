@@ -2,6 +2,7 @@ use super::*;
 use presentation::RowAction;
 use mode_shift::Look;
 use tezbar_ui::{
+    glass,
     liquid::{self, Skin},
     roll::Scroll,
 };
@@ -15,8 +16,9 @@ struct PinTooltip {
     /// From the pointer to the corner beside the pin, so that no other pin is covered.
     offset: Point<Pixels>,
 }
-impl PinTooltip {
-    fn card(&self, t: tokens::Tokens) -> Stateful<Div> {
+impl Render for PinTooltip {
+    fn render(&mut self, w: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let t = tokens::tokens(w);
         let key = controls::keycap(format!("⌥{}", ui_state::slot_key(self.slot)), t)
             .debug_selector(|| "pin-tooltip-key".into())
             .flex_shrink_0()
@@ -32,7 +34,7 @@ impl PinTooltip {
             .when(!self.subtitle.is_empty(), |d| {
                 d.child(div().text_color(t.text3).child(self.subtitle.clone()))
             });
-        controls::popover("pin-tooltip", self.title.clone(), t)
+        let popover = controls::popover("pin-tooltip", self.title.clone(), t)
             .debug_selector(|| "pin-tooltip".into())
             .role(Role::Tooltip)
             .flex()
@@ -44,16 +46,11 @@ impl PinTooltip {
             .text_size(px(12. * t.zoom))
             .text_color(t.text1)
             .child(key)
-            .child(text)
-    }
-}
-impl Render for PinTooltip {
-    fn render(&mut self, w: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let card = self.card(tokens::tokens(w));
+            .child(text);
         div()
             .flex()
             .pl(self.offset.x)
-            .child(card.mt(self.offset.y))
+            .child(popover.mt(self.offset.y))
     }
 }
 /// On glass the launcher itself draws what tells a pin's name: GPUI paints tooltips after the
@@ -64,60 +61,68 @@ pub(super) struct PinTip {
     shown: bool,
     _wait: Option<Task<()>>,
 }
-/// The card in the middle of the window where a held pin is thrown away. Its drop of glass lies
-/// `ABOVE` below the edge, and holds `ROOM` open for itself however large it is.
-const ABOVE: f32 = 22.;
-const ROOM: f32 = 60.;
-/// With the pin above it the card turns red as well, and the drop swells and opens its lid.
+/// How large the drop with the trash gets.
+const ROOM: f32 = 104.;
+/// Where a held pin is thrown away: a large drop in the middle of the window. With the pin above it,
+/// it swells, turns red and opens its lid.
 fn trash(
     open: bool,
     bounds: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     t: tokens::Tokens,
     cx: &App,
-) -> Stateful<Div> {
+) -> Div {
     const SHUT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -4 28 28" fill="none" stroke="black" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M10 11v6M14 11v6"/></svg>"#;
     const OPEN: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -4 28 28" fill="none" stroke="black" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path transform="rotate(-16 3 6) translate(0 -1.5)" d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 8v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V8M10 12v5M14 12v5"/></svg>"#;
     let red: Hsla = rgb(0xef4444).into();
-    let edge = move |open: bool| if open { ROOM } else { 50. } * t.zoom;
+    let rose: Hsla = rgb(if t.light { 0xdc2626 } else { 0xff7b7b }).into();
+    // It lies over the results, which must not disturb.
+    let over = move |radius: f32| {
+        if t.glass {
+            let veil = if t.light { white() } else { black() };
+            glass::over(div(), radius, veil.opacity(0.35), t)
+        } else {
+            div()
+                .relative()
+                .rounded(px(radius * t.zoom))
+                .bg(t.popover_solid)
+                .border_1()
+                .border_color(t.rim)
+        }
+    };
+    let edge = move |open: bool| if open { ROOM } else { 88. };
     let drop = move |edge: f32| {
-        // Seen at once, and dense enough to warn on any wallpaper.
-        let (top, bottom) = if open { (0.95, 0.8) } else { (0.7, 0.5) };
-        let skin = Skin {
-            body: (red.opacity(top), red.opacity(bottom)),
-            ..Skin::prominent(t, red)
+        let skin = if open {
+            // Dense enough to warn on any wallpaper.
+            Skin {
+                body: (red.opacity(0.95), red.opacity(0.8)),
+                ..Skin::prominent(t, red)
+            }
+        } else {
+            Skin::glass(t)
         };
-        div()
-            .relative()
-            .size(px(edge))
-            .rounded_full()
+        over(edge / 2.)
+            .size(px(edge * t.zoom))
             .flex_shrink_0()
             .flex()
             .items_center()
             .justify_center()
-            .map(|d| match t.glass {
-                true => d.child(liquid::body(skin, false, 0., t.zoom)),
-                false => d.bg(red.opacity(if open { 1. } else { 0.7 })),
-            })
+            .when(t.glass, |d| d.child(liquid::body(skin, false, 0., t.zoom)))
+            .when(!t.glass && open, |d| d.bg(red).border_color(red))
             .child(
                 svg()
+                    .relative()
                     .data(if open { OPEN } else { SHUT })
-                    .size(px(edge * 0.56))
-                    .text_color(white()),
+                    .size(px(edge * 0.46 * t.zoom))
+                    .text_color(if open { white() } else { rose }),
             )
     };
-    let radius = if t.glass { controls::RAISED_RADIUS } else { 10. };
-    controls::popover("unpin", "Unpin", t)
+    div()
         .debug_selector(|| "pin-unpin-target".into())
-        .role(Role::Status)
-        .when(!t.glass, |d| d.bg(t.popover_solid))
-        .w(px(220. * t.zoom))
-        .p_0()
-        .pt(px(ABOVE * t.zoom))
-        .pb(px(18. * t.zoom))
+        .relative()
         .flex()
         .flex_col()
         .items_center()
-        .gap(px(10. * t.zoom))
+        .gap(px(12. * t.zoom))
         .child(
             canvas(|_, _, _| (), move |b, _, _, _| bounds.set(Some(b)))
                 .absolute()
@@ -125,16 +130,8 @@ fn trash(
                 .left_0()
                 .size_full(),
         )
-        .when(open, |d| {
-            d.child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded(px(radius * t.zoom))
-                    .bg(red.opacity(0.16)),
-            )
-        })
         .child(
+            // Its room stays the same, so that the target does not move under the pointer.
             div()
                 .size(px(ROOM * t.zoom))
                 .flex()
@@ -157,14 +154,15 @@ fn trash(
                 }),
         )
         .child(
-            div()
-                .relative()
+            over(14.)
+                .h(px(28. * t.zoom))
+                .px(px(14. * t.zoom))
+                .flex()
+                .items_center()
                 .text_size(px(13. * t.zoom))
-                .line_height(px(18. * t.zoom))
                 .font_weight(FontWeight::MEDIUM)
-                .whitespace_nowrap()
-                .text_color(t.text1)
-                .child(if open { "Release to unpin" } else { "Drop here to unpin" }),
+                .text_color(if open { rose } else { t.text1 })
+                .child(div().relative().child("Unpin")),
         )
 }
 impl Launcher {
@@ -187,7 +185,7 @@ impl Launcher {
         let pointer = w.mouse_position();
         let mouth = trash
             .filter(|trash| drag.unpin && trash.contains(&pointer))
-            .map(|trash| point(trash.center().x, trash.top() + px((ABOVE - 4.) * t.zoom)));
+            .map(|trash| point(trash.center().x, trash.top() - px(2. * t.zoom)));
         let edge = if mouth.is_some() { 20. } else { 26. } * t.zoom;
         let icon = match self.icons.get(&row.id) {
             Some(image) => img(image.clone()).size(px(edge)).into_any_element(),
@@ -265,16 +263,29 @@ impl Launcher {
         let line = self.pin_bounds.get()?;
         let at = (*self.pin_item_bounds.borrow().get(index)?)?;
         let pin = &self.state.pins[index];
-        let card = PinTooltip {
-            title: pin.title.clone(),
-            subtitle: pin.subtitle.clone(),
-            slot: index + 1,
-            offset: Point::default(),
-        }
-        .card(t)
-        .max_w(px(420. * t.zoom).min(line.size.width))
-        .flex_none()
-        .mx_auto();
+        let card = controls::popover("pin-tooltip", pin.title.clone(), t)
+            .debug_selector(|| "pin-tooltip".into())
+            .role(Role::Tooltip)
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(9. * t.zoom))
+            .mx_auto()
+            .max_w(line.size.width)
+            .h(px(32. * t.zoom))
+            .py_0()
+            .pl(px(14. * t.zoom))
+            .pr(px(12. * t.zoom))
+            .text_size(px(12.5 * t.zoom))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(t.text1)
+            .child(div().min_w_0().truncate().child(pin.title.clone()))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_color(t.text3)
+                    .child(format!("⌥{}", ui_state::slot_key(index + 1))),
+            );
         // As much room on both sides of the pin as there is on the shorter one. A card that needs
         // more runs over at the other side.
         let (before, after) = (at.center().x - line.left(), line.right() - at.center().x);

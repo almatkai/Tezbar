@@ -1223,7 +1223,7 @@ fn on_glass_the_name_of_a_pin_is_in_the_middle_under_it(cx: &mut TestAppContext)
     view.update(cx, |v, cx| {
         v.state.pins.clear();
         for i in 0..7 {
-            let mut row = Row::command(&format!("pin-{i}"), &format!("Pin {i}"));
+            let mut row = Row::command(&format!("pin-{i}"), &format!("Extract the Selected Files {i}"));
             row.subtitle = "Securely store and manage server logins, API keys and passwords".into();
             ui_state::insert_pin(&mut v.state.pins, &row, None);
         }
