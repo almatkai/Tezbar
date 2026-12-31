@@ -1419,8 +1419,20 @@ vertex float4 frost_vertex(uint unit_vertex_id [[vertex_id]],
                            constant float2 *unit_vertices [[buffer(0)]],
                            constant Frost *frost [[buffer(1)]],
                            texture2d<float> under [[texture(0)]]) {
-  float2 at = float2(frost->strip[0], frost->strip[1]) +
-              unit_vertices[unit_vertex_id] * float2(frost->strip[2], frost->strip[3]);
+  float2 least = float2(frost->strip[0], frost->strip[1]);
+  float2 most = least + float2(frost->strip[2], frost->strip[3]);
+  // Only the pane is painted. What lies around it must not even be written back as it was: now and
+  // then the GPU lost a tile of that.
+  float2 from = float2(frost->pane[0], frost->pane[1]);
+  float2 to = ceil(from + float2(frost->pane[2], frost->pane[3]));
+  from = floor(from);
+  least.x = max(least.x, from.x);
+  most.x = min(most.x, to.x);
+  if (frost->down > 0.5) {
+    least.y = max(least.y, from.y);
+    most.y = min(most.y, to.y);
+  }
+  float2 at = mix(least, most, unit_vertices[unit_vertex_id]);
   float2 size = float2(under.get_width(), under.get_height());
   return float4(at / size * float2(2., -2.) + float2(-1., 1.), 0., 1.);
 }
