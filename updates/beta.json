@@ -1,21 +1,21 @@
 {
-  "version": "0.3.1-beta.9",
+  "version": "0.3.1-beta.10",
   "channel": "beta",
   "appIdentifier": "com.tezbar.app",
-  "notes": "# Tezbar 0.3.1-beta.9\n\nWith Liquid Glass, everything you pin is now a capsule of glass, however many there are. Up to six of them show their names. From the seventh on there is only the icon, and the name comes up with its shortcut when you point at it.\n\nUp to nine commands can be pinned, one for each key from ⌥1 to ⌥9. If you already had more, they stay where they are.\n",
-  "pub_date": "2026-12-31T08:48:28.146Z",
+  "notes": "# Tezbar 0.3.1-beta.10\n\nDrag a pinned command and a large trash now appears in the middle of the window. Hold the pin over it and it swells, turns red and opens its lid; let go to unpin. Let go anywhere else and the pin stays.\n\nWith Liquid Glass, the name of a pin now comes up as a small capsule in the middle under it, with its shortcut, and nothing shows through it any more.\n\nFixed: next to frosted glass a small square of the picture could flicker.\n",
+  "pub_date": "2026-12-31T14:41:53.797Z",
   "platforms": {
     "darwin-aarch64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.9/Tezbar_0.3.1-beta.9_aarch64.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEd1NmF5MFNIRWVYSmFzN2dNMXZlNlYydFNwcmFmaWIyQ2N6OHluLytNUnNlK09seGcvYjE2OEZiTitSOStsaVptN0dEdkZZU3gwZ1hTZkYvMlA2MWd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzA0NDc3CWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuOV9hYXJjaDY0LmFwcC50YXIuZ3oKWWxTdW4rRG1oajlWeXZzczNzeTY5c0N2bGJVamNQZ3gxTDZ3c2FkQXdTR2pTN0xTMlNGMFFKcktsNjlyNWZxY0UwVHc2S21BaWNST3QxYWp3Y0VVQlE9PQo="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.10/Tezbar_0.3.1-beta.10_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNENqemQySEFTckVPczN3YUg4Y1l0cUV1MmZFbTNIQncrb3E0Q1h6MkNBZ1VZM0swOWFFM1VHOXNuTzJ0cTNIRWMyaS9ZT1IzUHZLblNYZkQ4VEtjY1FNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzIyNzUyCWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuMTBfYWFyY2g2NC5hcHAudGFyLmd6Cm5waGdiWkltZ0hLb01yNmhrSU5hM2FyMzA4Z20xTGpUai9HMGVDc0x0ZGFLYWh6M05GSEVKNGExa3pBY2MxeThlaUdYRUhjQk5vMGlPNlg1UnRzUURBPT0K"
     },
     "windows-x86_64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.9/Tezbar_0.3.1-beta.9_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNERXL3JQWHBnZ1lTZHBCWnJyczdMblZRY2xkWWNaVHBiY3ZtQ3FFNVg1OTJyUUhRcC9seXFhaUpUeE1uVmRyMGdFTnU1ZVpKczhXSzl1UENod1hHc3c4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzA1NDc1CWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuOV94NjQtc2V0dXAuZXhlCmk1eHhJTGNMczc1TFQ1elF4Tm1tSWpaZ2ZTcHh1S2JOaVdGU3BUb2hmQXdBU0lHcDlnanpjL2Evc2FibXB1b1VpM1h0eTNoZDZJSklhclVJMzhSeEFnPT0K"
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.10/Tezbar_0.3.1-beta.10_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEJNMzBKaWVaZTJEK2ZueXROenZCNUdQUTh2eGJpb0l6TFJQM1dnZjJPV2UyWlpuV3ZCM2VQNjBoUDZmaGF6UTFaK3RmL0dOY1dGUUVPNjNQRlF0aVE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzI3NjI5CWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuMTBfeDY0LXNldHVwLmV4ZQo3N3NvRTVLQ3M4SmkvN2hJTEhaRGVUUllyMHpXY3lyOTFhdTZCNmVOTXpxSWF5c0lydFFPcXJpMHVQNHc4TXgxT3d2K2hCbitFaUx2S2dURUVlM2NEdz09Cg=="
     },
     "windows-x86_64-nsis": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.9/Tezbar_0.3.1-beta.9_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNERXL3JQWHBnZ1lTZHBCWnJyczdMblZRY2xkWWNaVHBiY3ZtQ3FFNVg1OTJyUUhRcC9seXFhaUpUeE1uVmRyMGdFTnU1ZVpKczhXSzl1UENod1hHc3c4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzA1NDc1CWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuOV94NjQtc2V0dXAuZXhlCmk1eHhJTGNMczc1TFQ1elF4Tm1tSWpaZ2ZTcHh1S2JOaVdGU3BUb2hmQXdBU0lHcDlnanpjL2Evc2FibXB1b1VpM1h0eTNoZDZJSklhclVJMzhSeEFnPT0K"
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.10/Tezbar_0.3.1-beta.10_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEJNMzBKaWVaZTJEK2ZueXROenZCNUdQUTh2eGJpb0l6TFJQM1dnZjJPV2UyWlpuV3ZCM2VQNjBoUDZmaGF6UTFaK3RmL0dOY1dGUUVPNjNQRlF0aVE0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4NzI3NjI5CWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuMTBfeDY0LXNldHVwLmV4ZQo3N3NvRTVLQ3M4SmkvN2hJTEhaRGVUUllyMHpXY3lyOTFhdTZCNmVOTXpxSWF5c0lydFFPcXJpMHVQNHc4TXgxT3d2K2hCbitFaUx2S2dURUVlM2NEdz09Cg=="
     }
   }
 }
