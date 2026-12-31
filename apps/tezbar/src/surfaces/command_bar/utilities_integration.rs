@@ -76,6 +76,7 @@ impl Launcher {
                 .acknowledge(&intent);
         }
         self.drag = None;
+        self.pin_tip = None;
         self.suppress_pin_click = false;
         self.model_menu = false;
         self.menu = None;

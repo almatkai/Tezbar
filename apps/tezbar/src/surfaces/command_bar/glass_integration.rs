@@ -72,6 +72,7 @@ impl Launcher {
     pub(super) fn lens_active(&self) -> bool {
         self.glass.as_ref().is_some_and(|it| it.glass.has_lens())
             && self.menu.is_none()
+            && !self.tip_shown()
             && !self.drag.as_ref().is_some_and(|drag| drag.active)
     }
     pub(super) fn screen(&self, cx: &App) -> Screen {

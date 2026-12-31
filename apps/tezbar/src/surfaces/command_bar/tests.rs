@@ -936,6 +936,8 @@ fn on_glass_a_held_pin_follows_the_pointer_into_the_trash(cx: &mut TestAppContex
     let held = cx.debug_bounds("pin-held").expect("the pin is in the hand");
     assert!((held.center().x - aside.x).abs() < px(1.) && (held.center().y - aside.y).abs() < px(1.));
     let trash = cx.debug_bounds("pin-unpin-target").expect("trash while dragging");
+    let middle = cx.update(|w, _| Bounds::new(Point::default(), w.viewport_size()).center());
+    assert!((trash.center() - middle).magnitude() < 1., "{trash:?} in the middle, {middle:?}");
     cx.simulate_mouse_move(trash.center(), left, Modifiers::default());
     cx.run_until_parked();
     let falling = cx.debug_bounds("pin-held").unwrap();
@@ -1212,6 +1214,50 @@ fn pin_tooltip_stays_beside_the_rail_with_a_small_key(cx: &mut TestAppContext) {
         assert!(key.size.width < px(50.), "stretched: {key:?}");
         assert!(key.left() - tooltip.left() < px(12.));
     }
+}
+
+#[gpui::test]
+fn on_glass_the_name_of_a_pin_is_in_the_middle_under_it(cx: &mut TestAppContext) {
+    let _rt = runtime(cx);
+    let (view, _, cx) = glass_home(cx);
+    view.update(cx, |v, cx| {
+        v.state.pins.clear();
+        for i in 0..7 {
+            let mut row = Row::command(&format!("pin-{i}"), &format!("Pin {i}"));
+            row.subtitle = "Securely store and manage server logins, API keys and passwords".into();
+            ui_state::insert_pin(&mut v.state.pins, &row, None);
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let (first, last) = (cx.debug_bounds("pin-0").unwrap(), cx.debug_bounds("pin-6").unwrap());
+    let near = |a: Pixels, b: Pixels| (a - b).abs() < px(1.5);
+    for (i, id) in ["pin-0", "pin-3", "pin-6"].into_iter().enumerate() {
+        let pin = cx.debug_bounds(id).unwrap();
+        // Wherever on the pin the pointer is.
+        for x in [0.1, 0.9] {
+            cx.simulate_mouse_move(point(px(300.), px(400.)), None, Modifiers::default());
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("pin-tooltip").is_none(), "gone with the pointer");
+            let at = point(pin.left() + pin.size.width * x, pin.center().y);
+            cx.simulate_mouse_move(at, None, Modifiers::default());
+            cx.executor().advance_clock(Duration::from_millis(600));
+            cx.run_until_parked();
+            let tip = cx.debug_bounds("pin-tooltip").expect("tooltip");
+            assert!(tip.top() > pin.bottom() && tip.top() < pin.bottom() + px(10.));
+            match i {
+                0 => assert!(near(tip.left(), first.left()), "{tip:?} {first:?}"),
+                1 => assert!(near(tip.center().x, pin.center().x), "{tip:?} {pin:?}"),
+                _ => assert!(near(tip.right(), last.right()), "{tip:?} {last:?}"),
+            }
+        }
+    }
+    // Nothing is in the way of a pin that is taken along.
+    cx.simulate_mouse_down(last.center(), MouseButton::Left, Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("pin-tooltip").is_none());
+    cx.simulate_mouse_up(last.center(), MouseButton::Left, Modifiers::default());
+    cx.update(|_, _| tokens::set_glass_window(None));
 }
 
 #[gpui::test]

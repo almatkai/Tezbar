@@ -97,7 +97,7 @@ enum IconSource {
 }
 /// What is being dragged toward the pin rail.
 enum DragSource {
-    /// A rail pin: reorder it, or drop it on the trash target to unpin.
+    /// A pin: reorder it, or drop it on the trash in the middle of the window to unpin.
     Pin,
     /// A search result: drop it on the rail to pin it at that position.
     Result(Row),
@@ -108,7 +108,7 @@ struct PinDrag {
     active: bool,
     /// Insert index in the rail (`0..=pins.len()`), when the pointer is over it.
     target: Option<usize>,
-    /// Pointer is on the rail's trash target.
+    /// Pointer is on the trash.
     unpin: bool,
     source: DragSource,
 }
@@ -203,6 +203,9 @@ pub struct Launcher {
     suppress_row_click: bool,
     pin_item_bounds: std::rc::Rc<std::cell::RefCell<Vec<Option<Bounds<Pixels>>>>>,
     trash_bounds: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
+    pin_tip: Option<view::PinTip>,
+    /// When the last name of a pin went away.
+    pin_tip_left: Option<Instant>,
     navigation: Option<Navigation>,
     utilities: Option<Entity<super::utilities::Utilities>>,
     utility_transport: Option<Arc<dyn super::utilities::UtilityTransport>>,
@@ -592,6 +595,8 @@ impl Launcher {
             suppress_row_click: false,
             pin_item_bounds: Default::default(),
             trash_bounds: Default::default(),
+            pin_tip: None,
+            pin_tip_left: None,
             navigation: None,
             utilities: None,
             utility_transport: None,
@@ -939,6 +944,7 @@ impl Launcher {
         self.form_activation = None;
         self.menu = None;
         self.drag = None;
+        self.pin_tip = None;
         self.answer_active = false;
         self.answer_owner = None;
         self.answer_flush_pending = false;
