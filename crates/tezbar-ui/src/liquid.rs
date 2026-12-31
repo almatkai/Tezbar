@@ -161,7 +161,7 @@ const FLOW: SpringConfig = SpringConfig {
     damping: 18.,
     mass: 1.,
 };
-const GLOW: SpringConfig = SpringConfig {
+pub(crate) const GLOW: SpringConfig = SpringConfig {
     stiffness: 380.,
     damping: 36.,
     mass: 1.,
@@ -173,12 +173,12 @@ const STIR: SpringConfig = SpringConfig {
     mass: 1.,
 };
 /// The two ends of the mark on the chosen tab: the front runs ahead, the back is dragged along.
-const FRONT: SpringConfig = SpringConfig {
+pub(crate) const FRONT: SpringConfig = SpringConfig {
     stiffness: 420.,
     damping: 34.,
     mass: 1.,
 };
-const BACK: SpringConfig = SpringConfig {
+pub(crate) const BACK: SpringConfig = SpringConfig {
     stiffness: 190.,
     damping: 25.,
     mass: 1.,
@@ -264,7 +264,11 @@ impl Skin {
         }
     }
     /// What cannot be pressed is thinner.
-    pub fn dimmed(mut self) -> Self {
+    pub fn dimmed(self) -> Self {
+        self.thinned(0.45)
+    }
+    /// All of it made fainter.
+    pub(crate) fn thinned(mut self, by: f32) -> Self {
         for color in [
             &mut self.body.0,
             &mut self.body.1,
@@ -273,7 +277,7 @@ impl Skin {
             &mut self.shadow,
             &mut self.line,
         ] {
-            color.a *= 0.45;
+            color.a *= by;
         }
         self
     }
@@ -554,7 +558,7 @@ impl Capsule {
         room
     }
 }
-fn ease(x: f32) -> f32 {
+pub(crate) fn ease(x: f32) -> f32 {
     let x = x.clamp(0., 1.);
     x * x * (3. - 2. * x)
 }
@@ -638,7 +642,7 @@ fn aim(
     }
     out
 }
-fn still(position: f32) -> SpringState {
+pub(crate) fn still(position: f32) -> SpringState {
     SpringState {
         position,
         velocity: 0.,
@@ -1967,7 +1971,7 @@ impl Element for Body {
     }
 }
 /// One drop at rest, wherever that is: it neither moves nor feels the pointer.
-fn glaze(skin: Skin, radius: f32, zoom: f32, bounds: Bounds<Pixels>, window: &mut Window) {
+pub(crate) fn glaze(skin: Skin, radius: f32, zoom: f32, bounds: Bounds<Pixels>, window: &mut Window) {
     let one = liquid("glaze", skin, radius, 0., zoom, vec![drop(false, Empty)]);
     let mut state = State {
         row: vec![one.capsule(bounds)],
@@ -1986,131 +1990,6 @@ pub fn glazed(skin: Skin, radius: f32, zoom: f32) -> impl IntoElement {
     )
     .absolute()
     .inset_0()
-}
-/// How much narrower the plate of a list gets on each side while it is drawn out.
-const SLIM: f32 = 5.;
-/// The upper and the lower end of the plate, from the start of the list.
-#[derive(Default)]
-struct Glide {
-    ends: Option<[SpringState; 2]>,
-    stepped: Option<Instant>,
-}
-impl Glide {
-    /// Moves on by `dt`, or without one to where it belongs. Returns whether it came to rest.
-    fn step(&mut self, to: [f32; 2], dt: Option<f32>) -> bool {
-        let ends = self.ends.get_or_insert(to.map(still));
-        let down = to[0] + to[1] > ends[0].position + ends[1].position;
-        let springs = if down { [BACK, FRONT] } else { [FRONT, BACK] };
-        let mut rest = true;
-        for ((end, to), spring) in ends.iter_mut().zip(to).zip(springs) {
-            *end = dt.map_or(still(to), |dt| spring.step(*end, to, dt));
-            if spring.is_settled(*end, to, 0.05) {
-                *end = still(to);
-            } else {
-                rest = false;
-            }
-        }
-        rest
-    }
-    /// The ends, and how much narrower it is on each side than a row `high` points high.
-    fn shape(&self, high: f32) -> (f32, f32, f32) {
-        let [top, bottom] = self.ends.map_or([0., high], |ends| ends.map(|end| end.position));
-        let slim = SLIM * ease((bottom - top - high) / high.max(1.));
-        (top, bottom, slim)
-    }
-}
-/// The glass under the chosen row of a uniform list. It flows on to the next one that is chosen,
-/// its front ahead and its back dragged along, and sticks to its row as the list is scrolled.
-/// It must fill the same space as the list and lie below it.
-pub struct Plate {
-    pub id: ElementId,
-    pub skin: Skin,
-    pub radius: f32,
-    pub zoom: f32,
-    /// Where the chosen row begins in all of the list, padding included, and its height: points.
-    pub top: f32,
-    pub high: f32,
-    pub scroll: UniformListScrollHandle,
-}
-impl IntoElement for Plate {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}
-impl Element for Plate {
-    type RequestLayoutState = ();
-    type PrepaintState = ();
-    fn id(&self) -> Option<ElementId> {
-        Some(self.id.clone())
-    }
-    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        None
-    }
-    fn request_layout(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, ()) {
-        let style = Style {
-            position: Position::Absolute,
-            inset: Edges::all(px(0.).into()),
-            ..Default::default()
-        };
-        (window.request_layout(style, [], cx), ())
-    }
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &mut (),
-        _: &mut Window,
-        _: &mut App,
-    ) {
-    }
-    /// Only now has the list settled how far it is scrolled.
-    fn paint(
-        &mut self,
-        id: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        _: &mut (),
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let still = cx.reduce_motion();
-        let ((top, bottom, slim), rest) = window.with_element_state(id.unwrap(), |glide, _| {
-            let mut glide: Glide = glide.unwrap_or_default();
-            let now = Instant::now();
-            let dt = glide
-                .stepped
-                .map_or(1. / 120., |last| now.duration_since(last).as_secs_f32())
-                .min(1. / 30.);
-            let rest = glide.step([self.top, self.top + self.high], (!still).then_some(dt));
-            glide.stepped = (!rest).then_some(now);
-            ((glide.shape(self.high), rest), glide)
-        });
-        if !rest {
-            window.request_animation_frame();
-        }
-        let from = bounds.top() + self.scroll.0.borrow().base_handle.offset().y;
-        let plate = Bounds::from_corners(
-            point(bounds.left() + px(slim * self.zoom), from + px(top * self.zoom)),
-            point(bounds.right() - px(slim * self.zoom), from + px(bottom * self.zoom)),
-        );
-        // Its shadow may reach past the sides of the list, but not past its ends.
-        let room = point(px(4. * self.zoom), px(0.));
-        let mask = ContentMask {
-            bounds: Bounds::from_corners(bounds.origin - room, bounds.bottom_right() + room),
-        };
-        window.with_content_mask(Some(mask), |window| {
-            glaze(self.skin, self.radius, self.zoom, plate, window)
-        });
-    }
 }
 #[cfg(test)]
 mod tests {
@@ -2928,30 +2807,5 @@ mod tests {
         let mut s = chips();
         s.step(0., None);
         assert!(s.shape().trace().is_none());
-    }
-    #[test]
-    fn the_plate_of_a_list_flows_to_the_chosen_row_and_is_drawn_out_on_the_way() {
-        let row = |n: f32| [6. + 48. * n, 54. + 48. * n];
-        let mut glide = Glide::default();
-        assert!(glide.step(row(0.), Some(1. / 60.)), "it starts at rest");
-        assert_eq!(glide.shape(48.), (6., 54., 0.));
-        for (from, to) in [(0., 1.), (1., 6.), (6., 2.)] {
-            let (mut longest, mut slimmest, mut rest) = (0f32, 0f32, false);
-            for _ in 0..90 {
-                rest = glide.step(row(to), Some(1. / 60.));
-                let (top, bottom, slim) = glide.shape(48.);
-                assert!(bottom - top > 30., "{from} {to}: never squashed");
-                longest = longest.max(bottom - top);
-                slimmest = slimmest.max(slim);
-                if rest {
-                    break;
-                }
-            }
-            assert!(rest && longest > 52. && slimmest > 0., "{from} {to}: {longest}");
-            assert_eq!(glide.shape(48.), (row(to)[0], row(to)[1], 0.));
-        }
-        // With reduced motion it is simply there.
-        assert!(glide.step(row(5.), None));
-        assert_eq!(glide.shape(48.).0, row(5.)[0]);
     }
 }

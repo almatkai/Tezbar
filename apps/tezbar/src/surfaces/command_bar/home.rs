@@ -5,6 +5,7 @@ use super::*;
 use presentation::RowAction;
 use std::f32::consts::TAU;
 use tezbar_ui::liquid::{self, Skin, drop, liquid};
+use tezbar_ui::plate;
 use tezbar_ui::tokens::{GLASS_EDGE as EDGE, GLASS_FOOTER as FOOT, GLASS_HEADER as BAR, Tokens};
 
 /// Of the capsule with all the modes, and of one mode in it.
@@ -971,7 +972,11 @@ impl Launcher {
                 .debug_selector(move || format!("row-action-{index}"))
                 .role(Role::MenuItem)
                 .aria_label(line.label.clone())
-                .when(chosen == index, |d| d.aria_active_descendant().bg(t.selected))
+                .when(chosen == index, |d| d.aria_active_descendant())
+                .map(|d| {
+                    let key = format!("row-action-{index}");
+                    plate::line(d, key, open && chosen == index, 14., t)
+                })
                 .flex()
                 .items_center()
                 .gap(px(11. * t.zoom))

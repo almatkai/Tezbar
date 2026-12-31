@@ -1056,6 +1056,12 @@ impl Utilities {
                         let row = SharedString::from(format!("timer-sound-{id}"));
                         if t.glass {
                             controls::menu_item(row, label, i == highlighted, false, t)
+                                .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+                                    if this.timers.sound_menu.is_some_and(|old| old != i) {
+                                        this.timers.sound_menu = Some(i);
+                                        cx.notify();
+                                    }
+                                }))
                         } else {
                             let tone = if i == highlighted {
                                 controls::ButtonTone::Quiet
@@ -1104,6 +1110,14 @@ impl Utilities {
                         )
                         .role(Role::MenuItem)
                         .w_full()
+                        .when(t.glass, |d| {
+                            d.on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+                                if this.timers.menu.is_some_and(|old| old != i) {
+                                    this.timers.menu = Some(i);
+                                    cx.notify();
+                                }
+                            }))
+                        })
                         .on_click(cx.listener(move |this, _, w, cx| {
                             this.act(Action::TimerRequest(request.clone()), w, cx)
                         }))

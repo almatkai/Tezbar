@@ -2115,6 +2115,7 @@ impl Launcher {
                 .flex()
                 .flex_col()
                 .gap(px(12.))
+                .when(t.glass, |d| d.child(tezbar_ui::plate::ground(t)))
                 .child(form.row.title.clone());
             for index in 0..form.inputs.len() {
                 if !form.inline() {
@@ -2717,6 +2718,7 @@ impl Launcher {
                         .role(Role::ListBox)
                         .max_h(px(144.))
                         .overflow_y_scroll()
+                        .when(t.glass, |d| d.child(tezbar_ui::plate::ground(t)))
                         .children(self.state.launcher_query_history.iter().enumerate().map(
                             |(index, q)| {
                                 let q = q.clone();

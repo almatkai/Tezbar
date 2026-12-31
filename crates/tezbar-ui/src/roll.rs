@@ -5,7 +5,7 @@
 //! A drum shows more paper than a flat sheet of the same height, so the list is laid out `HIDDEN`
 //! longer at both ends than it looks. Its first and last rows need that much padding.
 use crate::{
-    glass,
+    glass, plate,
     tokens::{GLASS_GAP, Tokens},
 };
 use gpui::{prelude::*, *};
@@ -264,6 +264,7 @@ impl Rolled {
         let past = px(-hidden(t));
         Self {
             list: div()
+                .id("rolled")
                 .absolute()
                 .left_0()
                 .right_0()
@@ -271,6 +272,7 @@ impl Rolled {
                 .bottom(if below { past } else { px(0.) })
                 .flex()
                 .flex_col()
+                .child(plate::rolled(t))
                 .child(list)
                 .into_any_element(),
             scroll,

@@ -2,6 +2,7 @@
 use crate::{
     glass,
     liquid::{self, Drop, Liquid, Skin},
+    plate,
     tokens::{self, Tokens},
 };
 use gpui::{prelude::*, *};
@@ -163,7 +164,7 @@ pub fn footer_button(button: Stateful<Div>, t: Tokens) -> Stateful<Div> {
             .text_size(px(14. * t.zoom))
     })
 }
-/// A line of a menu. On glass the chosen one is a step lighter, not a coloured button.
+/// A line of a menu. On glass the chosen one lies on the plate, see `plate`.
 pub fn menu_item(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -179,6 +180,8 @@ pub fn menu_item(
         };
         return button(id, label, tone, disabled, t);
     }
+    let id = id.into();
+    let key = SharedString::from(format!("{id:?}"));
     plain_button(id, label, disabled, t)
         .h(px(30. * t.zoom))
         .flex_shrink_0()
@@ -186,8 +189,7 @@ pub fn menu_item(
         .px(px(12. * t.zoom))
         .justify_start()
         .rounded(px(t.capsule(0.)))
-        .when(chosen, |d| d.bg(t.selected))
-        .when(!chosen && !disabled, |d| d.hover(|d| d.bg(t.hover)))
+        .when(chosen || !disabled, |d| plate::line(d, key, chosen, t.capsule(0.), t))
 }
 pub fn keycap(label: impl Into<SharedString>, t: Tokens) -> Div {
     let (high, side, text) = if t.glass {
@@ -454,6 +456,7 @@ pub fn raised(d: Stateful<Div>, t: Tokens) -> Stateful<Div> {
         ])
         .occlude()
         .child(glass::mark_cover(t))
+        .child(plate::ground(t))
 }
 /// Several buttons side by side: on glass they are one liquid and flow together.
 pub fn group(

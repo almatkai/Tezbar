@@ -2505,7 +2505,16 @@ impl Render for Utilities {
                                     t,
                                 )
                                 .rounded(px(t.capsule(0.)))
-                                .hover(|d| d.bg(t.hover))
+                                .map(|d| {
+                                    let chosen = index == self.vault.icon_selected;
+                                    tezbar_ui::plate::line(d, icon.id.clone(), chosen, 14., t)
+                                })
+                                .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+                                    if this.vault.icon_selected != index {
+                                        this.vault.icon_selected = index;
+                                        cx.notify();
+                                    }
+                                }))
                             } else {
                                 self.action_button(
                                     icon.label.clone(),
@@ -2524,7 +2533,7 @@ impl Render for Utilities {
                             .text_size(px(0.))
                             .p_0()
                             .size(px(28. * t.zoom))
-                            .bg(if index == self.vault.icon_selected {
+                            .bg(if index == self.vault.icon_selected && !t.glass {
                                 t.pill_strong
                             } else {
                                 transparent_black()
@@ -3276,7 +3285,10 @@ impl Utilities {
                     .rounded(px(t.capsule(6.) * t.zoom))
                     .cursor_pointer()
                     .text_color(if active { t.text1 } else { t.text2 })
-                    .when(active, |d| d.bg(t.selected))
+                    .map(|d| match t.glass {
+                        true => tezbar_ui::plate::line(d, label, active, t.capsule(6.), t),
+                        false => d.when(active, |d| d.bg(t.selected)),
+                    })
                     .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
                         if this.note_actions.is_some() && this.note_actions != Some(index) {
                             this.note_actions = Some(index);

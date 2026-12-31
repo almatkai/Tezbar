@@ -258,7 +258,7 @@ impl RuntimeView {
                 .button(id, label, event, t, cx)
                 .when(chosen, |d| d.bg(t.selected));
         }
-        self.plain(id, label, event, t, cx)
+        self.plain(id.clone(), label, event, t, cx)
             .w_full()
             .h(px(30. * t.zoom))
             .flex_shrink_0()
@@ -266,10 +266,7 @@ impl RuntimeView {
             .py_0()
             .justify_start()
             .rounded(px(t.capsule(0.)))
-            .map(|d| match chosen {
-                true => d.bg(t.selected),
-                false => d.hover(|d| d.bg(t.hover)),
-            })
+            .map(|d| tezbar_ui::plate::line(d, id, chosen, t.capsule(0.), t))
     }
     fn text_field(&self, id: &str) -> AnyElement {
         self.fields
@@ -1865,6 +1862,17 @@ impl RuntimeView {
                                     )
                                     .aria_label(label)
                                     .h(px(tokens::ROW * t.zoom))
+                                    .when(t.glass, |d| {
+                                        let id = a.id.clone();
+                                        d.on_mouse_move(cx.listener(move |v, _: &MouseMoveEvent, _, cx| {
+                                            let actions = v.active_actions(cx);
+                                            let index = actions.iter().position(|a| a.id == id);
+                                            if let Some(index) = index.filter(|i| *i != v.action_index) {
+                                                v.action_index = index;
+                                                cx.notify();
+                                            }
+                                        }))
+                                    })
                                     .when_some(keys, |d, k| {
                                         d.child(div().flex_1()).child(controls::keycap(
                                             shortcut_glyphs(&k.modifiers, k.key.as_deref()),
@@ -2334,11 +2342,25 @@ impl RuntimeView {
                                             };
                                             let id = format!("extension-dropdown-option-{index}");
                                             let label = label.clone();
+                                            let chosen = index == v.dropdown_index;
                                             if t.glass {
+                                                let key = id.clone();
                                                 controls::plain_action(id, label, false, t, choose)
                                                     .w_full()
                                                     .justify_start()
                                                     .px(px(12. * t.zoom))
+                                                    .map(|d| {
+                                                        let radius = t.capsule(0.);
+                                                        tezbar_ui::plate::line(d, key, chosen, radius, t)
+                                                    })
+                                                    .on_mouse_move(cx.listener(
+                                                        move |v, _: &MouseMoveEvent, _, cx| {
+                                                            if v.dropdown_index != index {
+                                                                v.dropdown_index = index;
+                                                                cx.notify();
+                                                            }
+                                                        },
+                                                    ))
                                             } else {
                                                 controls::action_button(
                                                     id,
@@ -2352,7 +2374,7 @@ impl RuntimeView {
                                             .h(px(tokens::ROW * t.zoom))
                                             .role(Role::ListBoxOption)
                                             .aria_selected(selected == *value)
-                                            .when(index == v.dropdown_index, |d| d.bg(t.selected))
+                                            .when(chosen && !t.glass, |d| d.bg(t.selected))
                                             .into_any_element()
                                         }
                                     })

@@ -3,7 +3,7 @@ use super::*;
 use tezbar_ui::{
     controls::{self, ButtonTone},
     liquid::{Skin, drop, liquid},
-    roll,
+    plate, roll,
     tokens::{self, Tokens},
 };
 /// The corners of the composer on glass. The transcript goes on under it, down to where the lower
@@ -314,10 +314,12 @@ impl ChatView {
         id: impl Into<String>,
         label: impl Into<SharedString>,
         action: Action,
+        chosen: bool,
         t: Tokens,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        self.plain(id, action, t, cx)
+        let id = id.into();
+        self.plain(id.clone(), action, t, cx)
             .aria_label(label)
             .w_full()
             .h_auto()
@@ -331,7 +333,11 @@ impl ChatView {
             .line_height(gpui::relative(1.35))
             .font_weight(FontWeight::NORMAL)
             .bg(transparent_black())
-            .hover(|d| d.bg(t.hover))
+            .map(|d| match t.glass {
+                true => plate::line(d, id, chosen, 15., t),
+                false if chosen => d.bg(t.selected),
+                false => d.hover(|d| d.bg(t.hover)),
+            })
             .cursor_pointer()
     }
     fn history_rows(&self, cx: &App) -> Vec<chat::HistoryRow> {
@@ -423,7 +429,10 @@ impl ChatView {
                                         .px(px(8. * t.zoom))
                                         .rounded(px(if t.glass { 14. } else { 8. } * t.zoom))
                                         .bg(transparent_black())
-                                        .hover(|d| d.bg(t.hover))
+                                        .map(|d| match t.glass {
+                                            true => plate::line(d, row.id.clone(), false, 14., t),
+                                            false => d.hover(|d| d.bg(t.hover)),
+                                        })
                                         .cursor_pointer()
                                         // One column next to the button's own empty label: stacked with
                                         // it, the two lines are squeezed until the text is cut off.
@@ -1176,12 +1185,21 @@ impl ChatView {
                         format!("command-{i}"),
                         format!("/{name}  {title} · {extension}"),
                         Action::ChoosePrompt(*i),
+                        selected,
                         t,
                         cx,
                     )
                     .role(Role::ListBoxOption)
                     .aria_selected(selected)
-                    .when(selected, |d| d.aria_active_descendant().bg(t.selected))
+                    .when(selected, |d| d.aria_active_descendant())
+                    .when(t.glass, |d| {
+                        d.on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
+                            if this.slash_index != n {
+                                this.slash_index = n;
+                                cx.notify();
+                            }
+                        }))
+                    })
                     .child(
                         div()
                             .flex_shrink_0()
@@ -1219,6 +1237,7 @@ impl ChatView {
                         format!("recent-cwd-{n}"),
                         p.clone(),
                         Action::SetDirectory(p.clone()),
+                        false,
                         t,
                         cx,
                     )
@@ -1238,6 +1257,7 @@ impl ChatView {
                     "choose-directory",
                     "Choose another folder…",
                     Action::Directory,
+                    false,
                     t,
                     cx,
                 )
@@ -1286,6 +1306,7 @@ impl ChatView {
                             format!("mode-{title}"),
                             *title,
                             Action::Mode(mode.clone()),
+                            false,
                             t,
                             cx,
                         )
@@ -1364,6 +1385,7 @@ impl ChatView {
                                             format!("model-{n}"),
                                             format!("{provider} · {}", m.title),
                                             Action::Model(m.provider.clone(), m.model.clone()),
+                                            false,
                                             t,
                                             cx,
                                         )
@@ -1412,6 +1434,7 @@ impl ChatView {
                                     "manage-models",
                                     "Manage providers",
                                     Action::Settings,
+                                    false,
                                     t,
                                     cx,
                                 )

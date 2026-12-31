@@ -5,7 +5,7 @@ use crate::windows::terminal_sessions::session_age;
 use std::time::Duration;
 use tezbar_ui::{
     controls::{self, ButtonTone, RAISED_PADDING, RAISED_RADIUS},
-    liquid::{Plate, Skin},
+    plate,
     roll::{self, Scroll},
     tokens::Tokens,
 };
@@ -198,24 +198,7 @@ impl TerminalView {
             } else {
                 let past = px(roll::padding(t));
                 let scroll = Scroll::Uniform(menu.scroll.clone(), rows.len());
-                let plate = Plate {
-                    id: "sessions-plate".into(),
-                    skin: Skin::glass(t),
-                    radius: RAISED_RADIUS - RAISED_PADDING,
-                    zoom: z,
-                    top: roll::padding(t) / z + ROW * menu.chosen.min(rows.len() - 1) as f32,
-                    high: ROW,
-                    scroll: menu.scroll.clone(),
-                };
-                let list = div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .child(plate)
-                    .child(list.pt(past).pb(past));
-                roll::rolled(scroll, t, list).into_any_element()
+                roll::rolled(scroll, t, list.pt(past).pb(past)).into_any_element()
             });
         let closing = menu.closing.is_some();
         let place = move |shell: Div, x: f32, content: Div| {
@@ -282,6 +265,10 @@ impl TerminalView {
             .gap(px(10. * z))
             .px(px(12. * z))
             .cursor_pointer()
+            .map(|d| {
+                let radius = RAISED_RADIUS - RAISED_PADDING;
+                plate::line(d, session.session_id.clone(), chosen, radius, t)
+            })
             .on_mouse_move(cx.listener(move |this, _, _, cx| {
                 if let Some(menu) = this.sessions_menu.as_mut().filter(|m| m.chosen != index) {
                     menu.chosen = index;

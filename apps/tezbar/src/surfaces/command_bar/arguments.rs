@@ -159,7 +159,7 @@ impl Launcher {
                         controls::menu_item(
                             SharedString::from(format!("argument-option-{index}-{option}")),
                             title.clone(),
-                            false,
+                            t.glass && option == choice,
                             false,
                             t,
                         )
@@ -168,7 +168,17 @@ impl Launcher {
                         .aria_position_in_set(option + 1)
                         .aria_size_of_set(form.args.fields[index].choices.len())
                         .when(option == choice, |d| {
-                            d.aria_active_descendant().bg(t.selected)
+                            d.aria_active_descendant().when(!t.glass, |d| d.bg(t.selected))
+                        })
+                        .when(t.glass, |d| {
+                            d.on_mouse_move(cx.listener(move |this, _, _, cx| {
+                                if let Some(form) = &mut this.form
+                                    && form.dropdown.is_some_and(|open| open != (index, option))
+                                {
+                                    form.dropdown = Some((index, option));
+                                    cx.notify();
+                                }
+                            }))
                         })
                         .w_full()
                         .on_click(cx.listener(move |this, _, w, cx| {
