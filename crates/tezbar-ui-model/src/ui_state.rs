@@ -45,8 +45,10 @@ impl From<&Row> for Pin {
         }
     }
 }
-/// ⌥1…9, ⌥0, ⌥-, ⌥= (React `MAX_PINNED_COMMANDS`).
-pub const MAX_PINS: usize = 12;
+/// As many can be pinned: ⌥1…9.
+pub const MAX_PINS: usize = 9;
+/// It used to be more, with ⌥0, ⌥- and ⌥=. Who has them does not lose them.
+pub const KEPT_PINS: usize = 12;
 pub fn normalize_pins(pins: &mut Vec<Pin>) {
     let mut identities = std::collections::HashSet::new();
     pins.retain(|p| {
@@ -59,7 +61,7 @@ pub fn normalize_pins(pins: &mut Vec<Pin>) {
         }
         identities.insert(identity)
     });
-    pins.truncate(MAX_PINS);
+    pins.truncate(KEPT_PINS);
     for (i, p) in pins.iter_mut().enumerate() {
         p.slot = i + 1;
     }

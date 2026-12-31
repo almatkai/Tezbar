@@ -1088,6 +1088,37 @@ fn on_glass_pins_are_moved_along_their_line_and_results_dropped_into_it(cx: &mut
     cx.update(|_, _| tokens::set_glass_window(None));
 }
 #[gpui::test]
+fn nine_can_be_pinned_and_older_ones_beyond_that_stay(cx: &mut TestAppContext) {
+    let _rt = runtime(cx);
+    let (view, _, cx) = glass_home(cx);
+    let mut pin = |name: String| {
+        cx.update(|w, cx| {
+            view.update(cx, |v, cx| {
+                let row = Row::command(&name, &name);
+                v.row_action(row, presentation::RowAction::Pin, w, cx);
+                v.state.pins.len()
+            })
+        })
+    };
+    let counts: Vec<_> = (3..=10).map(|n| pin(format!("more-{n}"))).collect();
+    assert_eq!(counts, [3, 4, 5, 6, 7, 8, 9, 9]);
+    view.update(cx, |v, _| {
+        let rows = (0..11).map(|n| Row::command(&n.to_string(), "Old"));
+        v.state.pins = rows.map(|row| ui_state::Pin::from(&row)).collect();
+    });
+    let mut pin = |name: &str| {
+        cx.update(|w, cx| {
+            view.update(cx, |v, cx| {
+                v.row_action(Row::command(name, name), presentation::RowAction::Pin, w, cx);
+                v.state.pins.len()
+            })
+        })
+    };
+    assert_eq!(pin("new"), 11, "no more of them");
+    assert_eq!(pin("4"), 10, "one is taken away, the others stay");
+    cx.update(|_, _| tokens::set_glass_window(None));
+}
+#[gpui::test]
 fn on_glass_chats_and_sessions_have_no_icon_and_tell_what_runs(cx: &mut TestAppContext) {
     let _rt = runtime(cx);
     let (view, _, cx) = glass_home(cx);

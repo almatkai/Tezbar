@@ -15,10 +15,10 @@ fn assigns_1_based_sequential_slot_numbers() {
     );
 }
 #[test]
-fn caps_pins_at_max_pinned_commands() {
+fn keeps_as_many_pins_as_could_once_be_made() {
     let mut p = (0..20).map(|i| Pin::from(&row(&i.to_string()))).collect();
     normalize_pins(&mut p);
-    assert_eq!(p.len(), 12);
+    assert_eq!(p.len(), KEPT_PINS);
     assert_eq!(p[11].slot, 12);
 }
 #[test]

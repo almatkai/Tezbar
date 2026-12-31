@@ -1092,7 +1092,7 @@ mod tests {
     }
     #[test]
     fn however_many_are_pinned_all_of_them_are_drops_of_glass_in_one_line() {
-        for count in 1..=ui_state::MAX_PINS {
+        for count in 1..=ui_state::KEPT_PINS {
             let cell = cell(WIDTH, count);
             assert!(cell * count as f32 <= WIDTH + 0.01, "{count} fit");
             assert_eq!(named(cell), count <= 6, "{count}");
