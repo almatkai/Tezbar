@@ -201,7 +201,12 @@ pub fn keycap(label: impl Into<SharedString>, t: Tokens) -> Div {
         .flex_shrink_0()
         .px(px(side * t.zoom))
         .rounded(px(t.capsule(4.) * t.zoom))
-        .bg(t.pill_strong)
+        .map(|d| match t.glass {
+            true => d
+                .relative()
+                .child(liquid::glazed(Skin::glass(t), t.capsule(4.), t.zoom)),
+            false => d.bg(t.pill_strong),
+        })
         .line_height(px(high * t.zoom))
         .text_size(px(text * t.zoom))
         .text_color(t.text3)
