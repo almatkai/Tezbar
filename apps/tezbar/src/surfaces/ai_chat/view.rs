@@ -403,6 +403,7 @@ impl ChatView {
                         range
                             .map(|i| {
                                 let row = &rows[i];
+                                let open = this.controller.active.as_ref() == Some(&row.id);
                                 div()
                                     .id(format!("chat-history-{}", row.id))
                                     .role(Role::ListBoxOption)
@@ -430,7 +431,7 @@ impl ChatView {
                                         .rounded(px(if t.glass { 14. } else { 8. } * t.zoom))
                                         .bg(transparent_black())
                                         .map(|d| match t.glass {
-                                            true => plate::line(d, row.id.clone(), false, 14., t),
+                                            true => plate::line(d, row.id.clone(), open, 14., t),
                                             false => d.hover(|d| d.bg(t.hover)),
                                         })
                                         .cursor_pointer()
@@ -1237,7 +1238,7 @@ impl ChatView {
                         format!("recent-cwd-{n}"),
                         p.clone(),
                         Action::SetDirectory(p.clone()),
-                        false,
+                        t.glass && s.cwd.as_ref() == Some(p),
                         t,
                         cx,
                     )
@@ -1306,7 +1307,7 @@ impl ChatView {
                             format!("mode-{title}"),
                             *title,
                             Action::Mode(mode.clone()),
-                            false,
+                            t.glass && selected,
                             t,
                             cx,
                         )
@@ -1385,7 +1386,7 @@ impl ChatView {
                                             format!("model-{n}"),
                                             format!("{provider} · {}", m.title),
                                             Action::Model(m.provider.clone(), m.model.clone()),
-                                            false,
+                                            t.glass && selected,
                                             t,
                                             cx,
                                         )
