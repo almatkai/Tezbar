@@ -1084,8 +1084,8 @@ fn on_glass_pins_are_moved_along_their_line_and_results_dropped_into_it(cx: &mut
     let row = cx.debug_bounds("result-2").unwrap().center();
     carry(cx, row, pins[0].center());
     assert_eq!(order(cx), ["Third", "Second", "First"]);
-    // Let go anywhere else, nothing happens.
-    carry(cx, pins[0].center(), row);
+    // Let go anywhere else, beside the trash in the middle, nothing happens.
+    carry(cx, pins[0].center(), row + point(px(200.), px(0.)));
     assert_eq!(order(cx), ["Third", "Second", "First"]);
     cx.update(|_, _| tokens::set_glass_window(None));
 }
