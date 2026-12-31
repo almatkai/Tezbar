@@ -68,7 +68,7 @@ pub(super) struct PinTip {
 /// `ABOVE` below the edge, and holds `ROOM` open for itself however large it is.
 const ABOVE: f32 = 22.;
 const ROOM: f32 = 60.;
-/// With the pin above it the card turns red, and the drop swells and opens its lid.
+/// With the pin above it the card turns red as well, and the drop swells and opens its lid.
 fn trash(
     open: bool,
     bounds: std::rc::Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
@@ -80,14 +80,11 @@ fn trash(
     let red: Hsla = rgb(0xef4444).into();
     let edge = move |open: bool| if open { ROOM } else { 50. } * t.zoom;
     let drop = move |edge: f32| {
-        let skin = if open {
-            // Dense enough to warn on any wallpaper.
-            Skin {
-                body: (red.opacity(0.85), red.opacity(0.62)),
-                ..Skin::prominent(t, red)
-            }
-        } else {
-            Skin::glass(t)
+        // Seen at once, and dense enough to warn on any wallpaper.
+        let (top, bottom) = if open { (0.95, 0.8) } else { (0.7, 0.5) };
+        let skin = Skin {
+            body: (red.opacity(top), red.opacity(bottom)),
+            ..Skin::prominent(t, red)
         };
         div()
             .relative()
@@ -99,13 +96,13 @@ fn trash(
             .justify_center()
             .map(|d| match t.glass {
                 true => d.child(liquid::body(skin, false, 0., t.zoom)),
-                false => d.bg(if open { red } else { t.pill_strong }),
+                false => d.bg(red.opacity(if open { 1. } else { 0.7 })),
             })
             .child(
                 svg()
                     .data(if open { OPEN } else { SHUT })
                     .size(px(edge * 0.56))
-                    .text_color(if open { white() } else { t.text1 }),
+                    .text_color(white()),
             )
     };
     let radius = if t.glass { controls::RAISED_RADIUS } else { 10. };
