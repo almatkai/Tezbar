@@ -10,6 +10,7 @@ import { assertRelease, resolveBuildMode, APP_IDS, PRODUCT_NAMES } from '../lib/
 import { macOSSigningIdentity, signMacOSResources, verifyMacOSSigning } from '../lib/macos-signing.mjs'
 import { assertEmbeddingRuntimeDistribution } from '../lib/embedding-runtime-policy.mjs'
 import { verifyUpdaterSignature } from '../verify-updater-signature.mjs'
+import { assertCurrentExtensionWorker } from '../lib/extension-worker-bundle.mjs'
 import { inventoryResources, RESOURCE_ROOTS, planMacos, assembleMacos } from './package-macos.mjs'
 import { captureBuildMetadata, GPUI_REV, RUST_VERSION } from './build-metadata.mjs'
 import { runCargo } from './cargo-artifact.mjs'
@@ -87,7 +88,7 @@ async function freshOutput(directory, root, resources) {
 }
 
 /** Read-only preflight. No output creation, key discovery, tool execution or native build. */
-export async function prepareRelease(options, { root=ROOT, platform=process.platform, arch=process.arch, snapshot=sourceSnapshot } = {}) {
+export async function prepareRelease(options, { root=ROOT, platform=process.platform, arch=process.arch, snapshot=sourceSnapshot, currentWorker=assertCurrentExtensionWorker } = {}) {
   root=await canonicalDirectory(root)
   const host=platformPlan(platform, arch), mode=resolveBuildMode(options.channel, options)
   const base=await json(path.join(root,'packaging/legacy-app-policy.json'))
@@ -109,6 +110,7 @@ export async function prepareRelease(options, { root=ROOT, platform=process.plat
   const roots=platform === 'darwin' ? RESOURCE_ROOTS : WINDOWS_ROOTS
   const files=await inventoryResources(resources,roots)
   for (const [,to] of roots) if (!files.some(file=>file.destination===to || file.destination.startsWith(to+'/'))) throw Error(`Missing declared resource ${to}`)
+  await currentWorker(root,resources)
   if (platform==='win32') {
     if (files.some(file=>file.kind==='mach-o' || file.destination.endsWith('.dylib'))) throw Error('macOS native resources cannot be packaged in a Windows release')
     const vector=files.find(file=>file.destination==='dist-backend/vec0')

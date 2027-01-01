@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process'
 import { parseRelease, platformPlan, cargoPlan, assertMetadata, prepareRelease, nativeRelease, WINDOWS_ROOTS, renderWindowsInstaller } from './release.mjs'
 import { RESOURCE_ROOTS, inventoryResources } from './package-macos.mjs'
 import { metadataRecord, GPUI_REV, RUST_VERSION } from './build-metadata.mjs'
+import { assertCurrentExtensionWorker } from '../lib/extension-worker-bundle.mjs'
 
 const ROOT=fileURLToPath(new URL('../../',import.meta.url))
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex')
@@ -66,7 +67,7 @@ async function fixture(t,{platform='darwin'}={}) {
     return {identifier:pin.identifier,teamIdentifier:pin.teamIdentifier,designatedRequirement:pin.designatedRequirement,identityContinuityVerified:true,nativeResources:pin.nativeHelpers.map(p=>({path:p,teamIdentifier:pin.teamIdentifier}))}
   }
   let app
-  const adapters={root,platform,arch:platform==='darwin'?'arm64':'x64',env,snapshot:()=>source,run,log:()=>{},cargo:async (command,argv,options)=>{calls.push({command,argv,options});return binary},verifyMac,signResources:async directory=>{app=path.dirname(path.dirname(directory));stages.add(path.dirname(path.dirname(app)));for(const file of (await inventoryResources(directory,roots.map(([,to])=>[to,to]))).filter(f=>f.kind==='mach-o'))await appendFile(file.source,'signed-resource')}}
+  const adapters={root,platform,currentWorker:async()=>{},arch:platform==='darwin'?'arm64':'x64',env,snapshot:()=>source,run,log:()=>{},cargo:async (command,argv,options)=>{calls.push({command,argv,options});return binary},verifyMac,signResources:async directory=>{app=path.dirname(path.dirname(directory));stages.add(path.dirname(path.dirname(app)));for(const file of (await inventoryResources(directory,roots.map(([,to])=>[to,to]))).filter(f=>f.kind==='mach-o'))await appendFile(file.source,'signed-resource')}}
   return {temp,root,resources,output,binary,args,adapters,calls,put,policy,base,stages,get app(){return app}}
 }
 
@@ -116,6 +117,18 @@ test('preflight rejects mismatched committed version, missing resources, changed
   await f.put(f.root,'packaging/macos-signing.json',JSON.stringify({...f.policy,teamIdentifier:''}))
   await assert.rejects(prepareRelease(parseRelease(f.args),f.adapters),/signing policy/)
   assert.equal(f.calls.length,0)
+})
+
+test('the committed extension worker is built from the committed sources',()=>assertCurrentExtensionWorker(ROOT,ROOT))
+
+test('a stage with an extension worker built from other sources is refused before any build',async t=>{
+  const f=await fixture(t), currentWorker=(_,resources)=>assertCurrentExtensionWorker(ROOT,resources)
+  const committed=(await readFile(path.join(ROOT,'dist-backend/extension-worker.js'),'utf8')).replaceAll('\r\n','\n')
+  await f.put(f.resources,'dist-backend/extension-worker.js',committed.replaceAll('\n','\r\n'))
+  await prepareRelease(parseRelease(f.args),{...f.adapters,currentWorker})
+  await f.put(f.resources,'dist-backend/extension-worker.js',committed.replace('core:extension-status-action','core:older'))
+  await assert.rejects(nativeRelease(f.args,{...f.adapters,currentWorker}),/not built from these sources/)
+  assert.equal(f.calls.length,0);assert.equal(existsSync(f.output),false)
 })
 
 test('public prerelease builds reject dirty/untracked source and absent pinned certificate before Cargo/output',async t=>{

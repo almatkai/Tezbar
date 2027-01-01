@@ -15,6 +15,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { getLoadablePath } from 'sqlite-vec'
+import { extensionWorkerBuild } from './lib/extension-worker-bundle.mjs'
 
 function replaceGeneratedFile(source: string, destination: string): void {
   const temporaryDestination = `${destination}.${process.pid}.tmp`
@@ -65,23 +66,8 @@ async function runBuild(): Promise<void> {
 
   console.log('Building isolated Extension Worker...')
   const result = await build({
-    entryPoints: {
-      'extension-worker': join(root, 'src/main/extensionWorker/main.ts'),
-    },
-    bundle: true,
-    platform: 'node',
-    target: 'node22',
-    outdir: outputDirectory,
-    entryNames: '[name]',
+    ...extensionWorkerBuild(root),
     metafile: true,
-    alias: {
-      '@tezbar/desktop-runtime': join(root, 'src/main/extensionWorker/desktop.ts'),
-      'better-sqlite3': join(root, 'src/main/better-sqlite3-shim.ts'),
-    },
-    external: ['esbuild', 'fsevents', 'bun:sqlite'],
-    sourcemap: true,
-    minify: false,
-    format: 'cjs',
   })
   // Enforce isolation at build time, including transitive dynamic imports.
   const forbidden = Object.keys(result.metafile.inputs).filter((file) =>
