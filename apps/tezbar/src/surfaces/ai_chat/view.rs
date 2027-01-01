@@ -6,10 +6,15 @@ use tezbar_ui::{
     plate, roll,
     tokens::{self, Tokens},
 };
-/// The corners of the composer on glass. The transcript goes on under it, down to where the lower
-/// ones would let its text out again.
-const CORNER: f32 = 24.;
+/// The corners of the composer on glass, concentric with the sheet it lies in. The transcript goes
+/// on under it, down to where the lower ones would let its text out again.
+const CORNER: f32 = tokens::GLASS_RADIUS - tokens::GLASS_EDGE;
 pub(super) const SHORT: f32 = 9.;
+/// The buttons of the composer on glass, and what is left between them and its edge.
+const ROUND: f32 = 32.;
+const INSET: f32 = 6.;
+const ATTACH_SCREEN: &str = if cfg!(target_os = "macos") { "⌘⇧S" } else { "Ctrl+Shift+S" };
+const NEW_LINE: &str = if cfg!(target_os = "macos") { "⇧↵" } else { "Shift+↵" };
 
 #[derive(Clone)]
 pub(super) enum Row {
@@ -1139,11 +1144,10 @@ impl ChatView {
             .debug_selector(|| "chat-composer".into())
             .relative()
             .mx(px(if t.glass { tokens::GLASS_EDGE } else { 12. } * t.zoom))
-            .mb(px(if t.glass { 0. } else { 10. } * t.zoom))
+            .mb(px(if t.glass { tokens::GLASS_EDGE } else { 10. } * t.zoom))
             .border_1()
-            // Concentric with the sheet it lies in.
             .map(|d| match t.glass {
-                true => tezbar_ui::glass::over(d, CORNER, t.field, t).border_color(t.hairline),
+                true => tezbar_ui::glass::dense(d, CORNER, t).border_color(t.hairline),
                 false => d
                     .rounded(px(16. * t.zoom))
                     .border_color(t.rim)
@@ -1226,6 +1230,30 @@ impl ChatView {
                 );
             }
             body = body.child(commands);
+        }
+        if self.adding {
+            let ways = [
+                ("choose-image", Icon::Paperclip, "Attach image", "", Action::ChooseImages),
+                ("clipboard-image", Icon::Clipboard, "Paste image", "", Action::ClipboardImage),
+                ("capture", Icon::Monitor, "Attach active screen", ATTACH_SCREEN, Action::Capture),
+                ("add-folder", Icon::Folder, "Choose folder", "", Action::DirectoryMenu),
+            ];
+            let mut menu = Self::menu("chat-add", "Add to the message", t)
+                .debug_selector(|| "chat-add-menu".into())
+                .left(px(0.))
+                .w(px(250. * t.zoom));
+            for (id, glyph, label, keys, action) in ways {
+                menu = menu.child(
+                    self.menu_item(id, label, action, false, t, cx)
+                        .debug_selector(move || format!("chat-{id}"))
+                        .child(elements::icon(glyph, 14. * t.zoom, t.text3))
+                        .child(div().flex_1().text_color(t.text1).child(label))
+                        .child(
+                            div().text_size(px(11.5 * t.zoom)).text_color(t.text3).child(keys),
+                        ),
+                );
+            }
+            body = body.child(menu);
         }
         if self.directories_open {
             let mut menu = Self::menu("chat-directories", "Choose working folder", t)
@@ -1680,7 +1708,7 @@ impl ChatView {
         }
 
         let can_send = busy || draft || !attachments.is_empty();
-        let mut attach: Vec<_> = [
+        let attach: Vec<_> = [
             ("choose-image", Icon::Paperclip, "Attach image", Action::ChooseImages),
             ("clipboard-image", Icon::Clipboard, "Paste image", Action::ClipboardImage),
             ("capture", Icon::Monitor, "Attach active screen", Action::Capture),
@@ -1690,7 +1718,7 @@ impl ChatView {
             drop(true, self.icon_button(id, glyph, label, action, t, cx))
         })
         .collect();
-        let folder =                     self.ghost("cwd", "", Action::DirectoryMenu, t, cx)
+        let folder = self.ghost("cwd", "", Action::DirectoryMenu, t, cx)
                         .aria_label(
                             s.cwd
                                 .as_deref()
@@ -1712,13 +1740,6 @@ impl ChatView {
                                     .unwrap_or_else(|| "Choose folder".into()),
                             ),
                         );
-        // On glass what stands side by side is one liquid; a long path must not push the rest out.
-        let folder = if t.glass {
-            attach.push(drop(true, folder.max_w(px(220. * t.zoom))));
-            None
-        } else {
-            Some(folder)
-        };
         let models = self.ghost("models", "", Action::Models, t, cx)
                         .aria_label(s.model.clone().unwrap_or_else(|| "Choose model".into()))
                         .aria_expanded(self.models_open)
@@ -1731,6 +1752,8 @@ impl ChatView {
                             div()
                                 .min_w_0()
                                 .truncate()
+                                // That of a button cuts off what reaches below the line.
+                                .line_height(px(17. * t.zoom))
                                 .child(s.model.clone().unwrap_or_else(|| "Choose model".into())),
                         )
                         .child(elements::icon(Icon::ChevronDown, 12. * t.zoom, t.text3));
@@ -1749,19 +1772,17 @@ impl ChatView {
                         .child(elements::icon(Icon::Shield, 12. * t.zoom, t.text3))
                         .child(mode_title)
                         .child(elements::icon(Icon::ChevronDown, 12. * t.zoom, t.text3));
-        let choices = if t.glass {
-            let row = controls::group("choice-liquid", ButtonTone::Ghost, 2., t, vec![models, mode]);
-            vec![row.into_any_element()]
-        } else {
-            vec![models.into_any_element(), mode.into_any_element()]
-        };
+        if t.glass {
+            let choices = controls::group("choice-liquid", ButtonTone::Ghost, 2., t, vec![models, mode]);
+            return self.line(body, has_chips, choices, s.cwd.as_deref(), t, cx);
+        }
         body.child(
             div()
                 .px(px(14. * t.zoom))
                 .pt(px(12. * t.zoom))
                 .pb(px(4. * t.zoom))
                 .min_h(px(44. * t.zoom))
-                .max_h(px(160. * t.zoom))
+                .max_h(px(172. * t.zoom))
                 .text_size(px(13.5 * t.zoom))
                 .child(self.input.clone()),
         )
@@ -1781,8 +1802,8 @@ impl ChatView {
                     t.zoom,
                     attach,
                 )
-                .still(!t.glass))
-                .children(folder)
+                .still(true))
+                .child(folder)
                 .child(div().flex_1().min_w(px(4. * t.zoom)))
                 .when(unsaved, |d| {
                     d.child(
@@ -1791,7 +1812,8 @@ impl ChatView {
                             .text_color(t.warning),
                     )
                 })
-                .children(choices)
+                .child(models)
+                .child(mode)
                 .child(
                     self.toned(
                         "send",
@@ -1809,26 +1831,172 @@ impl ChatView {
                     .debug_selector(|| "chat-send".into())
                     .ml(px(4. * t.zoom))
                     .p_0()
-                    .size(px(if t.glass { 28. } else { 30. } * t.zoom))
+                    .size(px(30. * t.zoom))
                     .flex_shrink_0()
                     .when(can_send, |d| d.cursor_pointer())
-                    .when(!t.glass, |d| {
-                        d.rounded(px(9. * t.zoom))
-                            .bg(if can_send { t.text1 } else { t.pill_strong })
-                            .when(can_send, |d| d.hover(|d| d.opacity(0.9)))
-                    })
+                    .rounded(px(9. * t.zoom))
+                    .bg(if can_send { t.text1 } else { t.pill_strong })
+                    .when(can_send, |d| d.hover(|d| d.opacity(0.9)))
                     .child(elements::icon(
                         if busy { Icon::Stop } else { Icon::ArrowUp },
                         15. * t.zoom,
-                        match can_send {
-                            true if t.glass => rgb(0xffffff).into(),
-                            true => elements::on_primary(t),
-                            false => t.text4,
-                        },
+                        if can_send { elements::on_primary(t) } else { t.text4 },
                     )),
                 ),
         )
         .into_any_element()
+    }
+    /// The composer on glass: one line, until the message does not fit beside the buttons and gets
+    /// rows of its own above them.
+    fn line(
+        &mut self,
+        body: Div,
+        chips: bool,
+        choices: impl IntoElement,
+        cwd: Option<&str>,
+        t: Tokens,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let z = t.zoom;
+        let conversation = self.active();
+        let busy = conversation.is_some_and(|c| c.busy());
+        let unsaved = conversation.is_some_and(|c| c.unsaved());
+        let attached = conversation.is_some_and(|c| !c.attachments.is_empty());
+        let (content, size) = {
+            let input = self.input.read(cx);
+            (input.content.clone(), input.options.size)
+        };
+        let can_send = busy || attached || !content.trim().is_empty();
+        let (wide, room) = self.slot.get();
+        let tall = chips || wide > room - px(6. * z);
+        let (slot, view) = (self.slot.clone(), cx.entity_id());
+        let measure = canvas(
+            move |bounds, w, cx| {
+                // Too long for one line without a look at every character of it.
+                let wide = if content.contains('\n') || content.len() > 1000 {
+                    Pixels::MAX
+                } else {
+                    let style = w.text_style();
+                    let run = TextRun {
+                        len: content.len(),
+                        font: style.font(),
+                        color: style.color,
+                        background_color: None,
+                        underline: None,
+                        strikethrough: None,
+                    };
+                    let line = w.text_system().shape_line(content, px(size * z), &[run], None);
+                    line.width
+                };
+                let room = if tall { slot.get().1 } else { bounds.size.width };
+                if slot.replace((wide, room)) != (wide, room) {
+                    w.defer(cx, move |_, cx| cx.notify(view));
+                }
+            },
+            |_, _, _, _| (),
+        );
+        let text = div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .child(measure.absolute().inset_0())
+            .child(self.input.clone());
+        let plus = self
+            .icon_button_sized("add", (ROUND, 18., t.text2), Icon::Plus, "Add", Action::Add, t, cx)
+            .debug_selector(|| "chat-add".into())
+            .aria_expanded(self.adding);
+        let mut start = vec![drop(true, plus)];
+        if let Some(cwd) = cwd {
+            let name = std::path::Path::new(cwd).file_name();
+            let name = name.map_or_else(|| cwd.to_owned(), |name| name.to_string_lossy().into_owned());
+            let folder = self
+                .ghost("cwd", "", Action::DirectoryMenu, t, cx)
+                .debug_selector(|| "chat-folder".into())
+                .aria_label(tezbar_ui_model::terminal::compact_path(cwd))
+                .aria_expanded(self.directories_open)
+                .h(px(ROUND * z))
+                .max_w(px(150. * z))
+                .text_size(px(11.5 * z))
+                .child(elements::icon(Icon::Folder, 13. * z, t.text3))
+                .child(div().min_w_0().truncate().line_height(px(17. * z)).child(name));
+            start.push(drop(true, folder));
+        }
+        let start = liquid("attach-liquid", Skin::ghost(t), t.capsule(7.), 2., z, start);
+        let tone = if can_send { ButtonTone::Primary } else { ButtonTone::Quiet };
+        let action = if busy { Action::Stop } else { Action::Send };
+        let send = self
+            .toned("send", "", tone, action, t, cx)
+            .aria_label(if busy { "Stop agent" } else { "Send message" })
+            .debug_selector(|| "chat-send".into())
+            .p_0()
+            .size(px(ROUND * z))
+            .flex_shrink_0()
+            .on_hover(cx.listener(|this, there: &bool, _, cx| this.point_at_send(*there, cx)))
+            .child(elements::icon(
+                if busy { Icon::Stop } else { Icon::ArrowUp },
+                16. * z,
+                if can_send { rgb(0xffffff).into() } else { t.text4 },
+            ));
+        let row = div().flex().items_center().gap(px(4. * z)).p(px(INSET * z)).child(start);
+        let (above, row) = if tall {
+            let above = div().flex().px(px(16. * z)).pt(px(12. * z)).pb(px(2. * z)).child(text);
+            (Some(above), row.child(div().flex_1()))
+        } else {
+            (None, row.child(text.px(px(4. * z))))
+        };
+        let menus = self.adding || self.modes_open || self.models_open || self.directories_open;
+        let keys = (self.send_tip.is_some_and(|shown| shown) && !busy && !menus).then(|| {
+            let key = |keys: &'static str, what: &'static str| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(7. * z))
+                    .child(controls::keycap(keys, t))
+                    .child(what)
+            };
+            Self::menu("send-keys", "Keys", t)
+                .debug_selector(|| "chat-send-keys".into())
+                .role(Role::Tooltip)
+                .right(px(0.))
+                .flex_row()
+                .gap(px(14. * z))
+                .p(px(9. * z))
+                .pr(px(14. * z))
+                .whitespace_nowrap()
+                .text_size(px(12. * z))
+                .text_color(t.text1)
+                .child(key("↵", "Send"))
+                .child(key(NEW_LINE, "New line"))
+        });
+        body.children(above)
+            .child(
+                row.children(self.footer.clone())
+                    .when(unsaved, |d| {
+                        d.child(
+                            self.ghost("save-response", "Retry saving", Action::Save, t, cx)
+                                .text_size(px(11.5 * z))
+                                .text_color(t.warning),
+                        )
+                    })
+                    .child(choices)
+                    .child(send),
+            )
+            .children(keys)
+            .into_any_element()
+    }
+    /// Like a tooltip, but GPUI paints those after the window has gathered its panes of glass.
+    fn point_at_send(&mut self, there: bool, cx: &mut Context<Self>) {
+        self.send_tip = there.then_some(false);
+        self.send_wait = there.then(|| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(Duration::from_millis(500)).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.send_tip = this.send_tip.map(|_| true);
+                    cx.notify();
+                });
+            })
+        });
+        cx.notify();
     }
     fn bound_key(&mut self, key: &str, w: &mut Window, cx: &mut Context<Self>) {
         cx.propagate();
@@ -1897,12 +2065,11 @@ impl ChatView {
                 || self.history_open
                 || self.modes_open
                 || self.directories_open
+                || self.adding
                 || self.prompt.is_some())
         {
-            self.models_open = false;
+            self.close_menus();
             self.history_open = false;
-            self.modes_open = false;
-            self.directories_open = false;
             self.prompt = None;
             self.arguments.clear();
             self.prompt_generation += 1;
@@ -2048,6 +2215,13 @@ impl Render for ChatView {
                 cx.listener(|v, _: &tezbar_ui::text_input::Down, w, cx| v.bound_key("down", w, cx)),
             )
             .capture_key_down(cx.listener(|v, e, w, cx| v.key(e, w, cx)))
+            // The composer and its menus keep the pointer from the sheet, so this is beside them.
+            .when(t.glass, |d| {
+                d.capture_any_mouse_down(cx.listener(|v, _, _, cx| {
+                    v.close_menus();
+                    cx.notify();
+                }))
+            })
             .child(
                 controls::header(t)
                     .gap(px(6. * t.zoom))
@@ -2375,19 +2549,19 @@ impl Render for ChatView {
                     ),
             );
         }
+        if t.glass {
+            // The composer is what ends the sheet. Only a list of past chats has none.
+            return match self.controller.active {
+                Some(_) => root,
+                None => root.child(controls::footer(t).pl_0().children(self.footer.clone())),
+            };
+        }
         let statuses = self.controller.background();
         let mut footer = controls::footer(t)
-            .when(t.glass, |d| {
-                d.pl_0().text_size(px(12. * t.zoom)).children(self.footer.clone())
-            })
-            .child(div().flex_1().when(!t.glass, |d| d.child("AI")))
-            .child(div().text_size(px(if t.glass { 12. } else { 10. } * t.zoom)).text_color(if t.glass { t.text3 } else { t.text4 }).child(
-                if cfg!(target_os = "macos") {
-                    "Attach screen  ⌘⇧S    Send  ↵    New line  ⇧↵"
-                } else {
-                    "Attach screen  Ctrl+Shift+S    Send  ↵    New line  Shift+↵"
-                },
-            ));
+            .child(div().flex_1().child("AI"))
+            .child(div().text_size(px(10. * t.zoom)).text_color(t.text4).child(format!(
+                "Attach screen  {ATTACH_SCREEN}    Send  ↵    New line  {NEW_LINE}"
+            )));
         // In parent composition the shared footer owns these statuses and routing.
         for status in statuses
             .into_iter()
@@ -2408,7 +2582,7 @@ impl Render for ChatView {
                     t,
                     cx,
                 )
-                .when(!t.glass, |d| d.h(px(22. * t.zoom)))
+                .h(px(22. * t.zoom))
                 .text_size(px(10.5 * t.zoom))
                 .when(
                     status.activity == chat::RunActivity::WaitingForApproval,
@@ -2416,7 +2590,7 @@ impl Render for ChatView {
                 ),
             );
         }
-        if let Some(indicator) = self.footer.clone().filter(|_| !t.glass) {
+        if let Some(indicator) = self.footer.clone() {
             footer = footer.child(indicator);
         }
         root.child(footer)

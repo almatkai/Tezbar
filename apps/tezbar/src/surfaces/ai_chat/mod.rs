@@ -70,6 +70,7 @@ pub(crate) enum Action {
     RemoveImage(usize),
     Directory,
     DirectoryMenu,
+    Add,
     SetDirectory(String),
     Models,
     Model(String, String),
@@ -149,6 +150,11 @@ pub struct ChatView {
     modes_open: bool,
     models_open: bool,
     directories_open: bool,
+    /// The menu of "+".
+    adding: bool,
+    /// Whether the pointer is on the button that sends, and has been there for long enough.
+    send_tip: Option<bool>,
+    send_wait: Option<Task<()>>,
     recent_directories: Vec<String>,
     metadata: BTreeMap<String, (String, Option<String>)>,
     metadata_requested: BTreeSet<String>,
@@ -172,6 +178,8 @@ pub struct ChatView {
     transcript: ListState,
     /// The height of the composer when it was last drawn: that much of the transcript is under it.
     composer: std::rc::Rc<std::cell::Cell<Pixels>>,
+    /// How wide the message is when nothing wraps it, and the room for it beside the buttons.
+    slot: std::rc::Rc<std::cell::Cell<(Pixels, Pixels)>>,
     history_scroll: UniformListScrollHandle,
     projection: Vec<view::Row>,
     follow: bool,
@@ -208,6 +216,7 @@ impl ChatView {
                 border: false,
                 placeholder: "Message Agent".into(),
                 multiline: true,
+                grow: Some(7),
                 ..Default::default()
             });
             v
@@ -350,6 +359,9 @@ impl ChatView {
             modes_open: false,
             models_open: false,
             directories_open: false,
+            adding: false,
+            send_tip: None,
+            send_wait: None,
             recent_directories: vec![],
             metadata: BTreeMap::new(),
             metadata_requested: BTreeSet::new(),
@@ -372,6 +384,7 @@ impl ChatView {
             scroll: ScrollHandle::new(),
             transcript,
             composer: Default::default(),
+            slot: std::rc::Rc::new(std::cell::Cell::new((px(0.), Pixels::MAX))),
             history_scroll: UniformListScrollHandle::new(),
             projection: vec![],
             follow: true,
@@ -380,6 +393,12 @@ impl ChatView {
     pub fn set_task_indicator(&mut self, footer: AnyView, cx: &mut Context<Self>) {
         self.footer = Some(footer);
         cx.notify();
+    }
+    fn close_menus(&mut self) {
+        self.adding = false;
+        self.modes_open = false;
+        self.models_open = false;
+        self.directories_open = false;
     }
     pub fn take_effects(&mut self) -> Vec<ChatEffect> {
         self.take_host_effects()
@@ -472,8 +491,7 @@ impl ChatView {
         self.loading = false;
         self.history_error = false;
         self.history_open = false;
-        self.modes_open = false;
-        self.directories_open = false;
+        self.close_menus();
         self.documents.clear();
         self.document_images.clear();
         self.thumbnail_attempts.clear();
@@ -802,7 +820,14 @@ impl ChatView {
                         .delete_turn(id.as_deref().ok_or("Open a conversation")?, &t)
                         .map_err(str::to_string)?,
                 ],
+                Action::Add => {
+                    let open = !self.adding;
+                    self.close_menus();
+                    self.adding = open;
+                    vec![]
+                }
                 Action::Capture => {
+                    self.adding = false;
                     if !self.controller.visible
                         || self.active().is_none_or(|c| c.busy())
                         || id.as_ref().is_some_and(|s| self.deleting.contains(s))
@@ -812,6 +837,7 @@ impl ChatView {
                     self.controller.capture().into_iter().collect()
                 }
                 Action::ChooseImages | Action::ClipboardImage => {
+                    self.adding = false;
                     let ticket = self.attachment_ticket()?;
                     self.emit(
                         if matches!(a, Action::ChooseImages) {
@@ -831,7 +857,9 @@ impl ChatView {
                     vec![]
                 }
                 Action::DirectoryMenu => {
-                    self.directories_open = !self.directories_open;
+                    let open = !self.directories_open;
+                    self.close_menus();
+                    self.directories_open = open;
                     if self.directories_open {
                         self.request(
                             ChatRequest::CompleteDirectory("/".into()),
@@ -870,7 +898,9 @@ impl ChatView {
                 }
                 Action::Models => {
                     self.history_open = false;
-                    self.models_open = !self.models_open;
+                    let open = !self.models_open;
+                    self.close_menus();
+                    self.models_open = open;
                     if self.models_open {
                         self.model_filter.focus_handle(cx).focus(w, cx);
                     }
@@ -887,7 +917,9 @@ impl ChatView {
                     self.controller.select(&s, selection).into_iter().collect()
                 }
                 Action::Modes => {
-                    self.modes_open = !self.modes_open;
+                    let open = !self.modes_open;
+                    self.close_menus();
+                    self.modes_open = open;
                     vec![]
                 }
                 Action::Mode(mode) => {

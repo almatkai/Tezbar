@@ -12,6 +12,8 @@ pub(super) struct TaskIndicator {
     adapter: Arc<dyn RequestAdapter>,
     state: Background,
     chat: Vec<TaskStatus>,
+    /// The conversation on the screen. Its composer, which shows that it runs, has this in it.
+    within: Option<String>,
     visible: bool,
     open: bool,
     generation: u64,
@@ -29,6 +31,12 @@ impl TaskIndicator {
         let mut all = self.chat.clone();
         all.extend(self.state.all());
         all
+    }
+    pub(super) fn set_within(&mut self, chat: Option<String>, cx: &mut Context<Self>) {
+        if self.within != chat {
+            self.within = chat;
+            cx.notify();
+        }
     }
     pub(super) fn chat_status(
         &mut self,
@@ -70,6 +78,7 @@ impl TaskIndicator {
             adapter,
             state: Background::default(),
             chat: vec![],
+            within: None,
             visible: false,
             open: false,
             generation: 0,
@@ -231,7 +240,13 @@ fn value(task: &TaskStatus) -> String {
 impl Render for TaskIndicator {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = tokens::tokens(window);
-        let tasks = self.all();
+        let mut tasks = self.all();
+        let slim = t.glass && self.within.is_some();
+        if let Some(chat) = self.within.as_ref().filter(|_| slim) {
+            tasks.retain(|task| task.id.strip_prefix("chat:") != Some(chat));
+        }
+        let (high, side, text, glyph_size) =
+            if slim { (28., 10., 12., 13.) } else { (tokens::GLASS_FOOTER, 15., 14., 16.) };
         let primary = tasks
             .iter()
             .find(|t| t.kind == "update")
@@ -259,18 +274,18 @@ impl Render for TaskIndicator {
                 .role(Role::Button)
                 .flex()
                 .items_center()
-                .gap(px(8. * t.zoom))
-                .h(px(tokens::GLASS_FOOTER * t.zoom))
-                .px(px(15. * t.zoom))
+                .gap(px(side * 0.55 * t.zoom))
+                .h(px(high * t.zoom))
+                .px(px(side * t.zoom))
                 .whitespace_nowrap()
-                .text_size(px(14. * t.zoom))
+                .text_size(px(text * t.zoom))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(t.text1)
                 .cursor_pointer()
                 .child(
                     svg()
                         .data(icons::glyph(glyph).as_bytes())
-                        .size(px(16. * t.zoom))
+                        .size(px(glyph_size * t.zoom))
                         .flex_shrink_0()
                         .text_color(t.link),
                 )
@@ -433,8 +448,11 @@ impl Launcher {
                 .navigation
                 .as_ref()
                 .is_none_or(|_| self.chat_mounted() || self.terminal_mounted());
-        self.task_indicator
-            .update(cx, |indicator, cx| indicator.set_visible(visible, cx));
+        let within = self.chat_on_screen(cx);
+        self.task_indicator.update(cx, |indicator, cx| {
+            indicator.set_within(within, cx);
+            indicator.set_visible(visible, cx);
+        });
     }
     pub(super) fn open_timers(&mut self, message: Option<String>, cx: &mut Context<Self>) {
         let entity = cx.entity();
@@ -578,6 +596,33 @@ mod tests {
         settle(&rt, cx);
         assert_eq!(fixture.calls.load(Ordering::SeqCst), 3);
         assert!(cx.debug_bounds("background-task-toggle").is_none());
+    }
+    #[gpui::test]
+    fn in_a_composer_on_glass_its_own_chat_is_no_background_task(cx: &mut TestAppContext) {
+        use tezbar_ui_model::chat::{BackgroundStatus, RunActivity};
+        let rt = runtime(cx);
+        let fixture = Arc::new(Fixture::default());
+        let (view, cx) = cx.add_window_view(|_, cx| TaskIndicator::new(fixture, cx));
+        cx.update(|w, _| tokens::set_glass_window(Some(w)));
+        let chat = |id: &str| BackgroundStatus {
+            session_id: id.into(),
+            activity: RunActivity::WaitingForApproval,
+            title: id.into(),
+        };
+        let mut high = |cx: &mut VisualTestContext, chats: &[BackgroundStatus], within: Option<&str>| {
+            view.update(cx, |v, cx| {
+                v.set_visible(true, cx);
+                v.chat_status(chats, cx);
+                v.set_within(within.map(str::to_owned), cx);
+            });
+            settle(&rt, cx);
+            cx.debug_bounds("background-task-toggle").map(|at| at.size.height)
+        };
+        let footer = high(cx, &[chat("A")], None).unwrap();
+        assert_eq!(high(cx, &[chat("A")], Some("A")), None);
+        let slim = high(cx, &[chat("A"), chat("B")], Some("A")).unwrap();
+        assert!(slim < footer, "{slim:?} {footer:?}");
+        cx.update(|_, _| tokens::set_glass_window(None));
     }
     #[gpui::test]
     fn ready_update_and_identity_actions_are_available_in_command_footer(cx: &mut TestAppContext) {

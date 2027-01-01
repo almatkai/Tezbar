@@ -129,6 +129,10 @@ impl Launcher {
             });
         });
     }
+    pub(super) fn chat_on_screen(&self, cx: &App) -> Option<String> {
+        let view = self.chat.view.as_ref().filter(|_| self.chat_mounted())?;
+        view.read(cx).controller.active.clone()
+    }
     fn ensure_chat(
         &mut self,
         w: &mut Window,
@@ -179,6 +183,8 @@ impl Launcher {
         // Exactly one consumption path: drain the view's effect queue on notification.
         // EventEmitter is intentionally not subscribed by the parent.
         self.chat.observation = Some(cx.observe(&view, |this, view, cx| {
+            let within = this.chat_on_screen(cx);
+            this.task_indicator.update(cx, |footer, cx| footer.set_within(within, cx));
             let effects = view.update(cx, |v, _| v.take_host_effects());
             for (mount, effect) in effects {
                 match effect {

@@ -1452,7 +1452,7 @@ fragment float4 frost_fragment(float4 position [[position]],
   float2 most = from + half_size * 2. - 0.5;
   float2 size = float2(under.get_width(), under.get_height());
   constexpr sampler smooth(filter::linear, address::clamp_to_edge);
-  constexpr int taps = 12;
+  constexpr int taps = 24;
   float4 color = float4(0.);
   float total = 0.;
   for (int i = -taps; i <= taps; i++) {

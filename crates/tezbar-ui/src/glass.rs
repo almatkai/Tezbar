@@ -47,6 +47,15 @@ const REACH: f32 = 20.;
 /// background. The text is seen through it as through frosted glass, blurred enough to not disturb
 /// what the card has to say.
 pub fn over(d: Div, radius: f32, fill: Hsla, t: Tokens) -> Div {
+    frosted(d, radius, fill, (BLUR, REACH), t)
+}
+/// `over` for what is written in: nothing under it can be read any more, be it text of the window or
+/// of the one behind.
+pub fn dense(d: Div, radius: f32, t: Tokens) -> Div {
+    let fill = t.popover_solid.opacity(if t.light { 0.84 } else { 0.86 });
+    frosted(d, radius, fill, (10., 6.), t)
+}
+fn frosted(d: Div, radius: f32, fill: Hsla, (blur, reach): (f32, f32), t: Tokens) -> Div {
     let radius = px(radius * t.zoom);
     let frost = canvas(
         |_, _, _| (),
@@ -55,8 +64,8 @@ pub fn over(d: Div, radius: f32, fill: Hsla, t: Tokens) -> Div {
                 bounds,
                 corner_radii: Corners {
                     top_left: radius,
-                    top_right: px(BLUR * t.zoom),
-                    bottom_right: px(REACH * t.zoom),
+                    top_right: px(blur * t.zoom),
+                    bottom_right: px(reach * t.zoom),
                     bottom_left: px(0.),
                 },
                 background: black().into(),

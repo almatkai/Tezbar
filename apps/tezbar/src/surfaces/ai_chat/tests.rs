@@ -1662,6 +1662,113 @@ fn on_glass_the_buttons_of_the_header_are_of_one_size_side_by_side(cx: &mut Test
     cx.update(|_, _| tezbar_ui::tokens::set_glass_window(None));
 }
 #[gpui::test]
+fn on_glass_the_composer_is_one_line_until_the_message_needs_more(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let f = Fixture::new();
+    let (v, cx) = mount(cx, &f);
+    cx.update(|w, _| tezbar_ui::tokens::set_glass_window(Some(w)));
+    let window = cx.update(|w, _| w.window_handle());
+    cx.simulate_window_resize(window, size(px(760.), px(520.)));
+    // Without a folder, which may have something to tell above the message.
+    cx.update(|w, cx| {
+        v.update(cx, |v, cx| {
+            let boot = Boot::NewChat { session_id: "A".into(), cwd: None };
+            v.activate(boot, identity("nav"), w, cx).unwrap()
+        })
+    });
+    settle(&rt, cx);
+    let at = |cx: &mut VisualTestContext, id| {
+        cx.run_until_parked();
+        cx.debug_bounds(id).unwrap()
+    };
+    let line = at(cx, "chat-composer");
+    let (add, send) = (at(cx, "chat-add"), at(cx, "chat-send"));
+    // It ends the sheet, as far from its bottom as from its sides, and so do its buttons in it.
+    assert_eq!(px(520.) - line.bottom(), line.left());
+    assert_eq!(add.left() - line.left(), line.right() - send.right());
+    assert_eq!(add.top(), send.top());
+    assert_eq!(send.top() - line.top(), line.bottom() - send.bottom());
+    edit(&v, cx, "Short");
+    assert_eq!(at(cx, "chat-composer"), line);
+    edit(&v, cx, &" and then much longer".repeat(12));
+    let tall = at(cx, "chat-composer");
+    assert_eq!(tall.bottom(), line.bottom());
+    assert!(tall.size.height > line.size.height + px(30.), "{tall:?}");
+    assert_eq!(at(cx, "chat-send"), send);
+    // Nobody grows it beyond a few rows.
+    edit(&v, cx, &"line\n".repeat(30));
+    assert!(at(cx, "chat-composer").size.height < px(240.));
+    action(&v, cx, Action::Send);
+    settle(&rt, cx);
+    assert_eq!(at(cx, "chat-composer"), line);
+    cx.update(|_, _| tezbar_ui::tokens::set_glass_window(None));
+}
+#[gpui::test]
+fn on_glass_all_that_can_be_added_is_behind_one_button(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let f = Fixture::new();
+    let (v, cx) = mount(cx, &f);
+    cx.update(|w, _| tezbar_ui::tokens::set_glass_window(Some(w)));
+    let window = cx.update(|w, _| w.window_handle());
+    cx.simulate_window_resize(window, size(px(760.), px(520.)));
+    new_chat(&v, cx, "A");
+    settle(&rt, cx);
+    let click = |cx: &mut VisualTestContext, id| {
+        let at = cx.debug_bounds(id).unwrap_or_else(|| panic!("no {id}"));
+        cx.simulate_click(at.center(), Modifiers::default());
+        settle(&rt, cx);
+    };
+    let open = |cx: &mut VisualTestContext| cx.debug_bounds("chat-add-menu").is_some();
+    click(cx, "chat-add");
+    assert!(open(cx));
+    click(cx, "chat-add");
+    assert!(!open(cx));
+    click(cx, "chat-add");
+    press(cx, "escape");
+    settle(&rt, cx);
+    assert!(!open(cx));
+    // A click beside it puts it away.
+    click(cx, "chat-add");
+    cx.simulate_click(point(px(380.), px(120.)), Modifiers::default());
+    settle(&rt, cx);
+    assert!(!open(cx));
+    click(cx, "chat-add");
+    click(cx, "chat-capture");
+    assert!(!open(cx));
+    assert_eq!(f.count("agent:capture-active-screen"), 1);
+    click(cx, "chat-add");
+    click(cx, "chat-add-folder");
+    assert!(!open(cx) && v.read_with(cx, |v, _| v.directories_open));
+    action(&v, cx, Action::SetDirectory("/fixture/project".into()));
+    settle(&rt, cx);
+    // The folder is shown beside the button and lets itself be changed there.
+    click(cx, "chat-folder");
+    assert!(v.read_with(cx, |v, _| v.directories_open));
+    click(cx, "chat-add");
+    assert!(open(cx) && !v.read_with(cx, |v, _| v.directories_open));
+    cx.update(|_, _| tezbar_ui::tokens::set_glass_window(None));
+}
+#[gpui::test]
+fn on_glass_the_button_that_sends_tells_its_keys(cx: &mut TestAppContext) {
+    let rt = runtime(cx);
+    let f = Fixture::new();
+    let (v, cx) = mount(cx, &f);
+    cx.update(|w, _| tezbar_ui::tokens::set_glass_window(Some(w)));
+    new_chat(&v, cx, "A");
+    settle(&rt, cx);
+    let send = cx.debug_bounds("chat-send").unwrap().center();
+    cx.simulate_mouse_move(send, None, Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("chat-send-keys").is_none());
+    cx.executor().advance_clock(Duration::from_millis(501));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("chat-send-keys").is_some());
+    cx.simulate_mouse_move(point(px(5.), px(5.)), None, Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("chat-send-keys").is_none());
+    cx.update(|_, _| tezbar_ui::tokens::set_glass_window(None));
+}
+#[gpui::test]
 fn on_glass_the_transcript_goes_on_under_the_composer_and_ends_above_it(cx: &mut TestAppContext) {
     let rt = runtime(cx);
     let f = Fixture::new();

@@ -57,6 +57,9 @@ pub struct FieldOptions {
     pub name: SharedString,
     pub placeholder: SharedString,
     pub multiline: bool,
+    /// Only for `multiline`: long lines are wrapped, and the field is as high as its text, from one
+    /// row up to this many. Further ones are scrolled to.
+    pub grow: Option<usize>,
     pub password: bool,
     pub error: Option<SharedString>,
     pub border: bool,
@@ -69,6 +72,7 @@ impl Default for FieldOptions {
             name: "Text".into(),
             placeholder: "".into(),
             multiline: false,
+            grow: None,
             password: false,
             error: None,
             border: true,
@@ -164,6 +168,11 @@ pub struct TextInput {
     last_bounds: Option<Bounds<Pixels>>,
     is_selecting: bool,
     scroll_x: Pixels,
+    /// Only of a field that grows: what is scrolled past, how far that goes, and the caret and the
+    /// length of the text that were last brought into sight.
+    scroll_y: Pixels,
+    past: Pixels,
+    shown: (usize, usize),
 }
 
 pub struct Committed(pub String);
@@ -199,6 +208,9 @@ impl TextInput {
             last_bounds: None,
             is_selecting: false,
             scroll_x: px(0.),
+            scroll_y: px(0.),
+            past: px(0.),
+            shown: (0, 0),
         }
     }
     fn rebase_styles(&mut self, range: &Range<usize>, inserted: usize) {
@@ -696,6 +708,23 @@ impl TextInput {
             return;
         }
         let cursor = self.cursor_offset();
+        if self.options.grow.is_some() && !self.content.is_empty() {
+            let row = self.lines.iter().rposition(|(start, _, _)| *start <= cursor);
+            if let Some(row) = row {
+                let (start, line, _) = &self.lines[row];
+                let x = line.x_for_index(cursor - start);
+                let to = if down { Some(row + 1) } else { row.checked_sub(1) };
+                let to = to.filter(|to| *to < self.lines.len());
+                if let Some(target) = to.map(|to| self.index_in_row(to, x)) {
+                    if extend {
+                        self.select_to(target, w, cx);
+                    } else {
+                        self.move_to(target, w, cx);
+                    }
+                }
+                return;
+            }
+        }
         let start = self.content[..cursor]
             .rfind('\n')
             .map(|i| i + 1)
@@ -754,18 +783,46 @@ impl TextInput {
         }
     }
 
+    /// What is nearest to `x` in a painted row. The end of a wrapped one is where the next starts,
+    /// so the last place in it is before its last character.
+    fn index_in_row(&self, row: usize, x: Pixels) -> usize {
+        let (start, line, _) = &self.lines[row];
+        let at = line.closest_index_for_x(x);
+        let wrapped = self
+            .lines
+            .get(row + 1)
+            .is_some_and(|(next, _, _)| *next == start + line.text.len());
+        start
+            + match wrapped && at == line.text.len() {
+                true => line.text.grapheme_indices(true).next_back().map_or(0, |(i, _)| i),
+                false => at,
+            }
+    }
+    fn scroll_rows(&mut self, e: &gpui::ScrollWheelEvent, w: &mut Window, cx: &mut Context<Self>) {
+        if self.options.grow.is_none() || self.past <= px(0.) {
+            return;
+        }
+        let by = e.delta.pixel_delta(w.line_height()).y;
+        self.scroll_y = (self.scroll_y - by).clamp(px(0.), self.past);
+        cx.stop_propagation();
+        cx.notify();
+    }
     fn index_for_mouse_position(&self, position: Point<Pixels>) -> usize {
         if self.content.is_empty() {
             return 0;
         }
-        let Some((start, line, bounds)) = self
+        let row = self
             .lines
             .iter()
-            .find(|(_, _, b)| position.y < b.bottom())
-            .or_else(|| self.lines.last())
-        else {
+            .position(|(_, _, b)| position.y < b.bottom())
+            .or_else(|| self.lines.len().checked_sub(1));
+        let Some(row) = row else {
             return 0;
         };
+        let (start, line, bounds) = &self.lines[row];
+        if self.options.grow.is_some() {
+            return self.index_in_row(row, position.x - bounds.left());
+        }
         let at = line.closest_index_for_x(position.x - bounds.left() + self.scroll_x);
         if self.options.password {
             self.content[*start..]
@@ -1113,6 +1170,31 @@ struct TextElement {
     input: Entity<TextInput>,
     text: String,
     multiline: bool,
+    grow: Option<usize>,
+}
+/// The rows of `text`, wrapped where they are wider than `width`, and whether each ends its line.
+fn rows(
+    text: &str,
+    width: Option<Pixels>,
+    style: &gpui::TextStyle,
+    w: &Window,
+) -> Vec<(Range<usize>, bool)> {
+    let size = style.font_size.to_pixels(w.rem_size());
+    let mut wrapper = w.text_system().line_wrapper(style.font(), size);
+    let (mut rows, mut at) = (vec![], 0);
+    for line in text.split('\n') {
+        let mut from = at;
+        // Characters are measured one by one, and a caret stands after the last.
+        if let Some(width) = width.map(|width| width - px(3.)).filter(|width| *width > px(0.)) {
+            for end in wrapper.wrap_line(&[gpui::LineFragment::text(line)], width, gpui::IndentAdjustment::NoIndent) {
+                rows.push((from..at + end.ix, false));
+                from = at + end.ix;
+            }
+        }
+        rows.push((from..at + line.len(), true));
+        at += line.len() + 1;
+    }
+    rows
 }
 struct PrepaintState {
     lines: Vec<(usize, ShapedLine, Bounds<Pixels>)>,
@@ -1142,6 +1224,18 @@ impl Element for TextElement {
     ) -> (LayoutId, ()) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
+        if let Some(most) = self.grow {
+            let (text, style_of, height) = (self.text.clone(), w.text_style(), w.line_height());
+            let id = w.request_measured_layout(style, move |known, available, w, _| {
+                let width = known.width.or(match available.width {
+                    gpui::AvailableSpace::Definite(width) => Some(width),
+                    _ => None,
+                });
+                let count = rows(&text, width, &style_of, w).len();
+                size(width.unwrap_or_default(), height * count.clamp(1, most.max(1)) as f32)
+            });
+            return (id, ());
+        }
         let lines = if self.multiline {
             self.text.split('\n').count().max(3)
         } else {
@@ -1163,7 +1257,6 @@ impl Element for TextElement {
         let style = w.text_style();
         let mut lines = vec![];
         let mut quads = vec![];
-        let mut at = 0;
         let height = w.line_height();
         let mut scroll_x = input.scroll_x;
         let text = if input.content.is_empty() {
@@ -1171,7 +1264,23 @@ impl Element for TextElement {
         } else {
             input.content.to_string()
         };
-        for (n, source) in text.split('\n').enumerate() {
+        let width = self.grow.map(|_| bounds.size.width);
+        let rows = rows(&text, width, &style, w);
+        let cursor = input.cursor_offset();
+        let shown = (cursor, input.content.len());
+        let past = match self.grow {
+            Some(_) => (height * rows.len() as f32 - bounds.size.height).max(px(0.)),
+            None => px(0.),
+        };
+        let mut scroll_y = input.scroll_y;
+        if input.shown != shown {
+            let row = rows.iter().rposition(|(row, _)| row.start <= cursor).unwrap_or(0);
+            let top = height * row as f32;
+            scroll_y = scroll_y.min(top).max(top + height - bounds.size.height);
+        }
+        let scroll_y = scroll_y.clamp(px(0.), past);
+        for (n, (range, ends)) in rows.into_iter().enumerate() {
+            let (at, source) = (range.start, &text[range]);
             let display: SharedString = if input.options.password && !input.content.is_empty() {
                 "•".repeat(source.graphemes(true).count()).into()
             } else {
@@ -1284,7 +1393,7 @@ impl Element for TextElement {
                 }
             }
             let b = Bounds::new(
-                point(bounds.left(), bounds.top() + height * n as f32),
+                point(bounds.left(), bounds.top() + height * n as f32 - scroll_y),
                 size(bounds.size.width, height),
             );
             let map = |index: usize| {
@@ -1307,7 +1416,8 @@ impl Element for TextElement {
                 ));
             } else if sel.is_empty()
                 && input.cursor_offset() >= at
-                && input.cursor_offset() <= at + source.len()
+                && (input.cursor_offset() < at + source.len()
+                    || ends && input.cursor_offset() == at + source.len())
                 && input.focus_handle.is_focused(w)
             {
                 let index = map(input.cursor_offset() - at);
@@ -1320,9 +1430,11 @@ impl Element for TextElement {
                 ));
             }
             lines.push((at, line, b));
-            at += source.len() + 1;
         }
-        self.input.update(cx, |input, _| input.scroll_x = scroll_x);
+        self.input.update(cx, |input, _| {
+            input.scroll_x = scroll_x;
+            (input.scroll_y, input.past, input.shown) = (scroll_y, past, shown);
+        });
         PrepaintState { lines, quads }
     }
     fn paint(
@@ -1507,6 +1619,7 @@ impl Render for TextInput {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .w_full()
             .overflow_hidden()
+            .on_scroll_wheel(cx.listener(Self::scroll_rows))
             .on_action(cx.listener(Self::word_left))
             .on_action(cx.listener(Self::word_right))
             .on_action(cx.listener(Self::select_word_left))
@@ -1526,6 +1639,7 @@ impl Render for TextInput {
                 input: cx.entity(),
                 text: self.content.to_string(),
                 multiline: self.options.multiline,
+                grow: self.options.grow.filter(|_| self.options.multiline),
             }))
     }
 }
@@ -1774,6 +1888,7 @@ mod tests {
                         input: field.clone(),
                         text: f.content.to_string(),
                         multiline,
+                        grow: None,
                     };
                     assert_eq!(text.a11y_role(), None);
                 }
@@ -1799,6 +1914,7 @@ mod tests {
                     input: field.clone(),
                     text: f.content.to_string(),
                     multiline: false,
+                    grow: None,
                 };
                 assert_eq!(painted_text.a11y_role(), None);
             })
@@ -1873,6 +1989,113 @@ mod tests {
         cx.update(|_, cx| {
             let field = field.read(cx);
             assert_eq!(field.index_for_mouse_position(point(px(200.), px(10.))), 0);
+        });
+    }
+}
+
+#[cfg(test)]
+mod growing_tests {
+    use super::*;
+    use ::core::prelude::v1::test;
+    const LONG: &str = "one two three four five six seven eight nine ten eleven twelve";
+    fn field<'a>(
+        cx: &'a mut gpui::TestAppContext,
+        text: &str,
+    ) -> (Entity<TextInput>, &'a mut gpui::VisualTestContext) {
+        let (field, cx) = cx.add_window_view(|_, cx| TextInput::new(cx));
+        cx.update(|w, cx| {
+            bind_keys(cx);
+            field.update(cx, |f, cx| {
+                f.options.multiline = true;
+                f.options.grow = Some(3);
+                f.set_text(text, w, cx);
+                w.focus(&f.focus_handle, cx);
+            })
+        });
+        let handle = cx.update(|w, _| w.window_handle());
+        cx.simulate_window_resize(handle, size(px(160.), px(400.)));
+        cx.run_until_parked();
+        (field, cx)
+    }
+    #[gpui::test]
+    fn long_lines_are_wrapped_inside_the_field_and_lose_nothing(cx: &mut gpui::TestAppContext) {
+        let text = format!("{LONG}\n\nend");
+        let (field, cx) = field(cx, &text);
+        cx.update(|_, cx| {
+            let f = field.read(cx);
+            assert!(f.lines.len() > 4, "{}", f.lines.len());
+            let mut at = 0;
+            for (start, line, bounds) in &f.lines {
+                assert!(line.width <= bounds.size.width, "{:?}", line.text);
+                // Only the end of a line stands between two rows.
+                assert!(text[at..*start].chars().all(|c| c == '\n'));
+                assert_eq!(&text[*start..start + line.text.len()], line.text.as_ref());
+                at = start + line.text.len();
+            }
+            assert_eq!(at, text.len());
+        });
+    }
+    #[gpui::test]
+    fn a_field_grows_from_one_row_and_then_scrolls_to_the_caret(cx: &mut gpui::TestAppContext) {
+        let (field, cx) = field(cx, "one");
+        let height = |cx: &mut gpui::VisualTestContext| {
+            cx.run_until_parked();
+            cx.update(|_, cx| field.read(cx).last_bounds.unwrap().size.height)
+        };
+        let row = height(cx);
+        cx.update(|w, cx| field.update(cx, |f, cx| f.set_text("one\ntwo", w, cx)));
+        assert_eq!(height(cx), row * 2.);
+        cx.update(|w, cx| {
+            field.update(cx, |f, cx| {
+                f.set_text(LONG, w, cx);
+                f.move_to(LONG.len(), w, cx);
+            })
+        });
+        assert_eq!(height(cx), row * 3.);
+        let sight = |cx: &mut gpui::VisualTestContext, row: usize| {
+            cx.run_until_parked();
+            cx.update(|_, cx| {
+                let f = field.read(cx);
+                let (row, all) = (f.lines[row.min(f.lines.len() - 1)].2, f.last_bounds.unwrap());
+                row.top() >= all.top() - px(0.5) && row.bottom() <= all.bottom() + px(0.5)
+            })
+        };
+        assert!(sight(cx, usize::MAX) && !sight(cx, 0));
+        // The wheel takes it away from the caret, and the next key brings it back.
+        let over = cx.update(|_, cx| field.read(cx).last_bounds.unwrap().center());
+        cx.simulate_event(gpui::ScrollWheelEvent {
+            position: over,
+            delta: gpui::ScrollDelta::Pixels(point(px(0.), px(1000.))),
+            ..Default::default()
+        });
+        assert!(sight(cx, 0) && !sight(cx, usize::MAX));
+        cx.simulate_keystrokes("left");
+        assert!(sight(cx, usize::MAX));
+    }
+    #[gpui::test]
+    fn arrows_and_clicks_go_by_the_rows_that_are_seen(cx: &mut gpui::TestAppContext) {
+        let (field, cx) = field(cx, LONG);
+        let starts = cx.update(|_, cx| {
+            let f = field.read(cx);
+            f.lines.iter().map(|(start, _, _)| *start).collect::<Vec<_>>()
+        });
+        cx.update(|w, cx| field.update(cx, |f, cx| f.move_to(0, w, cx)));
+        for start in &starts[1..] {
+            cx.simulate_keystrokes("down");
+            cx.run_until_parked();
+            cx.update(|_, cx| assert_eq!(field.read(cx).cursor_offset(), *start));
+        }
+        for start in starts.iter().rev().skip(1) {
+            cx.simulate_keystrokes("up");
+            cx.run_until_parked();
+            cx.update(|_, cx| assert_eq!(field.read(cx).cursor_offset(), *start));
+        }
+        // Past the end of a wrapped row is still that row.
+        cx.update(|_, cx| {
+            let f = field.read(cx);
+            let (_, _, first) = &f.lines[0];
+            let at = f.index_for_mouse_position(point(px(1000.), first.center().y));
+            assert_eq!(at, starts[1] - 1);
         });
     }
 }
