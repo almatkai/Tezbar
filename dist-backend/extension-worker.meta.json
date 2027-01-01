@@ -33,7 +33,7 @@
       "format": "esm"
     },
     "src/main/extensionWorker/desktop.ts": {
-      "bytes": 4116,
+      "bytes": 4449,
       "imports": [
         {
           "path": "node:fs",
@@ -267,13 +267,8 @@
       ],
       "format": "esm"
     },
-    "src/shared/lovedExtensions.ts": {
-      "bytes": 73432,
-      "imports": [],
-      "format": "esm"
-    },
     "src/main/extension-registry.ts": {
-      "bytes": 65536,
+      "bytes": 64968,
       "imports": [
         {
           "path": "src/main/extensionWorker/desktop.ts",
@@ -326,11 +321,6 @@
           "original": "./bun-manager"
         },
         {
-          "path": "src/shared/lovedExtensions.ts",
-          "kind": "import-statement",
-          "original": "../shared/lovedExtensions"
-        },
-        {
           "path": "src/shared/extensionRepository.ts",
           "kind": "import-statement",
           "original": "../shared/extensionRepository"
@@ -369,8 +359,13 @@
       "format": "esm"
     },
     "src/main/extension-runner.ts": {
-      "bytes": 161033,
+      "bytes": 166903,
       "imports": [
+        {
+          "path": "node:async_hooks",
+          "kind": "import-statement",
+          "external": true
+        },
         {
           "path": "src/main/extensionWorker/desktop.ts",
           "kind": "import-statement",
@@ -607,7 +602,7 @@
       "format": "esm"
     },
     "src/main/extensionWorker/main.ts": {
-      "bytes": 5970,
+      "bytes": 6370,
       "imports": [
         {
           "path": "node:util",
@@ -658,7 +653,7 @@
       "imports": [],
       "exports": [],
       "inputs": {},
-      "bytes": 761566
+      "bytes": 665286
     },
     "dist-backend/extension-worker.js": {
       "imports": [
@@ -818,6 +813,11 @@
           "external": true
         },
         {
+          "path": "node:async_hooks",
+          "kind": "require-call",
+          "external": true
+        },
+        {
           "path": "node:fs",
           "kind": "require-call",
           "external": true
@@ -956,7 +956,7 @@
           "bytesInOutput": 1013
         },
         "src/main/extensionWorker/desktop.ts": {
-          "bytesInOutput": 4027
+          "bytesInOutput": 4239
         },
         "src/main/better-sqlite3-shim.ts": {
           "bytesInOutput": 2306
@@ -991,14 +991,11 @@
         "src/main/bun-manager.ts": {
           "bytesInOutput": 9384
         },
-        "src/shared/lovedExtensions.ts": {
-          "bytesInOutput": 80217
-        },
         "src/main/extension-registry.ts": {
-          "bytesInOutput": 50335
+          "bytesInOutput": 50013
         },
         "src/main/extension-runner.ts": {
-          "bytesInOutput": 136887
+          "bytesInOutput": 142348
         },
         "node_modules/.pnpm/fuse.js@7.3.0/node_modules/fuse.js/dist/fuse.mjs": {
           "bytesInOutput": 57372
@@ -1010,13 +1007,13 @@
           "bytesInOutput": 22558
         },
         "src/main/extensionWorker/main.ts": {
-          "bytesInOutput": 5095
+          "bytesInOutput": 5497
         },
         "src/main/extensionWorker/framing.ts": {
           "bytesInOutput": 906
         }
       },
-      "bytes": 427960
+      "bytes": 353462
     }
   }
 }
