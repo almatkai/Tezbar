@@ -129,6 +129,9 @@ impl Feel {
 const NEIGHBOURS: f32 = 14.;
 /// The blend radius of a full neck. Capsules 6 apart touch from 12 on.
 const NECK: f32 = 22.;
+/// What is this far from a button to its left or right is the same with it and without: twice the
+/// widest blend, which leaves room for how far a button is drawn out or swells.
+const FAR_OFF: f32 = 2. * NECK;
 /// Half the thickness at which a neck snaps, and which it has as soon as it forms: anything
 /// thinner is a thread and not a liquid.
 const THIN: f32 = 2.5;
@@ -378,6 +381,7 @@ pub fn liquid(
         still: false,
         flowing: false,
         holding: false,
+        loose: false,
         chosen: None,
     }
 }
@@ -421,6 +425,7 @@ pub struct Liquid {
     still: bool,
     flowing: bool,
     holding: bool,
+    loose: bool,
     /// The chosen tab and what is laid over the liquid there.
     chosen: Option<(usize, Hsla)>,
 }
@@ -439,6 +444,12 @@ impl Liquid {
     /// it rests there.
     pub fn holding(mut self) -> Self {
         self.holding = true;
+        self
+    }
+    /// The buttons bring places of their own, such as ones that slide past each other, and the row
+    /// only fills its parent. They still have to come in the order they are seen in.
+    pub fn loose(mut self) -> Self {
+        self.loose = true;
         self
     }
     /// How much of button `d` there is while nobody points at it.
@@ -462,7 +473,11 @@ impl Capsule {
     fn distance(&self, x: f32, y: f32) -> f32 {
         let (w, h) = self.inner();
         let (x, y) = ((x - self.x).abs() - w, (y - self.y).abs() - h);
-        x.max(0.).hypot(y.max(0.)) + x.max(y).min(0.) - self.r
+        // Along a straight side there is no root to draw, and most of a long row is that.
+        if x <= 0. || y <= 0. {
+            return x.max(y) - self.r;
+        }
+        (x * x + y * y).sqrt() - self.r
     }
     /// Distance from the pointer to the box around the button, 0 within it.
     fn outside(&self, (x, y): (f32, f32)) -> f32 {
@@ -1231,10 +1246,14 @@ impl Shape {
     fn distance(&self, x: f32, y: f32) -> f32 {
         let mut all = f32::MAX;
         for (i, (c, size)) in self.drops.iter().enumerate() {
+            // Too far off to touch the outline here. A long row would take too long without this.
+            if (x - c.x).abs() - c.w > FAR_OFF {
+                continue;
+            }
             // A smaller drop is the same capsule further inwards, and at size 0 nothing at all.
             let d = c.drawn(&self.pulls[i], x, y) + (1. - size) * (c.w.min(c.h) + 4.);
             let k = i.checked_sub(1).map_or(0., |i| self.necks[i]);
-            all = if i == 0 { d } else { blend(all, d, k) };
+            all = if all == f32::MAX { d } else { blend(all, d, k) };
         }
         if let Some(mark) = &self.mark {
             all = blend(all, mark.distance(x, y), mark.blend);
@@ -1806,12 +1825,20 @@ impl Element for Liquid {
             .map(|d| d.child.request_layout(window, cx))
             .collect();
         let gap = px(self.gap * self.zoom).into();
-        let style = Style {
-            display: Display::Flex,
-            align_items: Some(AlignItems::Center),
-            flex_shrink: 0.,
-            gap: size(gap, gap),
-            ..Default::default()
+        let style = if self.loose {
+            Style {
+                position: Position::Absolute,
+                inset: Edges::all(px(0.).into()),
+                ..Default::default()
+            }
+        } else {
+            Style {
+                display: Display::Flex,
+                align_items: Some(AlignItems::Center),
+                flex_shrink: 0.,
+                gap: size(gap, gap),
+                ..Default::default()
+            }
         };
         (
             window.request_layout(style, children.iter().copied(), cx),
@@ -2709,6 +2736,84 @@ mod tests {
         s.pointer = Some((178., 22.));
         s.step(0., None);
         assert_eq!(s.shape().ties, [0.; 3]);
+    }
+    #[test]
+    fn pinned_ones_join_their_neighbour_only_and_part_again() {
+        // As on the main screen: names first, then, with more of them, little more than icons.
+        for wide in [141., 76.] {
+            let pin = |i: usize| Capsule {
+                x: wide / 2. + i as f32 * (wide + 6.),
+                y: 22.,
+                w: wide / 2.,
+                h: 18.,
+                r: 18.,
+            };
+            let mut s = State {
+                row: (0..5).map(pin).collect(),
+                live: vec![true; 5],
+                holding: true,
+                ..Default::default()
+            };
+            point_at(&mut s, None);
+            assert_eq!(pieces(&s), 5);
+            for n in 0..4 {
+                let gap = s.row[n].x + wide / 2. + 3.;
+                point_at(&mut s, Some(gap));
+                assert_eq!(pieces(&s), 4, "{wide} {n}");
+                let shape = s.shape();
+                assert!(shape.ties[n] > 0.98, "{wide} {n}: {:?}", shape.ties);
+                // As thick as the neck between the buttons at the foot: over half of their height.
+                let inside = (0..=180).filter(|y| shape.distance(gap, 4. + *y as f32 / 5.) < 0.);
+                assert!(inside.count() > 90, "{wide} {n}");
+                let middle = s.row[n].x;
+                point_at(&mut s, Some(middle));
+                assert_eq!(pieces(&s), 5, "{wide} {n}: on one of them it is alone");
+            }
+            // One that is taken away dries up and joins no other.
+            (s.live[2], s.full) = (false, vec![1., 1., 0., 1., 1.]);
+            let gap = s.row[2].x - wide / 2. - 3.;
+            point_at(&mut s, Some(gap));
+            assert_eq!(pieces(&s), 4, "{wide}");
+        }
+    }
+    #[test]
+    fn leaving_out_what_is_far_off_does_not_change_the_outline() {
+        let pin = |i: usize| Capsule {
+            x: 38. + i as f32 * 82.,
+            y: 22.,
+            w: 38.,
+            h: 18.,
+            r: 18.,
+        };
+        let mut s = State {
+            row: (0..9).map(pin).collect(),
+            live: vec![true; 9],
+            holding: true,
+            ..Default::default()
+        };
+        for (at, full) in [(79., 1.), (38., 1.), (161., 0.6), (20., 1.1)] {
+            s.full = vec![1., 1., full];
+            for _ in 0..12 {
+                s.pointer = Some((at, 8.));
+                s.step(1., Some(1. / 60.));
+                let shape = s.shape();
+                let whole = |x: f32, y: f32| {
+                    let mut all = f32::MAX;
+                    for (i, (c, size)) in shape.drops.iter().enumerate() {
+                        let d = c.drawn(&shape.pulls[i], x, y) + (1. - size) * (c.w.min(c.h) + 4.);
+                        let k = i.checked_sub(1).map_or(0., |i| shape.necks[i]);
+                        all = if i == 0 { d } else { blend(all, d, k) };
+                    }
+                    all
+                };
+                let quick = shape.trace().unwrap();
+                let rows = quick.values.len() / quick.columns;
+                let (from, wide) = (quick.from, quick.columns as f32 - 1.);
+                let to = (from.0 + wide * STEP, from.1 + (rows as f32 - 1.) * STEP);
+                let slow = Grid::new((from.0, from.1, to.0, to.1), whole);
+                assert_eq!(quick.outlines(), slow.outlines(), "{at} {full}");
+            }
+        }
     }
     #[test]
     fn two_colours_run_into_one_another_only_where_the_buttons_do() {

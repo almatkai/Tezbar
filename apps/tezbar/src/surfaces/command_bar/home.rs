@@ -18,9 +18,10 @@ const LINE: f32 = 36.;
 const MORE: f32 = 128.;
 /// Above the pinned ones; the header has left some room of its own.
 const ABOVE: f32 = 2.;
-/// Of a pinned one, and between two of them.
+/// Of a pinned one, and between two of them: as close as the buttons at the foot, or they would
+/// not flow together like those.
 const PILL: f32 = 36.;
-const APART: f32 = 8.;
+const APART: f32 = 6.;
 /// All of their line. The list below begins a `GLASS_GAP` early, to touch the field when nothing is
 /// pinned. That much is left free, or its rows would roll away over the pinned ones.
 const RAIL: f32 = ABOVE + PILL + 6. + tokens::GLASS_GAP;
@@ -607,7 +608,7 @@ impl Launcher {
         let (left, right, gap) = (7. * named, 11. * named, 7. * named);
         let held = self.drag.as_ref().filter(|drag| drag.active).map(|d| &d.id);
         let bounds = self.pin_bounds.clone();
-        let mut line = div()
+        let line = div()
             .id("pins")
             .role(Role::Toolbar)
             .aria_label("Pinned commands")
@@ -638,10 +639,17 @@ impl Launcher {
                         .child("Drop here to pin"),
                 )
             });
-        for pin in &home.line {
+        // All of them are one liquid: two with the pointer between them run into one drop. It takes
+        // them from left to right, and they may be on their way past each other.
+        let mut row: Vec<&Pinned> = home.line.iter().collect();
+        row.sort_by(|a, b| a.slot.x().total_cmp(&b.slot.x()));
+        let mut drops = Vec::new();
+        for pin in row {
             let index = self.state.pins.iter().position(|p| p.id == pin.row.id);
             let here = pin.there.x().max(0.);
-            let alpha = seen * here.min(1.) * if held == Some(&pin.row.id) { 0.25 } else { 1. };
+            // Of the one in the hand only a faint picture is left. It is not part of the liquid, or
+            // the others would lose their colour to it on their way past.
+            let carried = held == Some(&pin.row.id);
             let size = edge * mix(0.4, 1., here) * mix(0.6, 1., seen);
             let icon = match self.icons.get(&pin.row.id) {
                 // Icons of applications bring an empty margin along.
@@ -651,8 +659,6 @@ impl Launcher {
                 None => icons::tile(&pin.row, size * t.zoom, t).into_any_element(),
             };
             let key = index.map(|index| ui_state::slot_key(index + 1));
-            let mut glass = liquid::body(Skin::glass(t), index.is_some(), 0., t.zoom);
-            let end = glass.end();
             let body = div()
                 .id(SharedString::from(format!("pin-{}", pin.row.id)))
                 .absolute()
@@ -666,8 +672,10 @@ impl Launcher {
                 .gap(px(gap * t.zoom))
                 .pl(px(left * t.zoom))
                 .pr(px(right * t.zoom))
-                .opacity(alpha)
-                .child(glass)
+                .opacity(here.min(1.) * if carried { 0.25 } else { 1. })
+                .when(carried, |d| {
+                    d.child(liquid::glazed(Skin::glass(t), 999., t.zoom))
+                })
                 .child(
                     div()
                         .relative()
@@ -711,15 +719,24 @@ impl Launcher {
                             .text_color(t.text1)
                             .child(short(&pin.row.title).to_owned()),
                     )
-                })
-                .child(end);
+                });
             // One on its way out or in is only a picture.
-            line = match index {
-                Some(index) => line.child(self.pin_button(body, index, t, cx).cursor_pointer()),
-                None => line.child(body),
+            let body = match index {
+                Some(index) => self.pin_button(body, index, t, cx).cursor_pointer(),
+                None => body,
             };
+            // While one is carried along the line the others only make room.
+            let live = index.is_some() && held.is_none();
+            drops.push(drop(live, body).full(if carried { 0. } else { here }));
         }
-        Some(line)
+        let liquid = liquid("pins-liquid", Skin::glass(t), 999., 0., t.zoom, drops);
+        Some(line.child(
+            div()
+                .absolute()
+                .size_full()
+                .opacity(seen)
+                .child(liquid.holding().loose()),
+        ))
     }
     /// Where in the line a pin that is let go here would come, as `reorder_pin` counts.
     pub(super) fn pin_target(&self, at: Point<Pixels>, id: &str) -> Option<usize> {
