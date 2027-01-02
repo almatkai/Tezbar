@@ -269,6 +269,9 @@ impl Owner {
         let Some((generation, artifact)) = self.pending_update.take() else {
             return;
         };
+        if let Some(plan) = &self.production_plan {
+            first_start::expect_window(&plan.profile.data);
+        }
         let result = self
             .installed_executable
             .as_ref()

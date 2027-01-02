@@ -1,3 +1,4 @@
+mod first_start;
 mod m10;
 mod m11;
 mod m7;
@@ -1744,6 +1745,10 @@ fn run_app(
         Claim::Activated => return Ok(()),
         Claim::Owner(instance) => instance,
     };
+    // After the claim, so that a second start does not use up the first one.
+    let show = preview.show
+        || production.is_some()
+            && first_start::first_start(&instance_dir, env!("CARGO_PKG_VERSION"));
     let log: &'static tezbar_host::logging::FileLog = Box::leak(Box::new(
         tezbar_host::logging::FileLog::open(&log_dir, "tezbar").map_err(anyhow::Error::msg)?,
     ));
@@ -1933,7 +1938,6 @@ fn run_app(
             crate::bench_control::Server::start(&preview.root, token, relay.clone())
                 .expect("isolated control")
         });
-        let show = preview.show;
         let owner = cx.new(|_| Owner {
             m7: m7::State::new(settings_store),
             updater: None,
