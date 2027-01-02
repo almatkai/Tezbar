@@ -1,5 +1,7 @@
 //! Approval heuristics are prompts, not a shell parser or an OS sandbox.
-//! Unknown shell syntax is checked before remembered rules and Turbo shortcuts.
+//! Unknown shell syntax is checked before remembered rules. For Turbo each part of a command is
+//! looked at: `shell.rs`.
+use super::shell::{self, Shell};
 use serde_json::Value;
 use std::path::Path;
 fn matches(p: &str, s: &str) -> bool {
@@ -90,12 +92,13 @@ pub fn mutation_options(s: &str) -> bool {
     )
 }
 pub fn shell_asks(command: &str, mode: &str, cfg: &Value, sensitive: bool) -> bool {
-    if mode == "review"
-        || sensitive
-        || complex(command)
-        || destructive(command)
-        || mutation_options(command)
-    {
+    if mode == "review" || sensitive {
+        return true;
+    }
+    if mode == "turbo" {
+        return shell::asks(command, Shell::of_tool());
+    }
+    if complex(command) || destructive(command) || mutation_options(command) {
         return true;
     }
     let remembered = cfg["agentAlwaysAllowedExactCommands"]
@@ -107,7 +110,7 @@ pub fn shell_asks(command: &str, mode: &str, cfg: &Value, sensitive: bool) -> bo
                 a.iter()
                     .any(|c| c.as_str() == command.split_whitespace().next())
             });
-    !(remembered || auto(command) || mode == "turbo" || mode == "auto" && safe_project(command))
+    !(remembered || auto(command) || mode == "auto" && safe_project(command))
 }
 pub fn within(path: &Path, base: &Path) -> bool {
     #[cfg(windows)]
@@ -137,6 +140,10 @@ pub fn shell_sensitive(command: &str, cwd: &Path, home: &Path, config: &Path) ->
     // Complex expansion/interpreter syntax is independently reviewed. For simple
     // commands inspect every literal path after resolving aliases and symlinks.
     if sensitive(cwd, home, config) {
+        return true;
+    }
+    let names = shell::names(command, Shell::of_tool());
+    if names.is_some_and(|names| names_sensitive(&names, cwd, home, config)) {
         return true;
     }
     let mut token = String::new();
@@ -183,28 +190,67 @@ pub fn shell_sensitive(command: &str, cwd: &Path, home: &Path, config: &Path) ->
         sensitive(&canonical, home, config)
     })
 }
+/// A command may go to another folder first, so names are also taken from every folder it names.
+fn names_sensitive(names: &[String], cwd: &Path, home: &Path, config: &Path) -> bool {
+    let mut folders = vec![cwd.to_path_buf()];
+    let mut at = 0;
+    while let Some(folder) = folders.get(at).cloned() {
+        at += 1;
+        for name in names {
+            let path = match name.strip_prefix('~') {
+                Some("") => home.to_path_buf(),
+                Some(rest) if rest.starts_with(['/', '\\']) => home.join(&rest[1..]),
+                _ => folder.join(name),
+            };
+            let real = path.canonicalize().unwrap_or_else(|_| path.clone());
+            if sensitive(&real, home, config) || names_secret(&path) {
+                return true;
+            }
+            if real.is_dir() && !folders.contains(&real) {
+                // So many folders are not worth following.
+                if folders.len() == 64 {
+                    return true;
+                }
+                folders.push(real);
+            }
+        }
+    }
+    false
+}
+/// Wherever it seems to be: a link made by the same command can lead to the real one.
+fn names_secret(path: &Path) -> bool {
+    let parts = path
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().to_lowercase())
+        .collect::<Vec<_>>();
+    SECRET.iter().filter(|secret| secret.starts_with('.')).any(|secret| {
+        let secret = secret.split('/').collect::<Vec<_>>();
+        parts.windows(secret.len()).any(|part| part == secret)
+    })
+}
+const SECRET: &[&str] = &[
+    ".ssh",
+    ".aws",
+    ".gnupg",
+    ".pi/agent",
+    ".local/share/opencode",
+    ".local/share/keyrings",
+    ".kube",
+    ".azure",
+    ".config/gcloud",
+    ".config/gh",
+    ".docker/config.json",
+    "Library/Keychains",
+    "Library/Accounts",
+    "AppData/Roaming/Microsoft/Credentials",
+    "AppData/Local/Microsoft/Credentials",
+    "AppData/Local/Microsoft/Vault",
+    "AppData/Roaming/Microsoft/Protect",
+];
 pub fn sensitive(path: &Path, home: &Path, config: &Path) -> bool {
     within(path, config)
-        || [
-            ".ssh",
-            ".aws",
-            ".gnupg",
-            ".pi/agent",
-            ".local/share/opencode",
-            ".local/share/keyrings",
-            ".kube",
-            ".azure",
-            ".config/gcloud",
-            ".config/gh",
-            ".docker/config.json",
-            "Library/Keychains",
-            "Library/Accounts",
-            "AppData/Roaming/Microsoft/Credentials",
-            "AppData/Local/Microsoft/Credentials",
-            "AppData/Local/Microsoft/Vault",
-            "AppData/Roaming/Microsoft/Protect",
-        ]
-        .iter()
+        || SECRET
+            .iter()
         .any(|p| within(path, &home.join(p)))
         || path.components().any(|c| {
             c.as_os_str()
@@ -242,20 +288,67 @@ pub fn broad_search(command: &str, home: &Path) -> bool {
 mod tests {
     use super::*;
     #[test]
+    fn turbo_runs_ordinary_commands_that_other_modes_ask_about() {
+        for command in [
+            "pwd; printf complex",
+            "ps -ax | head -n 25; echo \"---\"; top -o cpu | tail -n 30",
+            "git diff --output=/tmp/mutation",
+            "ls; touch a",
+        ] {
+            let cfg = serde_json::json!({"agentAlwaysAllowedExactCommands":[command]});
+            assert!(!shell_asks(command, "turbo", &cfg, false), "{command}");
+            assert!(shell_asks(command, "turbo", &cfg, true), "{command}");
+            for mode in ["review", "default", "auto"] {
+                assert!(shell_asks(command, mode, &cfg, false), "{mode} {command}");
+            }
+        }
+    }
+    #[test]
+    fn secrets_are_found_in_every_part_of_a_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().canonicalize().unwrap();
+        let (cwd, config) = (home.join("work/app"), home.join("settings"));
+        for folder in ["work/app", "settings", ".ssh", ".config/gh", "Library/Keychains"] {
+            std::fs::create_dir_all(home.join(folder)).unwrap();
+        }
+        let cwd = cwd.canonicalize().unwrap();
+        let config = config.canonicalize().unwrap();
+        let seen = |command: &str| shell_sensitive(command, &cwd, &home, &config);
+        for command in [
+            "ls; cat .env",
+            "cat .env; ls",
+            "ls | tee ~/.ssh/authorized_keys",
+            "echo x >>~/.ssh/authorized_keys",
+            "echo x > \"$HOME/.ssh/config\"",
+            "cd ~ && cat .config/gh/hosts.yml",
+            "cd; cat Library/Keychains/login",
+            "cd ~/.config && cat gh/hosts.yml",
+            "cd ~; cd .config; cat gh/hosts.yml",
+            "cd ..; cd ..; cat settings/llm.json",
+            "git -C ../../settings log",
+            "ln -s ~ h; cat h/.ssh/id",
+            "git diff --output=../../settings/x",
+            "sort -o../../settings/x a",
+        ] {
+            assert!(seen(command), "{command}");
+        }
+        for command in ["ls; cat README.md", "cd .. && ls app | head", "git -C ~/work status"] {
+            assert!(!seen(command), "{command}");
+        }
+    }
+    #[test]
     fn risky_shell_always_precedes_remembered_and_turbo() {
         for command in [
             "cat ~/.ss?/id_rsa",
             "head ~/.ss[h]/id_rsa",
             "cat .e*",
             "ls ~probeuser/.ssh",
-            "git diff --output=/tmp/mutation",
             "git show --output=/tmp/.env HEAD",
-            "cat -o /tmp/mutation",
             "rm -rf /",
             "echo $(touch a)",
             "cat .env",
             "git reset --hard",
-            "ls; touch a",
+            "ls; rm a",
             "find . -delete",
             "del victim.txt",
             "shred victim.txt",

@@ -93,6 +93,15 @@ tool reads live settings. Exact remembered shell commands and tool descriptor
 allowances are checked only after destructive, sensitive and unknown/complex
 shell cases. Auto can mutate ordinary files inside cwd; Turbo can also operate
 outside cwd. Sensitive files and destructive/complex shell syntax still ask.
+
+Turbo does not ask merely because commands are joined. `runtime/shell.rs` splits
+a command at `;`, `|`, `&&`, `||`, `&` and line ends as bash (on Windows,
+PowerShell) would, with quotes and redirections, and looks at each program. It
+still asks when one of them deletes or discards work, force pushes, runs as
+another user, names a sensitive path, or takes code from an argument or a pipe
+(`bash -c`, `python -c`, `curl … | sh`), and when the text does not say what
+runs: substitutions, unknown variables, unquoted patterns, groups, here-documents.
+Running a script file does not ask, as before.
 Outside-cwd operations follow the explicit file policy in `runtime/policy.rs`.
 Search traversal omits sensitive/dependency paths, and direct paths are
 canonicalized and revalidated after approval. The native shell policy is

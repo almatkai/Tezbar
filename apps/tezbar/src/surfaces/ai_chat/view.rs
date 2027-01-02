@@ -1314,7 +1314,8 @@ impl ChatView {
             (
                 ApprovalMode::Turbo,
                 "Turbo",
-                "Change files outside the folder and run other commands.",
+                "Change files anywhere and run commands. Still asks to delete, force push, use sudo or \
+                 secrets, and when it can't check a command.",
             ),
         ];
         let selected_mode = s.approval_mode.as_ref().unwrap_or(&ApprovalMode::Default);

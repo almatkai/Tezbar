@@ -356,7 +356,7 @@ async fn native_review_remembered_destructive_and_complex_commands_cannot_bypass
         ("turbo", "rm -f victim"),
         ("auto", "pwd && rm -f victim"),
         ("default", "printf $(pwd)"),
-        ("turbo", "pwd; printf complex"),
+        ("turbo", "pwd; rm -f victim"),
     ] {
         let (_dir, core, mut events) = fixture();
         let root = core.inner.ctx.paths.home_dir.clone();
@@ -379,6 +379,27 @@ async fn native_review_remembered_destructive_and_complex_commands_cannot_bypass
         assert!(root.join("victim").exists());
         core.shutdown().await;
     }
+}
+
+#[tokio::test]
+async fn native_turbo_runs_joined_commands_without_a_prompt() {
+    let (_dir, core, mut events) = fixture();
+    let root = core.inner.ctx.paths.home_dir.clone();
+    let command = "echo first; echo second";
+    let mut http = server(vec![
+        Reply::sse(calls(vec![call("p", "bash", json!({"command":command}))])),
+        Reply::sse(text("Done")),
+    ])
+    .await;
+    configure(&core, &http.url, json!({"agentApprovalMode":"turbo"})).await;
+    start(&core, "agent-joined", &root).await;
+    // An approval would hold the run, and nobody answers one here.
+    next_event(&mut events, "done").await;
+    request(&mut http).await;
+    let r = request(&mut http).await;
+    let result = s(&r["messages"][3]["content"]);
+    assert!(result.contains("first") && result.contains("second"), "{result}");
+    core.shutdown().await;
 }
 
 #[tokio::test]

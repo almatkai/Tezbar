@@ -55,7 +55,8 @@ each protocol; only a live credentialed run proves a provider's side (§13).
   protocol from a model name or silently rewrite configured endpoints.
 - Native permissions must honor the existing mode intent, including live Review
   changes and remembered allowances. Unknown/complex shell syntax and destructive
-  commands require review before remembered/Turbo shortcuts; sensitive files always
+  commands require review before remembered shortcuts; Turbo splits joined commands and
+  reviews only the parts it cannot read or that are destructive; sensitive files always
   require review. Broader Auto/Turbo file behavior must be explicit in the UI help.
 - OpenCode's current official docs restrict free-tier chat to OpenCode itself.
   Native access must use supported credentials/models and report restrictions
@@ -313,6 +314,7 @@ explicit `approvalMode` on the request pins it, as now.
 | Shell: `isAutoAllowedBash` | Ask | Run | Run | Run |
 | Shell: `isSafeProjectBash` | Ask | Ask | Run | Run |
 | Shell: other | Ask | Ask | Ask | Run |
+| Shell: joined with `;`, `\|`, `&&`, `\|\|` or redirected | Ask | Ask | Ask | By each part |
 | Shell: destructive | Ask | Ask | Ask | Ask |
 | Read, list, search, `launcher_search`, `pc_*` inside cwd | Ask | Run | Run | Run |
 | Read or list outside cwd | Ask | Ask | Run | Run |
