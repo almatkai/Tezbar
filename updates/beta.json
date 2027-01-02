@@ -1,21 +1,21 @@
 {
-  "version": "0.3.1-beta.13",
+  "version": "0.3.1-beta.14",
   "channel": "beta",
   "appIdentifier": "com.tezbar.app",
-  "notes": "# Tezbar 0.3.1-beta.13\n\nTurbo no longer asks about every command that is joined with a pipe, \";\" or \"&&\". It looks at each part and runs the command when all of them are fine. It still asks before deleting, a hard git reset, a force push and sudo, and whenever it cannot tell what a command would do. The menu of modes now says so.\n\nIn every mode, commands that reach passwords, keys or .env files by a roundabout path are noticed better, so a question may come up where there was none before.\n\nWith Liquid Glass, two pinned commands flow together when the pointer is between them, like the buttons at the bottom of the window.\n",
-  "pub_date": "2027-01-02T15:07:48.818Z",
+  "notes": "# Tezbar 0.3.1-beta.14\n\nAfter an update Tezbar now opens its window, so you can see that it is back. Before, it returned in the background with nothing on screen. If an update fails and the old version comes back, that one shows its window too.\n\nStarting with the computer stays quiet, as before.\n",
+  "pub_date": "2027-01-02T16:24:18.154Z",
   "platforms": {
     "darwin-aarch64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.13/Tezbar_0.3.1-beta.13_aarch64.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEc1TSsrREtGeWlpd0RTTGhTUk9zYmZUNzZEK0h2YTVaY2tXZU0xbG5qRXlpR1AxU1orN2NJKzdLRmhaY0Z2QUEzdU9FTUdmajJFWVo3Z0h1OGsvZVFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4OTAyMzc2CWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuMTNfYWFyY2g2NC5hcHAudGFyLmd6CkNRNjZDUGFXZS9MOFJNbTQvdWxuS3hSQ0hlbkEzZUVZYUNTajBhV20xOWI5WStOeURYZy9YV3E4S04wajZpUllRc2lpUEs3VmxCb1M0OGlhL3Nsc0RBPT0K"
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.14/Tezbar_0.3.1-beta.14_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNE9Ddmc0OXlIRmNmR2svaTVZb0dFTGEvbWJLSkJSUStwMjd4UkQ2alFWdGZRaXJ5RkpxWU9BSUhyVGp0MllENkJWa0tFZVpJYzJMWHJ2OEFpeXBoV0F3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4OTA1MDIxCWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuMTRfYWFyY2g2NC5hcHAudGFyLmd6CnlpVC9BQVFnOEx3MCtUYVNzSjZLUzd6NlFiYnloM1NIVDlRZVEreWp0NnJyUEozUXF2REoxcmJKRkk0QU01T3gybXYvcExIYSsraUpNSVFST3RYVUNBPT0K"
     },
     "windows-x86_64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.13/Tezbar_0.3.1-beta.13_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNElYZUtSZzFDcjRaQUo5U29PYk5HakdIaXRndTR6SGRJd0NWWlEyTGtHSUZvZEhObElLY1dIMEx6VjFzMkZDNFZMOVNJRnQyTjdzR2VzMjZGTHhCM1F3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4OTAxNzAxCWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuMTNfeDY0LXNldHVwLmV4ZQpkWWVwWTBuUkpBaVNLUlcwdE5iMjN5V3dQYktIeDJGM0ZpRGFPa2U2ZER1b0czK1FDeU1IU0h1eHVTKzJFcHBMaGhuL05yZXY4WmJrc2FzVXR3TDdDUT09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.14/Tezbar_0.3.1-beta.14_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNE14UGFNQmwzcy83VmhaRm9HdG9ic0lONGd4TWEyQ2c2OWdoQ0JjSlNkV2RrTnFsZWZ3VjFNaklKakgvdnh6NVprOFFjUDNPdzYrNFc3eDBnNDJ5QlFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4OTA2Nzc0CWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuMTRfeDY0LXNldHVwLmV4ZQprcERTM29uMmNhQnVTbnUxa1ZTalgrNG9mQUxBVE8rcm9GU21tcmUrNTU4eDBXcVN1QVhCMGhGeUxkVWF1YWVlSjdrNkhFQlVtZWJpYW0va0ZqUkJBQT09Cg=="
     },
     "windows-x86_64-nsis": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.13/Tezbar_0.3.1-beta.13_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNElYZUtSZzFDcjRaQUo5U29PYk5HakdIaXRndTR6SGRJd0NWWlEyTGtHSUZvZEhObElLY1dIMEx6VjFzMkZDNFZMOVNJRnQyTjdzR2VzMjZGTHhCM1F3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4OTAxNzAxCWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuMTNfeDY0LXNldHVwLmV4ZQpkWWVwWTBuUkpBaVNLUlcwdE5iMjN5V3dQYktIeDJGM0ZpRGFPa2U2ZER1b0czK1FDeU1IU0h1eHVTKzJFcHBMaGhuL05yZXY4WmJrc2FzVXR3TDdDUT09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.14/Tezbar_0.3.1-beta.14_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNE14UGFNQmwzcy83VmhaRm9HdG9ic0lONGd4TWEyQ2c2OWdoQ0JjSlNkV2RrTnFsZWZ3VjFNaklKakgvdnh6NVprOFFjUDNPdzYrNFc3eDBnNDJ5QlFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4OTA2Nzc0CWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuMTRfeDY0LXNldHVwLmV4ZQprcERTM29uMmNhQnVTbnUxa1ZTalgrNG9mQUxBVE8rcm9GU21tcmUrNTU4eDBXcVN1QVhCMGhGeUxkVWF1YWVlSjdrNkhFQlVtZWJpYW0va0ZqUkJBQT09Cg=="
     }
   }
 }
