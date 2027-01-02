@@ -814,7 +814,7 @@ async fn shell_failure_stderr_success_and_timeout_keep_both_streams() {
             .collect(),
     )
     .await;
-    configure(&core, &http.url, json!({"agentApprovalMode":"turbo"})).await;
+    configure(&core, &http.url, json!({"agentApprovalMode":"auto"})).await;
     for (i, _) in commands.iter().enumerate() {
         start(
             &core,
@@ -911,7 +911,7 @@ async fn manual_retry_keeps_actual_completed_shell_effect_once() {
         Reply::sse(text("continued without repeating effect")),
     ])
     .await;
-    configure(&core, &http.url, json!({"agentApprovalMode":"turbo"})).await;
+    configure(&core, &http.url, json!({"agentApprovalMode":"auto"})).await;
     let options = json!({"runId":"agent-manual-first","task":"do fixture","sessionId":"manual","userTurnId":"user","assistantTurnId":"answer","cwd":root});
     core.handle("agent:run", &[options.clone()])
         .await

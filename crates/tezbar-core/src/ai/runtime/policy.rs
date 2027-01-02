@@ -186,8 +186,27 @@ pub fn shell_sensitive(command: &str, cwd: &Path, home: &Path, config: &Path) ->
                 cwd.join(path)
             }
         };
-        let canonical = path.canonicalize().unwrap_or(path);
-        sensitive(&canonical, home, config)
+        sensitive(&real(&path), home, config)
+    })
+}
+/// Where `path` leads, also when its end is yet to be made.
+fn real(path: &Path) -> std::path::PathBuf {
+    use std::path::Component;
+    path.canonicalize().unwrap_or_else(|_| {
+        let mut at = std::path::PathBuf::new();
+        for part in path.components() {
+            match part {
+                Component::ParentDir => {
+                    at.pop();
+                }
+                Component::CurDir => {}
+                part => {
+                    at.push(part);
+                    at = at.canonicalize().unwrap_or(at);
+                }
+            }
+        }
+        at
     })
 }
 /// A command may go to another folder first, so names are also taken from every folder it names.
@@ -202,7 +221,7 @@ fn names_sensitive(names: &[String], cwd: &Path, home: &Path, config: &Path) -> 
                 Some(rest) if rest.starts_with(['/', '\\']) => home.join(&rest[1..]),
                 _ => folder.join(name),
             };
-            let real = path.canonicalize().unwrap_or_else(|_| path.clone());
+            let real = real(&path);
             if sensitive(&real, home, config) || names_secret(&path) {
                 return true;
             }
@@ -329,6 +348,8 @@ mod tests {
             "ln -s ~ h; cat h/.ssh/id",
             "git diff --output=../../settings/x",
             "sort -o../../settings/x a",
+            "touch ../../settings/new/deeper",
+            "echo x > missing/../../../settings/x",
         ] {
             assert!(seen(command), "{command}");
         }
