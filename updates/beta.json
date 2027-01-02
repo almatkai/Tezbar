@@ -1,21 +1,21 @@
 {
-  "version": "0.3.1-beta.11",
+  "version": "0.3.1-beta.12",
   "channel": "beta",
   "appIdentifier": "com.tezbar.app",
-  "notes": "# Tezbar 0.3.1-beta.11\n\nFixed on macOS: extensions that run on JavaScript (Raycast extensions) came with an old part inside. They can close the window, open their own preferences and clear the search again, and a date field keeps its time.\n\nThese extensions also update what they show as soon as it changes.\n\nA release can no longer be built with that part out of date.\n",
-  "pub_date": "2027-01-01T16:30:29.444Z",
+  "notes": "# Tezbar 0.3.1-beta.12\r\n\r\nWith Liquid Glass, the chat now has a one-line message field that lies on the glass at the bottom of the window. It grows with what you write, up to seven rows, and then scrolls.\r\n\r\nThe \"+\" beside it attaches an image, pastes one, attaches the active screen or chooses a folder. The folder you chose gets a button of its own next to it.\r\n\r\nThe row of key hints is gone. Hold the pointer over the send button to see the keys.\r\n\r\nTasks that run in the background now show inside the field, and the chat you have open is no longer counted among them.\r\n",
+  "pub_date": "2027-01-02T12:02:26.199Z",
   "platforms": {
     "darwin-aarch64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.11/Tezbar_0.3.1-beta.11_aarch64.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEhFbGwzZUlLb0UvU2xXM056MkF2UlAwZEdiM1RKLzAxdFBMQmU1MW1ocWlJWEhnSUNpMERtUHRMNS8xcWNhcVMvOHZycS9mU0Rwais5MzF2ay9HQlFVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODIwNzk2CWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuMTFfYWFyY2g2NC5hcHAudGFyLmd6Ci80THVIelQ3UGpwa2w4Snh0aHU5WERQTEZVOWdGK1pVM3pZa1dqUVdQei9YT3p3UW0yYkhRcjJUOWYvQ2xXRllTTzA5QUhkVkVnTU1iLzczbXZFTUJBPT0K"
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.12/Tezbar_0.3.1-beta.12_aarch64.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNER5YVA5dUZNVm82UlpBd2VuVHd2MXhMMFMxMmRURFNWbmNqalVaT29ldjQ3MHlTek9aZnVQalliYW02SUN2MFdEN3lIMGswUFRVUzY2Sk1rUXNjNmdZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODkwMTI5CWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuMTJfYWFyY2g2NC5hcHAudGFyLmd6CkdSRWowa2FuYVZuM05pYWJGL1ZoSXk5S3htckRHV1lud25CalZGSkJXcFZjN3hoVi80MnNkN09nbStYd1BXUDBEb1pZMEROQ0s3S0lkVkNVcFlDY0RnPT0K"
     },
     "windows-x86_64": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.11/Tezbar_0.3.1-beta.11_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEwvNENldklnZFV4MHFaRzdleWlNd1ZsV2ZyRWJ4dThxS1VBUWlQYllVZnduc2lJa1B6SGIwNTNLbFpRT3gzR3FqZTM4Mnh5NXNueWVmUnZkL1cya2dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODE2NjAwCWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuMTFfeDY0LXNldHVwLmV4ZQpMWm1ERks1SjE3QmxnVVYxb2NiZlJyV3ZjWUdWb1JXQ21SOW5jeWdnb20wdmpScENIR0d6dEJlUkZCdVVSOU5wV0lPM0lydzRlTU1WRUI3cCs3dUxDZz09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.12/Tezbar_0.3.1-beta.12_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNElXaTdaQjlrdml3d1daNFJxM1lYRVRBQTB2VFk4R003YUdCVXEvNUN1akZtaHlTaStwRjNiQWVTUWs0aDNMUWtqZi9WMWFrTWRyMjB1MzY1NVJreFFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODg5NzQzCWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuMTJfeDY0LXNldHVwLmV4ZQoxNFg2MGNKeFNVR21vK1R0N3pkMGFCTnFOQzg0S003L0dkQ09aNGNrOTdaamhmZTBlVkRqKy9ITE8rVDBhanpnN3pCNDdPUlVSS1ZTNDJTU0pvVzhEdz09Cg=="
     },
     "windows-x86_64-nsis": {
-      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.11/Tezbar_0.3.1-beta.11_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNEwvNENldklnZFV4MHFaRzdleWlNd1ZsV2ZyRWJ4dThxS1VBUWlQYllVZnduc2lJa1B6SGIwNTNLbFpRT3gzR3FqZTM4Mnh5NXNueWVmUnZkL1cya2dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODE2NjAwCWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuMTFfeDY0LXNldHVwLmV4ZQpMWm1ERks1SjE3QmxnVVYxb2NiZlJyV3ZjWUdWb1JXQ21SOW5jeWdnb20wdmpScENIR0d6dEJlUkZCdVVSOU5wV0lPM0lydzRlTU1WRUI3cCs3dUxDZz09Cg=="
+      "url": "https://github.com/almatkai/Tezbar/releases/download/v0.3.1-beta.12/Tezbar_0.3.1-beta.12_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSODYyT05ERnFkNElXaTdaQjlrdml3d1daNFJxM1lYRVRBQTB2VFk4R003YUdCVXEvNUN1akZtaHlTaStwRjNiQWVTUWs0aDNMUWtqZi9WMWFrTWRyMjB1MzY1NVJreFFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4ODg5NzQzCWZpbGU6VGV6YmFyXzAuMy4xLWJldGEuMTJfeDY0LXNldHVwLmV4ZQoxNFg2MGNKeFNVR21vK1R0N3pkMGFCTnFOQzg0S003L0dkQ09aNGNrOTdaamhmZTBlVkRqKy9ITE8rVDBhanpnN3pCNDdPUlVSS1ZTNDJTU0pvVzhEdz09Cg=="
     }
   }
 }
